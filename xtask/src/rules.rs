@@ -29,11 +29,12 @@ const CLASSES: [&str; 5] = [
 
 /// Files in [`DIR`] that aren't rules. Every other file there is checked as
 /// one.
-const NOT_RULES: [&str; 4] = [
+const NOT_RULES: [&str; 5] = [
     "README.md",
     "template.md",
     SOURCES,
     "open-source-schedulers.md",
+    "resource-leveling-literature.md",
 ];
 
 /// Checks every rule in the repository and prints one line, or every
