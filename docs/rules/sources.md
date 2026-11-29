@@ -56,6 +56,7 @@ U.S. Government Accountability Office. *GAO Schedule Assessment Guide: Best Prac
 Defense Contract Management Agency. *Earned Value Management System (EVMS) Program Analysis Pamphlet (PAP)*. DCMA-EA PAM 200.1. July 2012. Section 4, "14 Point Schedule Metrics for IMS Analysis", pp. 25–29. Copy at <https://everyspec.com/DoD/DoD-PUBLICATIONS/DCMA-EA_PAM-200-1_10JUL2012_44680/>.
 
 - **Access:** free (a U.S. government work).
+- **Resource-leveling access check (2026-11-29):** read the resource-related passages in the public government pamphlet. The full-text review found no leveling procedure.
 - **What it is:** fourteen counts over the incomplete activities of a schedule, each with a threshold, meant to start questions rather than to pass or fail a schedule. `totalfloat check` implements them ([CHECKS.md](../CHECKS.md)).
 
 | Capability | Where | Summary |
@@ -65,6 +66,7 @@ Defense Contract Management Agency. *Earned Value Management System (EVMS) Progr
 | `float` | §4.6 High Float, §4.7 Negative Float, p. 27 | Flags total float above 44 working days (more than 5% of activities) and any negative float. |
 | `float` | §4.12 Critical Path Test, §4.13 CPLI, p. 29; §3.1.2.3, pp. 16–18 | An intentional slip on the critical path should move the finish (or make its float negative) by the same amount, or logic is broken. CPLI relates the critical path length in work days and its total float, and below 0.95 is a flag; total float is late finish minus early finish. |
 | `resource-durations` | §4.10 Resources, p. 28 | Checks that activities with duration carry hours or cost; doesn't address how resources set durations. |
+| `resource-leveling` | §4.10 Resources, p. 28 | The metric verifies loading with hours or dollars; it gives no leveling method and does not assess capacity feasibility. |
 | `baselines` | §4.8 High Duration, §4.11 Missed Tasks, §4.14 BEI, pp. 27–29; §3.1.2.4, pp. 18–20 | Uses baseline durations and baseline finishes: activities that finished, or will finish, later than their baseline finish, and the ratio of baseline activities finished to those due. |
 | `earned-value` | §3.1, pp. 13–21 | SPI, CPI, estimate at completion and their trends. |
 | `earned-value` | §2.2 Independent Estimate at Completion, p. 3; §3.1.1.1, p. 14; §3.1.2.1, p. 16 | The cost performance index is earned value over actual cost, and the schedule performance index earned value over planned value. An estimate at completion from the cost index is actual cost plus the budget left divided by that index; a composite estimate divides by the product of the two indices. |
@@ -510,7 +512,7 @@ MPXJ, a Java library that reads and writes project files. Repository: <https://g
 | [aace-10s-90](#aace-10s-90) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | [aace-49r-06](#aace-49r-06) |  | ✓ | ✓ | ✓ |  | ✓ |  |  |  | ✓ |
 | [aace-92r-17](#aace-92r-17) |  |  |  | ✓ |  |  |  |  |  |  |
-| [dcma-14pt](#dcma-14pt) | ✓ | ✓ |  | ✓ |  |  |  | ✓ | ✓ |  |
+| [dcma-14pt](#dcma-14pt) | ✓ | ✓ |  | ✓ |  |  |  | ✓ | ✓ | ✓ |
 | [ndia-paseg](#ndia-paseg) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | [dod-evmsig](#dod-evmsig) | ✓ |  |  | ✓ |  | ✓ |  | ✓ | ✓ |  |
 | [kelley-walker-1959](#kelley-walker-1959) | ✓ |  |  | ✓ |  |  | ✓ |  |  |  |
