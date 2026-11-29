@@ -375,6 +375,31 @@ Hartmann, Sönke; Briskorn, Dirk. “A Survey of Variants and Extensions of the 
 | `resource-leveling` | §2.1, p. 3; §§3.1–3.3, pp. 6–7 | Surveys arbitrary preemption, limited interruptions and calendar-only breaks; generalized minimum/maximum lags and release/deadline bounds. Maximum lags can make feasibility NP-complete. |
 | `resource-leveling` | §4.6, p. 11; §5.4, pp. 13–14; §§6.1–6.2, pp. 16–17 | Covers time-varying capacity, demand-smoothing objectives and multi-project networks with shared pools, weighted tardiness and other objectives. |
 
+<a id="harris-pack-1989"></a>
+#### Harris: PACK, 1989 text
+
+Harris, Robert B. *Packing Method for Resource Leveling (PACK)*. 1989. `150-PACK.pdf` in Photios Ioannou's *CEE536—Planning Scheduling and Control: Class Notes—Fall 2025*. University of Michigan Deep Blue, [collection record](https://hdl.handle.net/2027.42/201907), [PDF](https://backend.production.deepblue-documents.lib.umich.edu/server/api/core/bitstreams/1b8c5698-1cd9-4901-a95b-84c87f529f8d/content).
+
+- **Access (checked 2026-11-29):** free university download; no open reuse licence found. Read Harris's printed pp. 1–20; appended teaching commentary was excluded. The 1990 journal version remains unread.
+- **What it is:** a fixed-finish smoothing heuristic.
+
+| Capability | Where | Summary |
+|---|---|---|
+| `resource-leveling` | Assumptions and priorities, pp. 2, 5–7; outline, pp. 12–14 | Fixed durations/demands, no interruption; largest rate, least float, largest sequence step; remaining activity ties arbitrary. Earliest position wins score ties. |
+| `resource-leveling` | Assignment penalties, pp. 6–8; example, pp. 15–20 | Neighbor penalties account for logic. The example illustrates smoothing; no comparative benchmark or capacity-feasibility guarantee is given. |
+
+<a id="neumann-schwindt-zimmermann-2003-preview"></a>
+#### Neumann, Schwindt and Zimmermann: front matter only
+
+Neumann, Klaus; Schwindt, Christoph; Zimmermann, Jürgen. *Project Scheduling with Time Windows and Scarce Resources*. 2nd ed., Springer, 2003. DOI 10.1007/978-3-540-24800-2. [Publisher](https://link.springer.com/book/10.1007/978-3-540-24800-2), [free front matter](https://link.springer.com/content/pdf/bfm:978-3-540-24800-2/1).
+
+- **Access (checked 2026-11-29):** free prefaces and contents; copyright Springer, all rights reserved. Technical chapters require institutional access or purchase and remain unread.
+- **What it is:** a coverage preview; it supplies no algorithmic evidence here.
+
+| Capability | Where | Summary |
+|---|---|---|
+| `resource-leveling` | Prefaces, pp. v–ix; contents, pp. xi–xiii | Identifies minimum/maximum lags (§1.1), serial/parallel generation (§§2.6.4–2.6.5), calendarization (§2.11) and resource-leveling methods (§3.6.2). Only the headings and prefaces were read. |
+
 <a id="lee-1975"></a>
 #### Lee: multi-resource leveling inside float
 
@@ -536,3 +561,5 @@ MPXJ, a Java library that reads and writes project files. Repository: <https://g
 | [kolisch-sprecher-1997](#kolisch-sprecher-1997) |  |  |  |  |  |  |  |  |  | ✓ |
 | [psplib](#psplib) |  |  |  |  |  |  |  |  |  | ✓ |
 | [wiest-1963](#wiest-1963) |  |  |  |  |  |  |  |  |  | ✓ |
+| [harris-pack-1989](#harris-pack-1989) |  |  |  |  |  |  |  |  |  | ✓ |
+| [neumann-schwindt-zimmermann-2003-preview](#neumann-schwindt-zimmermann-2003-preview) |  |  |  |  |  |  |  |  |  | ✓ |
