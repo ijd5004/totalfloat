@@ -71,5 +71,6 @@
     - [TF-042: Activity steps](rules/TF-042-activity-steps.md)
     - [Rule sources](rules/sources.md)
     - [Open-source schedulers](rules/open-source-schedulers.md)
+    - [Resource leveling literature](rules/resource-leveling-literature.md)
 - [Glossary](GLOSSARY.md)
 - [Where TotalFloat's knowledge comes from](PROVENANCE.md)

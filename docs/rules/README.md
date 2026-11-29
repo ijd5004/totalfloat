@@ -12,6 +12,7 @@ A rule is TotalFloat's rule. It doesn't claim to describe what another product d
 | [template.md](template.md) | The sections every rule has. Copy it to start a rule. |
 | [sources.md](sources.md) | The bibliography: one anchor per source, with where it is and what it covers. Rules link to these anchors. |
 | [open-source-schedulers.md](open-source-schedulers.md) | A survey of open-source schedulers and how we run them for differential tests. |
+| [resource-leveling-literature.md](resource-leveling-literature.md) | Public literature and standards on resource leveling; alternatives for a future rule. |
 
 ## Provenance classes
 
