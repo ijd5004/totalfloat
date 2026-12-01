@@ -992,7 +992,7 @@ fn refuse<T>(
 
 /// IDs for new rows, which must be above every row in the file, including
 /// rows of other projects and rows the model left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NextIds {
     /// The next `TASKPRED.task_pred_id`.
     pub relationship: u64,

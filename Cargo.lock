@@ -1843,6 +1843,7 @@ dependencies = [
  "clap",
  "insta",
  "open",
+ "proptest",
  "rmcp",
  "rusqlite",
  "rust_xlsxwriter",

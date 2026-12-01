@@ -37,6 +37,19 @@ totalfloat diff update-1.xer update-2.xer --markdown
 totalfloat diff update-1.xer update-2.xer --json
 ```
 
+## Export replayable edits
+
+Use `--commands` to turn the comparison into an edit document. Give a new path with `-o`, or omit it to print the document.
+
+```sh
+totalfloat diff update-1.xer update-2.xer --commands -o update-edits.json
+totalfloat edit update-1.xer --edits update-edits.json -o replayed-update.xer
+```
+
+With several projects, give `--project` the earlier file's numeric project ID from `inspect`. The document carries edits in replay order and a changed data date in its options. Add `--json` for the [report](../schemas/diff-commands-1.schema.json), which contains the [command document](../schemas/command-1.schema.json) and `not_carried`. Without `--json`, the warnings go to standard error. Read the warnings before using the document. An empty document with no data-date change has nothing to replay.
+
+In MCP, pass `commands: true` to `diff` for the same report. Pass `project` when a handle has several projects.
+
 ## Measure against a baseline
 
 `variance` measures an update against a baseline, such as the approved plan or last month's update, and gives the facts a monthly narrative needs:

@@ -1,5 +1,7 @@
 //! `totalfloat diff`: what changed between two versions of a schedule.
 
+pub(crate) mod commands;
+
 use std::fmt::Write as _;
 use std::path::Path;
 
