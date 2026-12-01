@@ -52,7 +52,7 @@ A scheme defines when placement occurs; a priority rule defines which eligible a
 | Minimum slack / least total float | Smallest slack first. Kolisch's MSLK recomputes resource-feasible early finish; substituting initial CPM float changes the rule. In his parallel scheme MSLK and LST select alike. |
 | Most total successors (MTS) | Largest count of direct and indirect successors first. Ranked behind LST/LFT in that experiment. |
 | Positional weight / resource-weighted priorities | Combine downstream work or resource demand with network information. They did less well in that particular experiment; no general dominance follows. |
-| Free-float guidance | [GAO](sources.md#gao-sag), pp. 58, 62, 96, advises first delaying activities with most free float and fewest resources. This chooses what to defer, whereas the RCPSP priorities above choose what to place. |
+| Free-float guidance | [GAO](sources.md#gao-sag), pp. 58, 62, 96, advises first delaying activities with most free float and fewest resources. This guidance chooses which activity to defer. The RCPSP priorities above choose which activity to place next. |
 | Resource-by-resource late-start heuristic | [Hendrickson](sources.md#hendrickson-pmc), §10.9, Table 10-14, delays the competing activity with greatest late start and handles important resources first. Resource order matters; the text identifies myopia and stale late starts. |
 
 Kolisch breaks equal values by smallest activity label. [Kim](sources.md#kim-2003), §3.2.2, pp. 31–32, gives a precedence-feasible order followed by smaller LST, shorter duration, smaller TF and smaller ID. Hendrickson does not complete the tie rule. The literature offers complete deterministic orders, but it supplies no universal order for TotalFloat's IDs, project priorities or protected activities.
@@ -110,7 +110,7 @@ A backward pass over only technological links can overlook the resource hand-off
 
 Repeatable resource-aware float requires defined forward/reverse orders, ties and dependency construction. These sources supply models and examples; they establish no universal float definition.
 
-Kim, §8.3.1–8.3.3, pp. 144–148, explains shared float, imperfect link selection and the update trade-off: keeping links stabilizes a sequence but can constrain future work; removing them permits a different sequence. Wiest, pp. 57–59, also shows that time-varying availability can prevent a continuous activity critical sequence from existing. Added resource links therefore need provenance and a lifecycle. Their dates and float describe a particular allocation; they are not a universal flexibility certificate. GAO, pp. 77, 86–87, also warns that the resource-driven critical sequence can differ from the logic-only path.
+Kim, §8.3.1–8.3.3, pp. 144–148, explains shared float, imperfect link selection and the update trade-off: keeping links stabilizes a sequence but can constrain future work; removing them permits a different sequence. Wiest, pp. 57–59, also shows that time-varying availability can prevent a continuous activity critical sequence from existing. Added resource links therefore need provenance and a lifecycle. Their dates and float describe a particular allocation. Showing flexibility across other allocations needs further evidence. GAO, pp. 77, 86–87, also warns that the resource-driven critical sequence can differ from the logic-only path.
 
 ## 10. Several projects sharing resources
 
@@ -170,7 +170,7 @@ These are alternatives for the proposal. No row is an accepted rule.
 
 ## Not read
 
-These bodies were not obtained. They supply no procedural claims in this page. Related manuscripts and secondary accounts are identified in the source register. The expected coverage below identifies why a copy would help; it is not a finding about an unread body. Bibliographic records and access links were opened on 2026-11-29; blocked or subscription responses do not establish full-text access.
+These bodies were not obtained. They supply no procedural claims in this page. Related manuscripts and secondary accounts are identified in the source register. The expected coverage below says why a copy would help. It records no finding about an unread body's content. Bibliographic records and access links were opened on 2026-11-29; blocked or subscription responses do not establish full-text access.
 
 | Publication | How to obtain it; expected contribution |
 |---|---|
