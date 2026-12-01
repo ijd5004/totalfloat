@@ -2,6 +2,7 @@
 
 mod unsupported;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -10,8 +11,8 @@ use totalfloat_edit::{
     CommandOptions, Commands, Edit, Kind, LinkType, NextIds, Scope, Span, apply,
 };
 use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, ActivityType, CodeScope, Constraint, Minutes,
-    RelationshipType, Schedule, WbsId,
+    Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, CalendarType, CodeScope,
+    Constraint, Minutes, RelationshipType, Schedule, WbsId,
 };
 
 use crate::error::{CliError, exit};
@@ -48,16 +49,16 @@ pub(crate) fn report(
         ));
     }
     let (pairs, ..) = super::pairs(&from.schedules, &to.schedules);
-    let Some((first, last)) = pairs
+    let (first, last) = pairs
         .into_iter()
         .find(|(first, _)| project.is_none_or(|id| first.project.id.0 == id))
-    else {
-        return Err(CliError::new(
-            "no-project-pair",
-            "the files have no matching pair for the selected project",
-            "inspect both files for their project names and IDs",
-        ));
-    };
+        .ok_or_else(|| {
+            CliError::new(
+                "no-project-pair",
+                "no matching project pair",
+                "inspect both files for their project names and IDs",
+            )
+        })?;
     from.refuse_incomplete(first)?;
     to.refuse_incomplete(last)?;
     let mut report = between(first, last);
@@ -121,25 +122,17 @@ struct Replay {
 
 impl Replay {
     fn new(from: &Schedule) -> Self {
-        let first_new_wbs = from
-            .wbs
-            .keys()
-            .next_back()
-            .map_or(1, |id| id.0.saturating_add(1));
+        let last_activity = from.activities.keys().next_back().map(|id| id.0);
+        let last_link = from.relationships.keys().next_back().map(|id| id.0);
+        let last_wbs = from.wbs.keys().next_back().map(|id| id.0);
+        let next = |last: Option<u64>| last.unwrap_or_default().saturating_add(1);
+        let first_new_wbs = next(last_wbs);
         Self {
             schedule: from.clone(),
             edits: Vec::new(),
             ids: NextIds {
-                activity: from
-                    .activities
-                    .keys()
-                    .next_back()
-                    .map_or(1, |id| id.0.saturating_add(1)),
-                relationship: from
-                    .relationships
-                    .keys()
-                    .next_back()
-                    .map_or(1, |id| id.0.saturating_add(1)),
+                activity: next(last_activity),
+                relationship: next(last_link),
                 wbs: first_new_wbs,
                 ..NextIds::default()
             },
@@ -194,8 +187,10 @@ pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
         .iter()
         .map(|(a, b)| (b.id, a.code.as_str()))
         .collect();
-    let (before_links, after_links) =
-        (local_links(from, &BTreeMap::new()), local_links(to, &names));
+    let (before_links, after_links) = (
+        link_lags(from, &BTreeMap::new(), false),
+        link_lags(to, &names, false),
+    );
     replay.links(&before_links, &after_links, true);
     for a in from
         .activities
@@ -218,15 +213,17 @@ pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
         }
     }
     let wbs = replay.wbs(to);
+    let calendars = replay.calendars(to);
     replay.code_dictionary(to);
     for b in to.activities.values() {
         let node = wbs.get(&b.wbs).copied();
+        let calendar = calendars.get(&b.calendar);
         let id = by_later_id
             .get(&b.id)
             .copied()
-            .or_else(|| replay.add_activity(b, to, node));
+            .or_else(|| replay.add_activity(b, node, calendar));
         if let Some(id) = id {
-            replay.activity(id, b, to, node);
+            replay.activity(id, b, to, node, calendar);
         }
     }
     replay.links(&before_links, &after_links, false);
@@ -246,13 +243,10 @@ impl Replay {
         while !pending.is_empty() {
             let before = pending.len();
             pending.retain(|node| {
-                let parent = match node.parent {
-                    Some(id) => match mapped.get(&id) {
-                        Some(id) => Some(*id),
-                        None => return true,
-                    },
-                    None => None,
-                };
+                let parent = node.parent.and_then(|id| mapped.get(&id).copied());
+                if node.parent.is_some() && parent.is_none() {
+                    return true;
+                }
                 let locate = |schedule: &Schedule| {
                     schedule
                         .wbs
@@ -301,16 +295,17 @@ impl Replay {
             }
         }
         let used: BTreeSet<_> = mapped.values().copied().collect();
-        let unmapped: Vec<_> = self
-            .schedule
-            .wbs
-            .values()
-            .filter(|w| !used.contains(&w.id))
-            .map(|w| w.code.clone())
-            .collect();
-        for code in unmapped {
-            self.omit("wbs", code, "the node is only in the earlier schedule");
-        }
+        self.omitted.extend(
+            self.schedule
+                .wbs
+                .values()
+                .filter(|w| !used.contains(&w.id))
+                .map(|w| NotCarried {
+                    kind: "wbs",
+                    name: w.code.clone(),
+                    reason: "the node is only in the earlier schedule".to_owned(),
+                }),
+        );
         mapped
     }
 
@@ -325,41 +320,61 @@ impl Replay {
         (node.id.0 < self.first_new_wbs && !nodes.clone().any(|w| w.code == id)).then_some(id)
     }
 
+    fn calendars(&self, to: &Schedule) -> BTreeMap<CalendarId, (CalendarId, String)> {
+        let mut names: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for cal in self
+            .schedule
+            .calendars
+            .values()
+            .filter(|c| c.kind != CalendarType::Resource)
+        {
+            let name = (cal.name.as_str(), cal.kind);
+            names.entry(name).or_default().push(cal.id);
+        }
+        to.calendars
+            .values()
+            .filter_map(|cal| {
+                let candidates = names.get(&(cal.name.as_str(), cal.kind))?;
+                let id = match candidates.as_slice() {
+                    [only] => *only,
+                    many if many.contains(&cal.id) => cal.id,
+                    _ => return None,
+                };
+                let name = if totalfloat_edit::calendars_named(&self.schedule, &cal.name) == [id] {
+                    cal.name.clone()
+                } else {
+                    id.0.to_string()
+                };
+                Some((cal.id, (id, name)))
+            })
+            .collect()
+    }
+
     fn add_activity(
         &mut self,
         b: &Activity,
-        to: &Schedule,
         node: Option<WbsId>,
+        calendar: Option<&(CalendarId, String)>,
     ) -> Option<ActivityId> {
-        let Some(wbs) = self.wbs_code(node) else {
+        let (Some(wbs), Some(activity_type), Some((_, calendar))) =
+            (self.wbs_code(node), edit_kind(b.activity_type), calendar)
+        else {
             self.omit(
                 "activity",
                 &b.code,
-                "its WBS node cannot be addressed for replay",
-            );
-            return None;
-        };
-        let Some(activity_type) = edit_kind(b.activity_type) else {
-            self.omit(
-                "activity",
-                &b.code,
-                "its activity type cannot be created by an edit",
+                "adding it needs an editable type, calendar and WBS node",
             );
             return None;
         };
         let duration =
             Span::hours_of(b.original_duration).filter(|_| !b.activity_type.is_milestone());
-        let Some(calendar) = calendar_name(to, b) else {
-            self.omit("activity", &b.code, "its calendar has no name");
-            return None;
-        };
         if self.push(
             Edit::AddActivity {
                 code: b.code.clone(),
                 name: b.name.clone(),
                 wbs,
                 activity_type: Some(activity_type),
-                calendar: Some(calendar.to_owned()),
+                calendar: Some(calendar.clone()),
                 duration,
             },
             "activity",
@@ -371,7 +386,14 @@ impl Replay {
         }
     }
 
-    fn activity(&mut self, id: ActivityId, b: &Activity, to: &Schedule, node: Option<WbsId>) {
+    fn activity(
+        &mut self,
+        id: ActivityId,
+        b: &Activity,
+        to: &Schedule,
+        node: Option<WbsId>,
+        calendar: Option<&(CalendarId, String)>,
+    ) {
         let Some(a) = self.schedule.activity(id).cloned() else {
             return;
         };
@@ -412,20 +434,8 @@ impl Replay {
                 );
             }
         }
-        let desired_calendar = calendar_name(to, b);
-        if calendar_name(&self.schedule, &a) != desired_calendar {
-            if let Some(calendar) = desired_calendar {
-                self.push(
-                    Edit::SetCalendar {
-                        activity: activity(),
-                        calendar: calendar.to_owned(),
-                    },
-                    "activity_calendar",
-                    &b.code,
-                );
-            } else {
-                self.omit("activity_calendar", &b.code, "its calendar has no name");
-            }
+        if b.activity_type == ActivityType::ResourceDependent {
+            self.set_calendar(&a, b, to, calendar);
         }
 
         let clear = (a.actual_start.is_some() && b.actual_start.is_none())
@@ -461,11 +471,45 @@ impl Replay {
                 );
             }
         }
+        if b.activity_type != ActivityType::ResourceDependent {
+            self.set_calendar(&a, b, to, calendar);
+        }
         self.constraints(code, &a, b);
         self.durations(id, b, true);
         self.progress(id, b);
         self.durations(id, b, false);
         self.activity_codes(id, b, to);
+    }
+
+    fn set_calendar(
+        &mut self,
+        a: &Activity,
+        b: &Activity,
+        to: &Schedule,
+        slot: Option<&(CalendarId, String)>,
+    ) {
+        match slot {
+            Some((id, name)) if *id != a.calendar => {
+                self.push(
+                    Edit::SetCalendar {
+                        activity: a.code.clone(),
+                        calendar: name.clone(),
+                    },
+                    "activity_calendar",
+                    &b.code,
+                );
+            }
+            None if a.calendar != b.calendar
+                || calendar_name(&self.schedule, a) != calendar_name(to, b) =>
+            {
+                self.omit(
+                    "activity_calendar",
+                    &b.code,
+                    "its calendar cannot be resolved in the earlier file",
+                );
+            }
+            _ => {}
+        }
     }
 
     fn constraints(&mut self, code: &str, a: &Activity, b: &Activity) {
@@ -763,23 +807,34 @@ fn keys<'a, K: Ord, V>(a: &'a BTreeMap<K, V>, b: &'a BTreeMap<K, V>) -> BTreeSet
     a.keys().chain(b.keys()).collect()
 }
 
-type Link<'a> = (&'a str, &'a str, RelationshipType);
+type Link<'a> = (Cow<'a, str>, Cow<'a, str>, RelationshipType);
 type Links<'a> = BTreeMap<Link<'a>, Vec<Minutes>>;
 
-fn local_links<'a>(schedule: &'a Schedule, names: &BTreeMap<ActivityId, &'a str>) -> Links<'a> {
-    let mut links: Links<'_> = BTreeMap::new();
-    let name = |id| {
+fn link_lags<'a>(
+    schedule: &'a Schedule,
+    names: &BTreeMap<ActivityId, &'a str>,
+    external: bool,
+) -> Links<'a> {
+    let mut links = Links::new();
+    let name = |project: totalfloat_model::ProjectId, id: ActivityId| {
+        if project != schedule.project.id {
+            return Some(Cow::Owned(format!("{}:{}", project.0, id.0)));
+        }
         names
             .get(&id)
             .copied()
             .or_else(|| schedule.activity(id).map(|a| a.code.as_str()))
+            .map(Cow::Borrowed)
     };
     for link in schedule
         .relationships
         .values()
-        .filter(|r| !schedule.is_external(r))
+        .filter(|r| schedule.is_external(r) == external)
     {
-        if let (Some(from), Some(to)) = (name(link.predecessor), name(link.successor)) {
+        if let (Some(from), Some(to)) = (
+            name(link.predecessor_project, link.predecessor),
+            name(link.successor_project, link.successor),
+        ) {
             links
                 .entry((from, to, link.kind))
                 .or_default()
@@ -800,7 +855,7 @@ impl Replay {
             if from == to || removing != to.is_empty() {
                 continue;
             }
-            let &(predecessor, successor, kind) = key;
+            let (predecessor, successor, kind) = key;
             let link_type = Some(match kind {
                 RelationshipType::FinishToStart => LinkType::FS,
                 RelationshipType::StartToStart => LinkType::SS,
@@ -808,8 +863,8 @@ impl Replay {
                 RelationshipType::StartToFinish => LinkType::SF,
             });
             let label = format!("{predecessor} → {successor} ({kind:?})");
-            let predecessor = predecessor.to_owned();
-            let successor = successor.to_owned();
+            let predecessor = predecessor.to_string();
+            let successor = successor.to_string();
             let edit = match (from, to) {
                 ([_], []) => Edit::RemoveLink {
                     predecessor,

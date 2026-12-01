@@ -1,7 +1,6 @@
 use super::*;
 use proptest::prelude::*;
 use serde_json::json;
-use totalfloat_edit::ConstraintKind;
 
 fn fixture() -> Schedule {
     let bytes = include_bytes!("../../../../../fixtures/xer/batches/001/rel-fs-positive.xer");
@@ -19,53 +18,43 @@ proptest! {
         milestone in any::<bool>(),
         delete in any::<bool>(),
     ) {
-        let start = fixture();
+        let mut start = fixture();
+        if milestone {
+            for calendar in start.calendars.values_mut() {
+                "Shared name".clone_into(&mut calendar.name);
+            }
+            start.activities.get_mut(&ActivityId(2)).unwrap().activity_type = ActivityType::ResourceDependent;
+        }
         let mut target = Replay::new(&start);
         let date = "2026-01-13 08:00";
         target.schedule.project.data_date = date.parse().ok();
-        let text = |s: &str| s.to_owned();
-        let span = |m| Span::hours_of(Minutes::new(m));
+        let span = |m| Span::hours_of(Minutes::new(m)).unwrap();
         let mut edits = vec![
-            Edit::AddWbs { code: text("CIV"), name: text("Civil"), parent: text("rel-fs-positive") },
-            Edit::AddWbs { code: text("PAD"), name: text("Pads"), parent: text("CIV") },
-            Edit::AddActivity {
-                code: text("A3"), name: text("Place concrete"), wbs: text("PAD"),
-                activity_type: None, calendar: None, duration: span(original),
-            },
-            Edit::SetName { activity: text("A1"), name: text("Set out") },
-            Edit::SetWbs { activity: text("A1"), wbs: text("CIV") },
-            Edit::SetConstraint {
-                activity: text("A3"), constraint: ConstraintKind::StartOnOrAfter,
-                date: Some(text(date)), secondary: false,
-            },
-            Edit::SetConstraint {
-                activity: text("A3"), constraint: ConstraintKind::FinishOnOrBefore,
-                date: Some(text("2026-01-30 17:00")), secondary: true,
-            },
-            Edit::SetExpectedFinish { activity: text("A3"), date: Some(text("2026-01-27 17:00")) },
-            Edit::SetProgress {
-                activity: text("A3"), actual_start: Some(text("2026-01-12 08:00")),
-                actual_finish: None, remaining: span(remaining), percent: Some(f64::from(percent)),
-            },
-            Edit::SetSuspend {
-                activity: text("A3"), suspend: text("2026-01-12 17:00"), resume: text(date),
-            },
-            Edit::AddCodeType { name: text("Phase"), scope: None, max_length: Some(12) },
-            Edit::AddCodeValue { code_type: text("Phase"), value: text("CIV"), description: None },
-            Edit::SetCode { activity: text("A3"), code_type: text("Phase"), value: text("CIV") },
-            Edit::ChangeLink {
-                predecessor: text("A1"), successor: text("A2"),
-                link_type: None, new_type: None, lag: span(lag),
-            },
-            Edit::AddLink { predecessor: text("A1"), successor: text("A3"), link_type: None, lag: None },
+            json!({"op":"add_wbs","code":"CIV","name":"Civil","parent":"rel-fs-positive"}),
+            json!({"op":"add_wbs","code":"PAD","name":"Pads","parent":"CIV"}),
+            json!({"op":"add_activity","code":"A3","name":"Place concrete","wbs":"PAD","duration":span(original)}),
+            json!({"op":"set_name","activity":"A1","name":"Set out"}),
+            json!({"op":"set_wbs","activity":"A1","wbs":"CIV"}),
+            json!({"op":"set_constraint","activity":"A3","constraint":"start-on-or-after","date":date}),
+            json!({"op":"set_constraint","activity":"A3","constraint":"finish-on-or-before","date":"2026-01-30 17:00","secondary":true}),
+            json!({"op":"set_expected_finish","activity":"A3","date":"2026-01-27 17:00"}),
+            json!({"op":"set_progress","activity":"A3","actual_start":"2026-01-12 08:00","remaining":span(remaining),"percent":percent}),
+            json!({"op":"set_suspend","activity":"A3","suspend":"2026-01-12 17:00","resume":date}),
+            json!({"op":"add_code_type","name":"Phase","max_length":12}),
+            json!({"op":"add_code_value","code_type":"Phase","value":"CIV"}),
+            json!({"op":"set_code","activity":"A3","code_type":"Phase","value":"CIV"}),
+            json!({"op":"change_link","predecessor":"A1","successor":"A2","lag":span(lag)}),
+            json!({"op":"add_link","predecessor":"A1","successor":"A3"}),
         ];
         if milestone {
-            edits.push(Edit::SetType { activity: text("A2"), activity_type: Kind::FinishMilestone, duration: None });
+            edits.push(json!({"op":"set_type","activity":"A2","activity_type":"finish-milestone"}));
+            edits.push(json!({"op":"set_calendar","activity":"A2","calendar":"100"}));
         }
         if delete {
-            edits.push(Edit::DeleteActivity { activity: text("A2") });
+            edits.push(json!({"op":"delete_activity","activity":"A2"}));
         }
         for edit in edits {
+            let edit = serde_json::from_value(edit).unwrap();
             apply(&mut target.schedule, &edit, &mut target.ids).unwrap();
         }
         let report = between(&start, &target.schedule);
@@ -103,6 +92,35 @@ fn reports_a_calendar_exception_by_its_calendar_name() {
 }
 
 #[test]
+fn warns_about_assignment_side_effects_and_curve_changes() {
+    let bytes = include_bytes!("../../../../../fixtures/xer/curves.xer").to_vec();
+    let before = Loaded::new(totalfloat_xer::read(bytes).unwrap())
+        .schedules
+        .remove(0);
+    let mut after = before.clone();
+    after
+        .activities
+        .values_mut()
+        .find(|a| a.code == "A1")
+        .unwrap()
+        .remaining_duration = Minutes::new(480);
+    after.resource_curves.values_mut().next().unwrap().points[0] = 42.0;
+    let report = between(&before, &after);
+    assert!(
+        report
+            .not_carried
+            .iter()
+            .any(|warning| warning.kind == "assignment")
+    );
+    assert!(
+        report
+            .not_carried
+            .iter()
+            .any(|warning| warning.kind == "resource_curve")
+    );
+}
+
+#[test]
 fn published_schemas_cover_both_documents() {
     let data = fixture();
     let report = serde_json::to_value(between(&data, &data)).unwrap();
@@ -111,14 +129,15 @@ fn published_schemas_cover_both_documents() {
     ))
     .unwrap();
     assert_eq!(report["schema"], schema["$id"]);
-    assert_eq!(
-        report.as_object().unwrap().keys().collect::<Vec<_>>(),
-        schema["properties"]
+    let keys = |object: &serde_json::Value| {
+        object
             .as_object()
             .unwrap()
             .keys()
+            .cloned()
             .collect::<Vec<_>>()
-    );
+    };
+    assert_eq!(keys(&report), keys(&schema["properties"]));
     assert_eq!(
         schema["properties"]["commands"]["$ref"],
         "command-1.schema.json"

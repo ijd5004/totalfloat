@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use totalfloat_model::{Activity, ActivityId, ProjectId, Schedule, WbsId};
+use totalfloat_model::{Activity, ActivityId, Schedule, WbsId};
 
-use super::{Replay, keys};
+use super::{NotCarried, Replay, keys, link_lags};
 
 const OUTSIDE: &str = "outside the scope of command export";
 
@@ -19,46 +19,26 @@ pub(super) fn collect(
     code_definitions(replay, to);
     project(replay, from, to);
     external_links(replay, from, to);
-    resources(replay, from, to);
+    resources(&mut replay.omitted, &replay.schedule, to);
     for a in to.activities.values() {
         let old = activities.get(&a.id).and_then(|id| from.activity(*id));
         activity(replay, old, a);
     }
-    let matched: BTreeSet<_> = activities.values().copied().collect();
-    for a in from
-        .activities
-        .values()
-        .filter(|a| !matched.contains(&a.id))
-    {
-        if !a.udfs.is_empty() {
-            replay.omit("user_defined_field", &a.code, OUTSIDE);
-        }
-        if !a.notes.is_empty() {
-            replay.omit("note", &a.code, OUTSIDE);
-        }
-        if !a.steps.is_empty() {
-            replay.omit("step", &a.code, OUTSIDE);
-        }
-    }
-    let mut changes = Vec::new();
     for node in to.wbs.values() {
         let old = wbs.get(&node.id).and_then(|id| from.wbs.get(id));
         if old.map(|w| &w.udfs).filter(|v| !v.is_empty())
             != Some(&node.udfs).filter(|v| !v.is_empty())
         {
-            changes.push(("user_defined_field", &node.code));
+            replay.omit("user_defined_field", &node.code, OUTSIDE);
         }
         if old.map(|w| note_text(&w.notes)).unwrap_or_default() != note_text(&node.notes) {
-            changes.push(("note", &node.code));
+            replay.omit("note", &node.code, OUTSIDE);
         }
         if let Some(old) = old
             && (old.obs != node.obs || old.earned_value != node.earned_value)
         {
-            changes.push(("wbs_properties", &node.code));
+            replay.omit("wbs_properties", &node.code, OUTSIDE);
         }
-    }
-    for (kind, name) in changes {
-        replay.omit(kind, name, OUTSIDE);
     }
 }
 
@@ -122,32 +102,21 @@ fn code_definitions(replay: &mut Replay, to: &Schedule) {
             })
             .collect()
     }
-    let (before_types, after_types) = (types(&replay.schedule), types(to));
-    let (before_values, after_values) = (values(&replay.schedule), values(to));
-    let types: Vec<_> = keys(&before_types, &after_types)
-        .into_iter()
-        .filter(|name| before_types.get(*name) != after_types.get(*name))
-        .map(|name| (*name).to_owned())
-        .collect();
-    let values: Vec<_> = keys(&before_values, &after_values)
-        .into_iter()
-        .filter(|key| before_values.get(*key) != after_values.get(*key))
-        .map(|(kind, code)| format!("{kind}={code}"))
-        .collect();
-    for name in types {
-        replay.omit(
-            "code_type",
-            name,
-            "the type's definition could not be carried",
-        );
-    }
-    for name in values {
-        replay.omit(
-            "code_value",
-            name,
-            "the value's definition could not be carried",
-        );
-    }
+    let from = &replay.schedule;
+    rows(
+        &mut replay.omitted,
+        "code_type",
+        (&types(from), &types(to)),
+        |name, _| (*name).to_owned(),
+        |_| {},
+    );
+    rows(
+        &mut replay.omitted,
+        "code_value",
+        (&values(from), &values(to)),
+        |(kind, code), _| format!("{kind}={code}"),
+        |_| {},
+    );
 }
 
 fn project(replay: &mut Replay, from: &Schedule, to: &Schedule) {
@@ -177,124 +146,102 @@ fn project(replay: &mut Replay, from: &Schedule, to: &Schedule) {
 }
 
 fn external_links(replay: &mut Replay, from: &Schedule, to: &Schedule) {
-    fn links(
-        schedule: &Schedule,
-    ) -> BTreeMap<
-        (String, String, totalfloat_model::RelationshipType),
-        Vec<totalfloat_model::Minutes>,
-    > {
-        let mut links: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        let end = |project: ProjectId, activity: ActivityId| {
-            if project == schedule.project.id
-                && let Some(a) = schedule.activity(activity)
-            {
-                return a.code.clone();
-            }
-            format!("{}:{}", project.0, activity.0)
-        };
-        for link in schedule
-            .relationships
-            .values()
-            .filter(|r| schedule.is_external(r))
-        {
-            let key = (
-                end(link.predecessor_project, link.predecessor),
-                end(link.successor_project, link.successor),
-                link.kind,
-            );
-            links.entry(key).or_default().push(link.lag);
-        }
-        for lags in links.values_mut() {
-            lags.sort_unstable();
-        }
-        links
-    }
-    let (before, after) = (links(from), links(to));
-    for key in keys(&before, &after) {
-        if before.get(key) != after.get(key) {
-            replay.omit(
-                "external_relationship",
-                format!("{} → {} ({:?})", key.0, key.1, key.2),
-                OUTSIDE,
-            );
-        }
-    }
+    let names = BTreeMap::new();
+    rows(
+        &mut replay.omitted,
+        "external_relationship",
+        (&link_lags(from, &names, true), &link_lags(to, &names, true)),
+        |(from, to, kind), _| format!("{from} → {to} ({kind:?})"),
+        |_| {},
+    );
 }
 
-fn resources(replay: &mut Replay, from: &Schedule, to: &Schedule) {
+fn resources(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedule) {
     rows(
-        replay,
+        omitted,
         "resource",
-        &from.resources,
-        &to.resources,
-        |row| row.short_name.clone(),
+        (&from.resources, &to.resources),
+        |_, row| row.short_name.clone(),
         |row| {
-            let mut row = row.clone();
             row.source = None;
             for rate in &mut row.rates {
                 rate.source = None;
             }
-            row
+            for role in &mut row.roles {
+                role.source = None;
+            }
         },
     );
     rows(
-        replay,
-        "assignment",
-        &from.assignments,
-        &to.assignments,
+        omitted,
+        "role",
+        (&from.roles, &to.roles),
+        |_, row| row.short_name.clone(),
         |row| {
+            row.source = None;
+            for rate in &mut row.rates {
+                rate.source = None;
+            }
+        },
+    );
+    rows(
+        omitted,
+        "resource_curve",
+        (&from.resource_curves, &to.resource_curves),
+        |_, row| row.name.clone(),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "assignment",
+        (&from.assignments, &to.assignments),
+        |_, row| {
             let owner = to
                 .activity(row.activity)
                 .or_else(|| from.activity(row.activity));
             let activity = owner.map_or_else(|| row.activity.0.to_string(), |a| a.code.clone());
             format!("{activity} / {}", row.id.0)
         },
-        |row| {
-            let mut row = row.clone();
-            row.source = None;
-            row
-        },
+        |row| row.source = None,
     );
     rows(
-        replay,
+        omitted,
         "expense",
-        &from.expenses,
-        &to.expenses,
-        |row| row.name.clone(),
-        |row| {
-            let mut row = row.clone();
-            row.source = None;
-            row
-        },
+        (&from.expenses, &to.expenses),
+        |_, row| row.name.clone(),
+        |row| row.source = None,
     );
     rows(
-        replay,
+        omitted,
         "user_defined_field",
-        &from.udf_types,
-        &to.udf_types,
-        |row| row.label.clone(),
-        |row| {
-            let mut row = row.clone();
-            row.source = None;
-            row
-        },
+        (&from.udf_types, &to.udf_types),
+        |_, row| row.label.clone(),
+        |row| row.source = None,
     );
 }
 
-fn rows<K: Ord, V, T: PartialEq>(
-    replay: &mut Replay,
+fn rows<K: Ord, V: Clone + PartialEq>(
+    omitted: &mut BTreeSet<NotCarried>,
     kind: &'static str,
-    from: &BTreeMap<K, V>,
-    to: &BTreeMap<K, V>,
-    name: impl Fn(&V) -> String,
-    contents: impl Fn(&V) -> T,
+    (from, to): (&BTreeMap<K, V>, &BTreeMap<K, V>),
+    name: impl Fn(&K, &V) -> String,
+    strip_sources: impl Fn(&mut V),
 ) {
+    let content = |row: &V| {
+        let mut row = row.clone();
+        strip_sources(&mut row);
+        row
+    };
     for id in keys(from, to) {
         let (a, b) = (from.get(id), to.get(id));
         if let Some(row) = b.or(a)
-            && a.map(&contents) != b.map(&contents)
+            && a.map(content) != b.map(content)
         {
-            replay.omit(kind, name(row), OUTSIDE);
+            omitted.insert(NotCarried {
+                kind,
+                name: name(id, row),
+                reason: OUTSIDE.to_owned(),
+            });
         }
     }
 }
@@ -316,16 +263,11 @@ fn activity(replay: &mut Replay, a: Option<&Activity>, b: &Activity) {
         replay.omit("note", &b.code, OUTSIDE);
     }
     rows(
-        replay,
+        &mut replay.omitted,
         "step",
-        &a.steps,
-        &b.steps,
-        |row| format!("{} / {}", b.code, row.name),
-        |row| {
-            let mut row = row.clone();
-            row.source = None;
-            row
-        },
+        (&a.steps, &b.steps),
+        |_, row| format!("{} / {}", b.code, row.name),
+        |row| row.source = None,
     );
     if a.duration_type != b.duration_type
         || a.percent_complete_type != b.percent_complete_type
