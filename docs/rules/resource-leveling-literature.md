@@ -110,7 +110,7 @@ A backward pass over only technological links can overlook the resource hand-off
 
 Repeatable resource-aware float requires defined forward/reverse orders, ties and dependency construction. These sources supply models and examples; they establish no universal float definition.
 
-Kim, §8.3.1–8.3.3, pp. 144–148, explains shared float, imperfect link selection and the update trade-off: keeping links stabilizes a sequence but can constrain future work; removing them permits a different sequence. Wiest, pp. 57–59, also shows that time-varying availability can prevent a continuous activity critical sequence from existing. Added resource links therefore need provenance and a lifecycle. Their dates and float describe one particular allocation, and hold only for that allocation. GAO, pp. 77, 86–87, also warns that the resource-driven critical sequence can differ from the logic-only path.
+Kim, §8.3.1–8.3.3, pp. 144–148, explains shared float, imperfect link selection and the update trade-off: keeping links stabilizes a sequence but can constrain future work; removing them permits a different sequence. Wiest, pp. 57–59, also shows that time-varying availability can prevent a continuous activity critical sequence from existing. Added resource links therefore need provenance and a lifecycle. Their dates and float describe a particular allocation. Showing flexibility across other allocations needs further evidence. GAO, pp. 77, 86–87, also warns that the resource-driven critical sequence can differ from the logic-only path.
 
 ## 10. Several projects sharing resources
 
