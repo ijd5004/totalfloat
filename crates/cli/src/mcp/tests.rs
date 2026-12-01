@@ -552,6 +552,13 @@ async fn diff_compares_two_handles() {
     assert!(!failed, "{doc}");
     assert_eq!(doc["schema"], "totalfloat.diff/1");
     assert_eq!(doc["projects"][0]["counts"]["became_critical"], 2);
+    let args = json!({"from": first, "to": second, "commands": true});
+    let (failed, doc) = call(&client, "diff", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["schema"], "totalfloat.diff-commands/1");
+    assert_eq!(doc["commands"]["schema"], "totalfloat.command/1");
+    assert_eq!(doc["commands"]["edits"], json!([]));
+    assert_eq!(doc["not_carried"], json!([]));
     let (failed, doc) = call(&client, "diff", json!({"from": "s9", "to": second})).await;
     assert!(failed);
     assert_eq!(doc["error"]["code"], "no-such-handle");

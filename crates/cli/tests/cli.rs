@@ -5623,3 +5623,61 @@ fn any_groups_widen_and_the_other_filters_still_narrow() {
         assert_eq!(status, Some(2), "{other:?}: {stderr}");
     }
 }
+
+#[test]
+fn diff_commands_write_a_batch_that_adds_a_linked_activity() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source.json");
+    let later = directory.path().join("later.xer");
+    let output = directory.path().join("edits.json");
+    let replayed = directory.path().join("replayed.xer");
+    std::fs::write(
+        &source,
+        r#"[
+      {"op":"add_wbs","code":"CIV","name":"Civil","parent":"rel-fs-positive"},
+      {"op":"add_activity","code":"A3","name":"New work","wbs":"CIV","duration":"10h"},
+      {"op":"add_link","predecessor":"A2","successor":"A3","lag":"-0.017h"}
+    ]"#,
+    )
+    .unwrap();
+    let (source, later, output, replayed) = (
+        source.to_str().unwrap(),
+        later.to_str().unwrap(),
+        output.to_str().unwrap(),
+        replayed.to_str().unwrap(),
+    );
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", source, "-o", later]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&["diff", FS_LINK, later, "--commands", "--json", "-o", output]);
+    assert_eq!(code, Some(0), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(report["not_carried"], serde_json::json!([]));
+    assert_eq!(saved, report["commands"]);
+    assert_eq!(saved["schema"], "totalfloat.command/1");
+    let edits = saved["edits"].as_array().unwrap();
+    let add = edits
+        .iter()
+        .position(|edit| edit["op"] == "add_activity" && edit["code"] == "A3")
+        .unwrap();
+    let link = edits
+        .iter()
+        .position(|edit| edit["op"] == "add_link" && edit["successor"] == "A3")
+        .unwrap();
+    assert!(add < link, "{edits:?}");
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", output, "-o", replayed]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&["diff", replayed, later, "--json"]);
+    assert_eq!(code, Some(0), "{err}");
+    let compared: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for count in [
+        "added",
+        "deleted",
+        "changed",
+        "links_added",
+        "links_deleted",
+        "links_changed",
+    ] {
+        assert_eq!(compared["projects"][0]["counts"][count], 0, "{count}");
+    }
+}

@@ -392,6 +392,11 @@ struct DiffParams {
     from: String,
     /// The handle of the later schedule.
     to: String,
+    /// Return the replay document and differences it cannot carry.
+    #[serde(default)]
+    commands: bool,
+    /// Project ID in the earlier schedule, for command export.
+    project: Option<u64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1449,7 +1454,8 @@ impl Server {
         description = "Compare two open schedules, usually consecutive updates: added, deleted and \
         changed activities, relationships, milestone and finish movement, critical path changes, \
         and changes worth a look such as a critical duration cut with no progress. `counts` is \
-        complete; each list keeps 100 items. Example: {\"from\": \"s1\", \"to\": \"s2\"}."
+        complete; each list keeps 100 items. Use commands: true to return the full edit document and \
+        any differences it cannot carry. Example: {\"from\": \"s1\", \"to\": \"s2\"}."
     )]
     async fn diff(&self, Parameters(params): Parameters<DiffParams>) -> CallToolResult {
         let sides = self
@@ -1459,6 +1465,12 @@ impl Server {
             Ok(sides) => sides,
             Err(error) => return answer::<diff::Report>(Err(error)),
         };
+        if params.commands {
+            return answer(
+                Self::run(move || diff::commands::report(&from.loaded, &to.loaded, params.project))
+                    .await,
+            );
+        }
         answer(
             Self::run(move || {
                 let mut report = diff::report(

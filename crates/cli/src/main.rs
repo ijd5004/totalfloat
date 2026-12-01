@@ -316,9 +316,18 @@ enum Command {
         /// The later XER file.
         to: PathBuf,
         /// Print a Markdown report.
-        #[arg(long, conflicts_with = "json")]
+        #[arg(long, conflicts_with_all = ["json", "commands"])]
         markdown: bool,
-        /// Print JSON (schema `totalfloat.diff/1`).
+        /// Write the edits from the earlier schedule to the later one.
+        #[arg(long)]
+        commands: bool,
+        /// Earlier file's project ID. Required with several projects.
+        #[arg(long, requires = "commands")]
+        project: Option<u64>,
+        /// New file for the command document. Default: stdout.
+        #[arg(short, long, requires = "commands")]
+        output: Option<PathBuf>,
+        /// Print JSON (totalfloat.diff/1 or totalfloat.diff-commands/1).
         #[arg(long)]
         json: bool,
     },
@@ -669,8 +678,18 @@ fn main() -> ExitCode {
             from,
             to,
             markdown,
+            commands,
+            project,
+            output,
             json,
-        }) => (diff::run(&from, &to, markdown, json), json),
+        }) => (
+            if commands {
+                diff::commands::run(&from, &to, project, output.as_deref(), json)
+            } else {
+                diff::run(&from, &to, markdown, json)
+            },
+            json,
+        ),
         Some(Command::Variance {
             file,
             baseline,

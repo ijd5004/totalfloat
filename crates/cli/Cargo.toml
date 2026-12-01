@@ -41,6 +41,7 @@ calamine.workspace = true
 rust_xlsxwriter.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 tower.workspace = true
 rmcp = { workspace = true, features = ["client"] }
 insta = { workspace = true, features = ["json"] }
