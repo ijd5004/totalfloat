@@ -309,7 +309,7 @@ Sprecher, Arno; Kolisch, Rainer; Drexl, Andreas. “Semi-Active, Active, and Non
 
 | Capability | Where | Summary |
 |---|---|---|
-| `resource-leveling` | Working paper §§2–4, pp. 3–12 | Defines local/global shifts, semi-active, active and non-delay schedules. Non-delay is a subset of active; an optimum for a regular objective can lie outside the non-delay set. The unit-time construction is a definition, not an implemented splitting method. |
+| `resource-leveling` | Working paper §§2–4, pp. 3–12 | Defines local/global shifts, semi-active, active and non-delay schedules. Non-delay is a subset of active; an optimum for a regular objective can lie outside the non-delay set. The unit-time construction defines a schedule class. It describes no splitting method to implement. |
 
 <a id="kolisch-1996"></a>
 #### Kolisch: serial and parallel schedule generation
