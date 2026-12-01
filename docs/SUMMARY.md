@@ -1,6 +1,6 @@
 # Summary
 
-[TotalFloat](README.md)
+[Overview](README.md)
 
 - [User guide](guide/README.md)
     - [Start here](guide/start-here.md)
