@@ -305,3 +305,31 @@ fn published_schemas_cover_both_documents() {
     generated["title"] = json!("totalfloat.command/1");
     assert_eq!(generated, published);
 }
+
+#[test]
+fn names_calendars_in_a_base_chain_without_edits() {
+    // A resource calendar built on the weekdays holds a copy of its holidays.
+    let mut before = fixture();
+    let mut built = before.calendars[&CalendarId(100)].clone();
+    built.id = CalendarId(300);
+    "Crew".clone_into(&mut built.name);
+    built.kind = CalendarType::Resource;
+    built.base = Some(CalendarId(100));
+    before.calendars.insert(built.id, built);
+    let holiday: totalfloat_model::Date = "2026-01-12".parse().unwrap();
+    let mut after = before.clone();
+    for id in [100, 300] {
+        let calendar = after.calendars.get_mut(&CalendarId(id)).unwrap();
+        calendar.exceptions.insert(holiday, vec![]);
+    }
+    let report = between(&before, &after);
+    assert_eq!(report.commands.edits, []);
+    let calendars: Vec<_> = report
+        .not_carried
+        .iter()
+        .filter(|item| item.kind == "calendar")
+        .map(|item| (item.name.as_str(), item.reason.as_str()))
+        .collect();
+    let reason = "the calendar is built on another or is the base of one";
+    assert_eq!(calendars, [("Crew", reason), ("Synthetic weekdays", reason)]);
+}

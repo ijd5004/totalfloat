@@ -40,10 +40,24 @@ pub(super) fn address(schedule: &Schedule, id: CalendarId) -> String {
     }
 }
 
+/// Whether the calendar is built on another or is the base of one. Such a
+/// calendar holds copies of its base's exceptions, so an edit can't tell its
+/// own exceptions apart, and one batch can't change it with its base.
+pub(super) fn in_base_chain(schedule: &Schedule, calendar: &Calendar) -> bool {
+    calendar.base.is_some()
+        || schedule
+            .calendars
+            .values()
+            .any(|c| c.base == Some(calendar.id))
+}
+
 impl Replay {
     /// Differences the edits can't express stay for the final comparison to name.
     pub(super) fn calendar_edits(&mut self, to: &Schedule) {
         for b in to.calendars.values() {
+            if in_base_chain(to, b) {
+                continue;
+            }
             let id = match held(&self.schedule, b) {
                 Some(id) => id,
                 None if b.kind == CalendarType::Project => {
@@ -62,6 +76,9 @@ impl Replay {
                 }
                 None => continue,
             };
+            if in_base_chain(&self.schedule, &self.schedule.calendars[&id]) {
+                continue;
+            }
             self.match_calendar(id, b);
         }
     }

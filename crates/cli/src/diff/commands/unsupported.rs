@@ -74,8 +74,17 @@ fn calendars(replay: &mut Replay, to: &Schedule) {
                 })
         });
         if !equal {
+            let chained = |schedule, held: Option<&Vec<&totalfloat_model::Calendar>>| {
+                held.is_some_and(|held| {
+                    held.iter()
+                        .any(|c| super::calendars::in_base_chain(schedule, c))
+                })
+            };
             let reason = match (a, b) {
                 (_, None) => "the calendar is only in the earlier schedule",
+                _ if chained(from, a) || chained(to, b) => {
+                    "the calendar is built on another or is the base of one"
+                }
                 (None, _) => "an edit can add only a project calendar with an unused name",
                 _ => "the edits cannot express this calendar difference",
             };
