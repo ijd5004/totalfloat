@@ -17,7 +17,7 @@ TotalFloat calculates schedules with its own engine, following the settings each
 - **Multiple float paths** follow TotalFloat's own [rule](../rules/TF-002-multiple-float-paths.md), so their numbers can differ from P6's.
 - **MS Project XML** export writes costs in US dollars, whatever the schedule's currency. A material resource's work isn't carried in either direction, and links and assignments on summary tasks are left out with a note.
 - **The browser app** is a preview. It adds activities, WBS nodes and links, but can't delete a WBS node or edit an activity's codes, notes or resources yet, and editing gets slow on schedules of tens of thousands of activities.
-- **Exporting edits between updates.** The report lists changes that cannot be carried, including a calendar only in the earlier file, a calendar built on another or the base of one, a global or resource calendar only in the later file, external links, activity IDs, resources, assignments, expenses, user-defined fields, notes and steps.
+- **Exporting edits between updates.** The report lists changes that cannot be carried, including a calendar only in the earlier file, a calendar built on another or the base of one, a global or resource calendar only in the later file, a changed calendar type, default flag or base, a cleared hours count, external links, activity IDs, resources, assignments, expenses, user-defined fields, notes and steps.
 
 [What TotalFloat supports](supported.md) lists everything it does.
 

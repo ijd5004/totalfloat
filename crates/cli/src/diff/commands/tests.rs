@@ -331,5 +331,29 @@ fn names_calendars_in_a_base_chain_without_edits() {
         .map(|item| (item.name.as_str(), item.reason.as_str()))
         .collect();
     let reason = "the calendar is built on another or is the base of one";
-    assert_eq!(calendars, [("Crew", reason), ("Synthetic weekdays", reason)]);
+    assert_eq!(
+        calendars,
+        [("Crew", reason), ("Synthetic weekdays", reason)]
+    );
+}
+
+#[test]
+fn two_later_calendars_with_one_name_do_not_share_an_earlier_one() {
+    let before = fixture();
+    let mut after = before.clone();
+    let mut copy = after.calendars[&CalendarId(100)].clone();
+    copy.id = CalendarId(400);
+    copy.exceptions
+        .insert("2026-01-12".parse().unwrap(), vec![]);
+    after.calendars.insert(copy.id, copy);
+    let report = between(&before, &after);
+    assert_eq!(report.commands.edits, []);
+    assert!(
+        report
+            .not_carried
+            .iter()
+            .any(|item| item.kind == "calendar" && item.name == "Synthetic weekdays"),
+        "{:?}",
+        report.not_carried
+    );
 }

@@ -327,7 +327,7 @@ impl Replay {
             .values()
             .filter(|cal| cal.kind != CalendarType::Resource)
             .filter_map(|cal| {
-                let id = calendars::held(&self.schedule, cal)?;
+                let id = calendars::held(&self.schedule, to, cal)?;
                 Some((cal.id, (id, calendars::address(&self.schedule, id))))
             })
             .collect()

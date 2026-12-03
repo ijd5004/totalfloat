@@ -92,7 +92,14 @@ fn calendars(replay: &mut Replay, to: &Schedule) {
         }
     }
     for (name, reason) in left {
-        replay.omit("calendar", name, reason);
+        // A refused edit has already named the calendar.
+        if !replay
+            .omitted
+            .iter()
+            .any(|item| item.kind == "calendar" && item.name == name)
+        {
+            replay.omit("calendar", name, reason);
+        }
     }
 }
 

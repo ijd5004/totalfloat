@@ -16,17 +16,24 @@ const DAYS: [Day; 7] = [
     Day::Sunday,
 ];
 
-/// The calendar in `schedule` with the same name and kind as `calendar`:
-/// the only one, or among several the one with the same ID.
-pub(super) fn held(schedule: &Schedule, calendar: &Calendar) -> Option<CalendarId> {
-    let candidates: Vec<_> = schedule
-        .calendars
-        .values()
-        .filter(|c| c.name == calendar.name && c.kind == calendar.kind)
-        .map(|c| c.id)
-        .collect();
+/// The calendar in `schedule` with the same name and kind as `calendar`, one
+/// of `later`'s: the only one when each file holds one, else the one with the
+/// same ID.
+pub(super) fn held(
+    schedule: &Schedule,
+    later: &Schedule,
+    calendar: &Calendar,
+) -> Option<CalendarId> {
+    let named = |s: &Schedule| -> Vec<CalendarId> {
+        s.calendars
+            .values()
+            .filter(|c| c.name == calendar.name && c.kind == calendar.kind)
+            .map(|c| c.id)
+            .collect()
+    };
+    let candidates = named(schedule);
     match candidates.as_slice() {
-        [only] => Some(*only),
+        [only] if named(later).len() == 1 => Some(*only),
         many if many.contains(&calendar.id) => Some(calendar.id),
         _ => None,
     }
@@ -58,7 +65,7 @@ impl Replay {
             if in_base_chain(to, b) {
                 continue;
             }
-            let id = match held(&self.schedule, b) {
+            let id = match held(&self.schedule, to, b) {
                 Some(id) => id,
                 None if b.kind == CalendarType::Project => {
                     let copy_of = closest(&self.schedule, b);
@@ -69,7 +76,7 @@ impl Replay {
                     if !self.push(added, "calendar", &b.name) {
                         continue;
                     }
-                    let Some(id) = held(&self.schedule, b) else {
+                    let Some(id) = held(&self.schedule, to, b) else {
                         continue;
                     };
                     id
