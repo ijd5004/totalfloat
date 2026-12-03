@@ -15,7 +15,7 @@ pub(super) fn collect(
     activities: &BTreeMap<ActivityId, ActivityId>,
     wbs: &BTreeMap<WbsId, WbsId>,
 ) {
-    calendars(replay, from, to);
+    calendars(replay, to);
     code_definitions(replay, to);
     project(replay, from, to);
     external_links(replay, from, to);
@@ -42,7 +42,8 @@ pub(super) fn collect(
     }
 }
 
-fn calendars(replay: &mut Replay, from: &Schedule, to: &Schedule) {
+/// Runs after the calendar edits, so it names only what they couldn't carry.
+fn calendars(replay: &mut Replay, to: &Schedule) {
     fn definitions(schedule: &Schedule) -> BTreeMap<&str, Vec<&totalfloat_model::Calendar>> {
         let mut by_name: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for calendar in schedule.calendars.values() {
@@ -53,9 +54,11 @@ fn calendars(replay: &mut Replay, from: &Schedule, to: &Schedule) {
         }
         by_name
     }
+    let from = &replay.schedule;
     let before = definitions(from);
     let after = definitions(to);
     let base_name = |schedule: &Schedule, id| schedule.calendars.get(&id).map(|c| c.name.clone());
+    let mut left = Vec::new();
     for name in keys(&before, &after) {
         let (a, b) = (before.get(name), after.get(name));
         let equal = a.zip(b).is_some_and(|(a, b)| {
@@ -71,12 +74,16 @@ fn calendars(replay: &mut Replay, from: &Schedule, to: &Schedule) {
                 })
         });
         if !equal {
-            replay.omit(
-                "calendar",
-                *name,
-                "calendar definitions are outside the scope of command export",
-            );
+            let reason = match (a, b) {
+                (_, None) => "the calendar is only in the earlier schedule",
+                (None, _) => "an edit can add only a project calendar with an unused name",
+                _ => "the edits cannot express this calendar difference",
+            };
+            left.push(((*name).to_owned(), reason));
         }
+    }
+    for (name, reason) in left {
+        replay.omit("calendar", name, reason);
     }
 }
 

@@ -17,8 +17,15 @@ proptest! {
         lag in -60i64..120,
         milestone in any::<bool>(),
         delete in any::<bool>(),
+        holiday in 13u32..24,
+        hours_per_day in 1u32..=24,
+        saturday in any::<bool>(),
+        remove_exception in any::<bool>(),
+        night in any::<bool>(),
     ) {
         let mut start = fixture();
+        let weekdays = start.calendars.get_mut(&CalendarId(100)).unwrap();
+        weekdays.exceptions.insert("2026-01-12".parse().unwrap(), vec![]);
         if milestone {
             for calendar in start.calendars.values_mut() {
                 "Shared name".clone_into(&mut calendar.name);
@@ -46,6 +53,20 @@ proptest! {
             json!({"op":"change_link","predecessor":"A1","successor":"A2","lag":span(lag)}),
             json!({"op":"add_link","predecessor":"A1","successor":"A3"}),
         ];
+        edits.push(json!({"op":"add_calendar_exception","calendar":"100","date":format!("2026-01-{holiday}"),"shifts":["09:00-12:00"]}));
+        edits.push(json!({"op":"set_hours_per_day","calendar":"100","hours":hours_per_day}));
+        if saturday {
+            edits.push(json!({"op":"set_work_week","calendar":"100","day":"saturday","shifts":["08:00-12:00"]}));
+            edits.push(json!({"op":"set_work_week","calendar":"100","day":"friday"}));
+        }
+        if remove_exception {
+            edits.push(json!({"op":"remove_calendar_exception","calendar":"100","date":"2026-01-12"}));
+        }
+        if night {
+            edits.push(json!({"op":"add_calendar","name":"Night","copy_of":"200"}));
+            edits.push(json!({"op":"set_work_week","calendar":"Night","day":"sunday"}));
+            edits.push(json!({"op":"set_calendar","activity":"A3","calendar":"Night"}));
+        }
         if milestone {
             edits.push(json!({"op":"set_type","activity":"A2","activity_type":"finish-milestone"}));
             edits.push(json!({"op":"set_calendar","activity":"A2","calendar":"100"}));
@@ -70,24 +91,157 @@ proptest! {
     }
 }
 
+/// The fixture with its weekday calendar as the project's.
+fn on_project_calendar() -> Schedule {
+    let mut start = fixture();
+    start.project.default_calendar = Some(CalendarId(100));
+    start
+}
+
+/// Apply `source` to `start` for the later schedule, export the edits between
+/// the two, replay them on `start`, and check both schedule to the same dates.
+fn replay_matches(start: &Schedule, source: &[serde_json::Value], moves: bool) -> Vec<Edit> {
+    let mut later = Replay::new(start);
+    for edit in source {
+        let edit = serde_json::from_value(edit.clone()).unwrap();
+        apply(&mut later.schedule, &edit, &mut later.ids).unwrap();
+    }
+    let later = later.schedule;
+    let report = between(start, &later);
+    assert!(report.not_carried.is_empty(), "{:?}", report.not_carried);
+    let mut replayed = start.clone();
+    let mut ids = Replay::new(start).ids;
+    for edit in &report.commands.edits {
+        apply(&mut replayed, edit, &mut ids).unwrap();
+    }
+    assert_eq!(replayed, later);
+    let dates = |schedule: &Schedule| {
+        let result = totalfloat_engine::schedule(schedule, &schedule.project.options).unwrap();
+        result
+            .activities
+            .iter()
+            .map(|(id, a)| {
+                let v = &a.values;
+                let code = schedule.activity(*id).unwrap().code.clone();
+                (
+                    code,
+                    [v.early_start, v.early_finish, v.late_start, v.late_finish],
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(dates(&replayed), dates(&later));
+    assert_eq!(
+        dates(start) != dates(&later),
+        moves,
+        "whether the change moves dates"
+    );
+    report.commands.edits
+}
+
 #[test]
-fn reports_a_calendar_exception_by_its_calendar_name() {
+fn an_added_exception_replays_to_the_same_dates() {
+    let edits = replay_matches(
+        &on_project_calendar(),
+        &[
+            json!({"op":"add_calendar_exception","calendar":"Synthetic weekdays","date":"2026-01-12"}),
+        ],
+        true,
+    );
+    assert_eq!(
+        serde_json::to_value(edits).unwrap(),
+        json!([{"op":"add_calendar_exception","calendar":"Synthetic weekdays","date":"2026-01-12","shifts":[]}])
+    );
+}
+
+#[test]
+fn a_work_week_replays_to_the_same_dates() {
+    let edits = replay_matches(
+        &on_project_calendar(),
+        &[
+            json!({"op":"set_work_week","calendar":"Synthetic weekdays","day":"monday"}),
+            json!({"op":"set_work_week","calendar":"Synthetic weekdays","day":"saturday","shifts":["07:00-15:00"]}),
+        ],
+        true,
+    );
+    // Saturday gains work before Monday loses it.
+    let days: Vec<_> = edits
+        .iter()
+        .map(|edit| serde_json::to_value(edit).unwrap()["day"].clone())
+        .collect();
+    assert_eq!(days, [json!("saturday"), json!("monday")]);
+}
+
+#[test]
+fn hours_per_day_replay_to_the_same_dates() {
+    // Durations are held in hours, so hours per day change no dates (TF-033).
+    let edits = replay_matches(
+        &on_project_calendar(),
+        &[
+            json!({"op":"set_hours_per_day","calendar":"Synthetic weekdays","hours":10}),
+            json!({"op":"set_hours_per_period","calendar":"Synthetic weekdays","period":"week","hours":50}),
+        ],
+        false,
+    );
+    assert_eq!(
+        serde_json::to_value(edits).unwrap(),
+        json!([
+            {"op":"set_hours_per_day","calendar":"Synthetic weekdays","hours":10.0},
+            {"op":"set_hours_per_period","calendar":"Synthetic weekdays","period":"week","hours":50.0},
+        ])
+    );
+}
+
+#[test]
+fn a_new_calendar_comes_before_the_activity_that_uses_it() {
+    let edits = replay_matches(
+        &fixture(),
+        &[
+            json!({"op":"add_calendar","name":"Night shift","copy_of":"Synthetic weekdays"}),
+            json!({"op":"set_work_week","calendar":"Night shift","day":"monday","shifts":["20:00-24:00"]}),
+            json!({"op":"add_calendar_exception","calendar":"Night shift","date":"2026-01-13"}),
+            json!({"op":"add_activity","code":"A3","name":"Night pour","wbs":"rel-fs-positive","calendar":"Night shift","duration":"8h"}),
+            json!({"op":"add_link","predecessor":"A1","successor":"A3"}),
+        ],
+        true,
+    );
+    let ops: Vec<_> = edits
+        .iter()
+        .map(|edit| {
+            serde_json::to_value(edit).unwrap()["op"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let add = ops.iter().position(|op| op == "add_calendar").unwrap();
+    let activity = ops.iter().position(|op| op == "add_activity").unwrap();
+    assert!(add < activity, "{ops:?}");
+}
+
+#[test]
+fn names_a_calendar_only_in_the_earlier_schedule() {
     let before = fixture();
     let mut after = before.clone();
-    let calendar = after.calendars.values_mut().next().unwrap();
-    calendar
-        .exceptions
-        .insert("2026-02-10".parse().unwrap(), vec![]);
-    let name = calendar.name.clone();
+    after
+        .calendars
+        .retain(|_, c| c.name != "Synthetic seven-day sixteen-hour");
+    for a in after.activities.values_mut() {
+        a.calendar = CalendarId(100);
+    }
     let report = between(&before, &after);
-    assert_eq!(report.commands.edits, []);
+    let calendars: Vec<_> = report
+        .not_carried
+        .iter()
+        .filter(|item| item.kind == "calendar")
+        .map(|item| (item.name.as_str(), item.reason.as_str()))
+        .collect();
     assert_eq!(
-        report
-            .not_carried
-            .into_iter()
-            .map(|item| (item.kind, item.name))
-            .collect::<Vec<_>>(),
-        [("calendar", name)]
+        calendars,
+        [(
+            "Synthetic seven-day sixteen-hour",
+            "the calendar is only in the earlier schedule"
+        )]
     );
 }
 
