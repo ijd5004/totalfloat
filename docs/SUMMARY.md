@@ -69,6 +69,7 @@
     - [TF-040: Typed spreads in XER](rules/TF-040-typed-spreads.md)
     - [TF-041: Earned value](rules/TF-041-earned-value.md)
     - [TF-042: Activity steps](rules/TF-042-activity-steps.md)
+    - [TF-043: Resource leveling](rules/TF-043-resource-leveling.md)
     - [Rule sources](rules/sources.md)
     - [Open-source schedulers](rules/open-source-schedulers.md)
     - [Resource leveling literature](rules/resource-leveling-literature.md)
