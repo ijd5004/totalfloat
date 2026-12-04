@@ -1,5 +1,6 @@
 //! Turn the model differences between one pair of projects into ordinary edits.
 
+mod calendars;
 mod unsupported;
 
 use std::borrow::Cow;
@@ -212,6 +213,7 @@ pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
             replay.omit("activity", &a.code, "duplicate Activity ID");
         }
     }
+    replay.calendar_edits(to);
     let wbs = replay.wbs(to);
     let calendars = replay.calendars(to);
     replay.code_dictionary(to);
@@ -321,31 +323,12 @@ impl Replay {
     }
 
     fn calendars(&self, to: &Schedule) -> BTreeMap<CalendarId, (CalendarId, String)> {
-        let mut names: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for cal in self
-            .schedule
-            .calendars
-            .values()
-            .filter(|c| c.kind != CalendarType::Resource)
-        {
-            let name = (cal.name.as_str(), cal.kind);
-            names.entry(name).or_default().push(cal.id);
-        }
         to.calendars
             .values()
+            .filter(|cal| cal.kind != CalendarType::Resource)
             .filter_map(|cal| {
-                let candidates = names.get(&(cal.name.as_str(), cal.kind))?;
-                let id = match candidates.as_slice() {
-                    [only] => *only,
-                    many if many.contains(&cal.id) => cal.id,
-                    _ => return None,
-                };
-                let name = if totalfloat_edit::calendars_named(&self.schedule, &cal.name) == [id] {
-                    cal.name.clone()
-                } else {
-                    id.0.to_string()
-                };
-                Some((cal.id, (id, name)))
+                let id = calendars::held(&self.schedule, to, cal)?;
+                Some((cal.id, (id, calendars::address(&self.schedule, id))))
             })
             .collect()
     }
