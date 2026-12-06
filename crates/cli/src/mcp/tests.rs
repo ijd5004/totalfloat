@@ -50,6 +50,7 @@ async fn every_tool_is_listed_with_a_description() {
         names,
         [
             "apply_text",
+            "attribute",
             "calendar",
             "check",
             "close",
@@ -311,6 +312,30 @@ async fn document(
         .clone();
     assert_ne!(result.is_error, Some(true), "{text}");
     text
+}
+
+#[tokio::test]
+async fn attribute_replays_open_schedules_and_returns_a_document() {
+    let client = client().await;
+    let first = open(&client, LINKED).await;
+    let last = open(
+        &client,
+        "../../fixtures/xer/batches/001/rel-fs-negative.xer",
+    )
+    .await;
+    let mut args = json!({"from": first, "to": last, "milestones": ["A2"]});
+    let (failed, report) = call(&client, "attribute", args.clone()).await;
+    assert!(!failed, "{report}");
+    assert_eq!(report["schema"], "totalfloat.attribution/1");
+    let project = &report["projects"][0];
+    assert_eq!(project["steps"][3]["kind"], "logic");
+    assert_eq!(project["steps"][3]["edits"], 1);
+    assert_eq!(project["milestones"][0]["code"], "A2");
+    args["format"] = json!("markdown");
+    let markdown = document(&client, "attribute", args).await;
+    assert!(markdown.starts_with("# Finish attribution"), "{markdown}");
+    assert!(markdown.contains("| logic |"), "{markdown}");
+    client.cancel().await.unwrap();
 }
 
 /// `check` and `variance` return what the commands write for `format`

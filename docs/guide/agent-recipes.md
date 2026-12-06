@@ -30,6 +30,12 @@ The agent turns the notes into `set_progress` edits, one per activity, and calls
 
 The agent uses `open` twice, then `diff`. `counts` is complete, and each list keeps 100 items, so on a large update ask it to say when a list is cut short.
 
+## Why did the finish move this month?
+
+> Open `/data/update-5.xer` and `/data/update-6.xer`. Explain what moved the project finish and milestone M100. Give the movement from progress, each revision step, and the residual. List the changes the comparison could not carry.
+
+The agent uses `open` twice and calls [`attribute`](attribute.md) with the earlier handle as `from`, the later handle as `to`, and `["M100"]` as `milestones`. Use the report's working hours and dates in the explanation. If a step fails, report the step and refusal.
+
 ## Write the month's narrative from the variance
 
 > Open `/data/update-6.xer` and the approved baseline `/data/baseline.xer`. Write this month's schedule narrative: finish movement, milestones that slipped, the biggest slips, critical path changes and where float went. Use only the variance report, and quote its numbers.

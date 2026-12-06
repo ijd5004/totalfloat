@@ -11,6 +11,7 @@
 
 mod anonymize;
 mod apply;
+mod attribute;
 mod build;
 mod calendar;
 mod check;
@@ -356,6 +357,11 @@ enum Command {
         #[arg(short, long, conflicts_with = "json")]
         output: Option<PathBuf>,
     },
+    /// Explain how progress and revisions moved the finish.
+    Attribute {
+        #[command(flatten)]
+        args: attribute::Args,
+    },
     /// Show finish, milestones, progress and float across stored updates.
     Trend {
         #[command(flatten)]
@@ -696,6 +702,7 @@ fn main() -> ExitCode {
             },
             json,
         ),
+        Some(Command::Attribute { args }) => (attribute::run(&args), args.json),
         Some(Command::Trend { args }) => (trend::run(&args), args.json),
         Some(Command::Variance {
             file,

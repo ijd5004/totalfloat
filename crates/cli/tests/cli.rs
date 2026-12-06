@@ -2406,6 +2406,39 @@ fn units_go_on_with_an_assignment_and_follow_its_duration() {
 }
 
 #[test]
+fn attribution_keeps_as_planned_updates_in_progress_and_is_repeatable() {
+    // TF-044: an as-planned update only changes progress and the data date.
+    let directory = tempfile::tempdir().unwrap();
+    let progressed = directory.path().join("progressed.xer");
+    let path = progressed.to_str().unwrap();
+    let (code, stdout, stderr) = run(&[
+        "edit",
+        LINKED,
+        "--data-date",
+        "2026-01-13 12:00",
+        "--as-planned",
+        "-o",
+        path,
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    let args = ["attribute", LINKED, path, "--milestone", "A2", "--json"];
+    let (code, stdout, stderr) = run(&args);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(run(&args), (code, stdout.clone(), stderr));
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["finish"]["residual_hours"], 0.0);
+    let steps = project["steps"].as_array().unwrap();
+    assert!(steps[0]["edits"].as_u64().unwrap() > 0);
+    for step in &steps[1..] {
+        assert_eq!(step["edits"], 0, "{step}");
+        assert_eq!(step["finish"]["moved_hours"], 0.0, "{step}");
+        assert_eq!(step["milestones"][0]["date"]["moved_hours"], 0.0, "{step}");
+    }
+}
+
+#[test]
 fn progress_as_planned_settles_and_needs_a_later_data_date() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("progressed.xer");

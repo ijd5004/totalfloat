@@ -29,11 +29,11 @@ pub(crate) struct CommandReport {
     pub(crate) not_carried: BTreeSet<NotCarried>,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
 pub(crate) struct NotCarried {
-    kind: &'static str,
-    name: String,
-    reason: String,
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
+    pub(crate) reason: String,
 }
 
 /// Select the source project, then use the same pairing as the ordinary diff.
@@ -113,6 +113,17 @@ pub(crate) fn run(
     Ok(exit::OK)
 }
 
+/// Start new identifiers above the rows addressed by exported edits.
+pub(crate) fn next_ids(from: &Schedule) -> NextIds {
+    let next = |last: Option<u64>| last.unwrap_or_default().saturating_add(1);
+    NextIds {
+        activity: next(from.activities.keys().next_back().map(|id| id.0)),
+        relationship: next(from.relationships.keys().next_back().map(|id| id.0)),
+        wbs: next(from.wbs.keys().next_back().map(|id| id.0)),
+        ..NextIds::default()
+    }
+}
+
 struct Replay {
     schedule: Schedule,
     edits: Vec<Edit>,
@@ -123,21 +134,12 @@ struct Replay {
 
 impl Replay {
     fn new(from: &Schedule) -> Self {
-        let last_activity = from.activities.keys().next_back().map(|id| id.0);
-        let last_link = from.relationships.keys().next_back().map(|id| id.0);
-        let last_wbs = from.wbs.keys().next_back().map(|id| id.0);
-        let next = |last: Option<u64>| last.unwrap_or_default().saturating_add(1);
-        let first_new_wbs = next(last_wbs);
+        let ids = next_ids(from);
         Self {
             schedule: from.clone(),
             edits: Vec::new(),
-            ids: NextIds {
-                activity: next(last_activity),
-                relationship: next(last_link),
-                wbs: first_new_wbs,
-                ..NextIds::default()
-            },
-            first_new_wbs,
+            first_new_wbs: ids.wbs,
+            ids,
             omitted: BTreeSet::new(),
         }
     }

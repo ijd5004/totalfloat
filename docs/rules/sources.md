@@ -274,6 +274,7 @@ AACE International. *Forensic Schedule Analysis*. RP 29R-03, Rev. April 25, 2011
 | Capability | Where | Summary |
 |---|---|---|
 | `resource-leveling` | TOC, §4.3.D.1, p. 120 | The public contents list a resource-leveling and smoothing subsection under critical-path alteration techniques; that subsection was not read. |
+| `finish-attribution` | [AACE public course abstract, CDR-4463](https://www.pathlms.com/aace/courses/2926/video_presentations/357181) | The AACE conference abstract describes using a progress-only intermediate update to isolate progress-related changes. |
 
 <a id="aace-53r-06"></a>
 #### AACE 53R-06, Schedule Update Review – As Applied in Engineering, Procurement and Construction
