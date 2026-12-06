@@ -81,6 +81,7 @@ async fn every_tool_is_listed_with_a_description() {
             "report",
             "risk",
             "schedule",
+            "trend",
             "usage",
             "variance"
         ]
@@ -562,6 +563,31 @@ async fn diff_compares_two_handles() {
     let (failed, doc) = call(&client, "diff", json!({"from": "s9", "to": second})).await;
     assert!(failed);
     assert_eq!(doc["error"]["code"], "no-such-handle");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn trend_reads_stored_results_from_open_handles() {
+    let client = client().await;
+    let first = open(&client, LINKED).await;
+    let second = open(&client, LINKED).await;
+    call(&client, "schedule", json!({"handle": second})).await;
+    let (failed, report) = call(
+        &client,
+        "trend",
+        json!({
+            "handles": [first, second], "near_critical": "10d"
+        }),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    assert_eq!(report["schema"], "totalfloat.trend/1");
+    let points = report["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0]["finish"], Value::Null);
+    assert_eq!(points[1]["finish"], "2026-01-13 17:00");
+    assert_eq!(points[1]["critical"], 2);
+    assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
     client.cancel().await.unwrap();
 }
 

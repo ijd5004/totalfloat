@@ -1,0 +1,203 @@
+{
+  "$defs": {
+    "Milestone": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total_float_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "Point": {
+      "properties": {
+        "changeset": {
+          "description": "Full changeset ID when reading from a history.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "critical": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "critical_joined": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "critical_left": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "data_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finish": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finish_moved_days": {
+          "description": "Civil minutes since the preceding finish, divided by 1,440.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "finish_moved_from_first_days": {
+          "description": "Civil minutes since the first finish, divided by 1,440.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "finished": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "in_progress": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lowest_float_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/Milestone"
+          },
+          "type": "array"
+        },
+        "near_critical": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "near_critical_hours": {
+          "description": "Threshold in working hours on the project calendar.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "negative_float": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "not_started": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "File path or history snapshot label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "not_started",
+        "in_progress",
+        "finished",
+        "milestones"
+      ],
+      "type": "object"
+    },
+    "ProjectTrend": {
+      "properties": {
+        "code": {
+          "description": "The project code at its latest point.",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "points"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.trend/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "projects": {
+      "description": "One chronological series per project.",
+      "items": {
+        "$ref": "#/$defs/ProjectTrend"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.trend/1",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Missing project data or stored results.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "projects",
+    "warnings"
+  ],
+  "title": "totalfloat.trend/1",
+  "type": "object"
+}
