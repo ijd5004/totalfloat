@@ -1,6 +1,9 @@
 //! Explain calculated finish movement by replaying the edits between two updates.
 
+mod rank;
 mod replay;
+
+pub(crate) use rank::Options;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -34,6 +37,8 @@ pub(crate) struct Args {
     /// Activity ID to follow. Repeat to include more.
     #[arg(long = "milestone")]
     milestones: Vec<String>,
+    #[command(flatten)]
+    ranking: Options,
     /// Print a Markdown report.
     #[arg(long, conflicts_with = "json")]
     markdown: bool,
@@ -79,6 +84,8 @@ struct Step {
     edits: usize,
     finish: Change,
     milestones: Vec<Milestone<Change>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ranking: Option<rank::Ranking>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -174,27 +181,19 @@ fn stored_finish(activity: &Activity) -> Option<DateTime> {
     }
 }
 
-fn compare(
-    from: &Schedule,
-    to: &Schedule,
-    milestones: &[String],
-) -> Result<ProjectAttribution, CliError> {
-    let initial = replay::calculate(from, "earlier input")?;
-    let later = replay::calculate(to, "later input")?;
-    let changes = between(from, to);
-    let pairs = totalfloat_diff::pairs(from, to);
-    let mut finish = Measurement::new(
-        calendar(from, from.project.default_calendar),
-        (
-            from.project.stored.scheduled_finish,
-            to.project.stored.scheduled_finish,
-        ),
-        (
-            initial.project.scheduled_finish,
-            later.project.scheduled_finish,
-        ),
-    );
-    let mut tracked: Vec<_> = milestones
+struct Tracked<'a> {
+    code: &'a String,
+    replay_code: &'a str,
+    measure: Measurement,
+}
+
+fn track<'a>(
+    milestones: &'a [String],
+    (from, to): (&'a Schedule, &'a Schedule),
+    (initial, later): (&ScheduleResult, &ScheduleResult),
+    pairs: &[(&'a Activity, &'a Activity)],
+) -> Vec<Tracked<'a>> {
+    milestones
         .iter()
         .map(|code| {
             let pair = pairs
@@ -213,17 +212,41 @@ fn compare(
                 basis,
                 (a.and_then(stored_finish), b.and_then(stored_finish)),
                 (
-                    a.and_then(|a| activity_finish(a, &initial)),
-                    b.and_then(|b| activity_finish(b, &later)),
+                    a.and_then(|a| activity_finish(a, initial)),
+                    b.and_then(|b| activity_finish(b, later)),
                 ),
             );
-            (
+            Tracked {
                 code,
-                a.map_or(code.as_str(), |activity| activity.code.as_str()),
+                replay_code: a.map_or(code.as_str(), |activity| activity.code.as_str()),
                 measure,
-            )
+            }
         })
-        .collect();
+        .collect()
+}
+
+fn compare(
+    from: &Schedule,
+    to: &Schedule,
+    milestones: &[String],
+    options: Options,
+) -> Result<ProjectAttribution, CliError> {
+    let initial = replay::calculate(from, "earlier input")?;
+    let later = replay::calculate(to, "later input")?;
+    let changes = between(from, to);
+    let pairs = totalfloat_diff::pairs(from, to);
+    let mut finish = Measurement::new(
+        calendar(from, from.project.default_calendar),
+        (
+            from.project.stored.scheduled_finish,
+            to.project.stored.scheduled_finish,
+        ),
+        (
+            initial.project.scheduled_finish,
+            later.project.scheduled_finish,
+        ),
+    );
+    let mut tracked = track(milestones, (from, to), (&initial, &later), &pairs);
     let data_date = changes
         .commands
         .options
@@ -233,16 +256,21 @@ fn compare(
     let mut replay = Replay::new(from, &changes.commands.edits, &pairs, data_date, initial);
     let mut steps = Vec::new();
     for kind in Kind::ALL {
-        let (edits, schedule, result) = replay.step(kind)?;
+        let edits = replay.step(kind)?;
+        let (schedule, result) = replay.current();
+        let ranking = options
+            .rank
+            .then(|| rank::measure(&replay, kind, options, &finish, &tracked))
+            .transpose()?;
         let milestones = tracked
             .iter_mut()
-            .map(|(code, replay_code, measure)| {
+            .map(|tracked| {
                 let date = schedule
-                    .activity_by_code(replay_code)
+                    .activity_by_code(tracked.replay_code)
                     .and_then(|activity| activity_finish(activity, result));
                 Milestone {
-                    code: (*code).clone(),
-                    date: measure.step(date, edits),
+                    code: tracked.code.clone(),
+                    date: tracked.measure.step(date, edits),
                 }
             })
             .collect();
@@ -251,6 +279,7 @@ fn compare(
             edits,
             finish: finish.step(result.project.scheduled_finish, edits),
             milestones,
+            ranking,
         });
     }
     Ok(ProjectAttribution {
@@ -258,9 +287,9 @@ fn compare(
         finish: finish.finish(),
         milestones: tracked
             .into_iter()
-            .map(|(code, _, measure)| Milestone {
-                code: code.clone(),
-                date: measure.finish(),
+            .map(|tracked| Milestone {
+                code: tracked.code.clone(),
+                date: tracked.measure.finish(),
             })
             .collect(),
         steps,
@@ -273,6 +302,7 @@ pub(crate) fn report(
     to: &Loaded,
     project: Option<u64>,
     milestones: &[String],
+    options: Options,
 ) -> Result<Report, CliError> {
     let (pairs, unmatched_from, unmatched_to) = crate::diff::pairs(&from.schedules, &to.schedules);
     let projects = pairs
@@ -281,7 +311,7 @@ pub(crate) fn report(
         .map(|(a, b)| {
             from.refuse_incomplete(a)?;
             to.refuse_incomplete(b)?;
-            compare(a, b, milestones)
+            compare(a, b, milestones, options)
         })
         .collect::<Result<Vec<_>, _>>()?;
     if projects.is_empty() {
@@ -412,6 +442,15 @@ pub(crate) fn render(report: &Report, format: Format) -> String {
                 None,
             );
         }
+        for step in &project.steps {
+            if let Some(ranking) = &step.ranking {
+                page.paragraph(ranking.summary(step.kind, step.finish.moved_hours));
+                let (headers, rows) = ranking.table(&step.milestones);
+                if !rows.is_empty() {
+                    page.table(headers, rows.into_iter().map(Row::from).collect(), None);
+                }
+            }
+        }
         for omission in omissions(project) {
             page.paragraph(omission);
         }
@@ -437,6 +476,21 @@ fn text(report: &Report) -> String {
                 let _ = writeln!(out, "    {step:28}  {date:16}  {movement:>10}  {edits:>5}");
             }
         }
+        for step in &project.steps {
+            if let Some(ranking) = &step.ranking {
+                let _ = writeln!(
+                    out,
+                    "  {}",
+                    ranking.summary(step.kind, step.finish.moved_hours)
+                );
+                let (headers, rows) = ranking.table(&step.milestones);
+                if !rows.is_empty() {
+                    for row in std::iter::once(headers).chain(rows) {
+                        let _ = writeln!(out, "    {}", row.join("  "));
+                    }
+                }
+            }
+        }
         for omission in omissions(project) {
             let _ = writeln!(out, "  {omission}");
         }
@@ -447,7 +501,7 @@ fn text(report: &Report) -> String {
 pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
     let from = Loaded::new(crate::location::read(&args.from)?);
     let to = Loaded::new(crate::location::read(&args.to)?);
-    let report = report(&from, &to, args.project, &args.milestones)?;
+    let report = report(&from, &to, args.project, &args.milestones, args.ranking)?;
     let output = if args.json {
         serde_json::to_string_pretty(&report).map_err(|error| {
             CliError::new(

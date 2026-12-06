@@ -18,18 +18,23 @@ Attribution measures how progress and revisions move the calculated finish and s
 5. Use a milestone's actual date when available and its calculated early finish otherwise. For a requested task, use its actual finish or calculated early finish. A movement requiring a missing date or a missing measurement calendar is omitted. The stored date for a milestone uses its actual date or stored early finish.
 6. Report the stored and calculated dates of both inputs, the date after replay, and the residual from that date to the later calculated date, measured on the same basis. Report the omissions so the reader can see what the replay could not carry.
 
+7. For ranking, group a step's edits into subjects. A subject holds all edits to one activity or one relationship. A relationship is identified by the predecessor, successor and relationship type. Keep project-level edits, including the data date, in every run.
+8. For each measured subject, calculate the cumulative replay through the current step with that subject withheld. Withholding an activity's addition or deletion also withholds the step's relationship edits that touch it. Leave the earlier steps in place.
+9. The withheld effect is the date with the full step less the date with the subject withheld. Measure it in working hours on the same calendars as the step. If a withheld run is refused, report the refusal and leave its effects empty.
+10. When capping the number measured, take subjects with the least total float after the step first. A relationship uses the lesser of its endpoints' available floats. Subjects with no float follow those with float. Rank the measured subjects by the absolute size of their effect on the finish, largest first, with unavailable effects last. Break ties in both orderings by Activity ID, then by successor and relationship type for relationships with the same predecessor.
+
 ## Options
 
-None.
+Ranking is opt-in. The default measurement cap is 500 subjects per step. A cap of zero measures all subjects. The default report displays up to 10 ranked subjects per step. The report gives the measurement count and how many subjects the cap left out.
 
 ## Sources
 
 - `standard`: [AACE 29R-03](sources.md#aace-29r-03), as described in AACE's public half-step course abstract: isolating reported progress from schedule revisions in item 2.
-- `own-choice`: Items 1–6. TotalFloat defines the ordering, replay, measurement basis, and residual.
+- `own-choice`: Items 1–10. TotalFloat defines the ordering, replay, measurement basis, residual, and ranking.
 
 ## Rationale
 
-Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible.
+Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible. Withholding one subject measures its effect in the presence of the other subjects. If two parallel paths each slip by two days, restoring either one leaves the other driving the same finish. Each withheld effect is zero and the step still slips by two days. Report the step effect alongside the ranking.
 
 ## Tests
 
@@ -38,6 +43,11 @@ Measuring progress first separates changes in the work reported since the earlie
 - `crates/cli/src/attribute/tests.rs`: `unavailable_calendar_has_a_residual`.
 - `crates/cli/src/attribute/tests.rs`: `refuses_the_step_that_introduces_a_loop`.
 - `crates/cli/tests/cli.rs`: `attribution_keeps_as_planned_updates_in_progress_and_is_repeatable`.
+- `crates/cli/src/attribute/tests.rs`: `rank_measures_driving_and_non_driving_progress`.
+- `crates/cli/src/attribute/tests.rs`: `rank_reports_each_parallel_driver_with_zero_withheld_effect`.
+- `crates/cli/src/attribute/tests.rs`: `rank_withholds_relationships_when_the_subject_adds_an_activity`.
+- `crates/cli/src/attribute/tests.rs`: `rank_caps_measurements_by_float_then_activity_code`.
+- `crates/cli/src/attribute/tests.rs`: `rank_shows_a_refused_trial_beside_available_effects`.
 
 ## Differences
 

@@ -166,42 +166,62 @@ impl<'a> Replay<'a> {
         }
     }
 
-    pub(super) fn step(
-        &mut self,
-        kind: Kind,
-    ) -> Result<(usize, &Schedule, &ScheduleResult), CliError> {
-        let mut count = self
-            .edits
-            .iter()
-            .filter(|(stage, _)| *stage == kind)
-            .count();
-        count += usize::from(kind == Kind::Progress && self.data_date.is_some());
-        if count > 0 {
-            let mut next = self.from.clone();
-            if let Some(data_date) = self.data_date {
-                next.project.data_date = Some(data_date);
-            }
-            let mut ids = next_ids(self.from);
-            for (stage, edit) in &self.edits {
-                if *stage <= kind {
-                    apply(&mut next, edit, &mut ids).map_err(|error| {
-                        refused(
-                            &next,
-                            kind.name(),
-                            &format_args!("{} ({})", error.message, error.code),
-                            &error.hint,
-                        )
-                    })?;
-                }
-            }
+    pub(super) fn step(&mut self, kind: Kind) -> Result<usize, CliError> {
+        let edits = self.stage_edits(kind).count()
+            + usize::from(kind == Kind::Progress && self.data_date.is_some());
+        if edits > 0 {
+            let next = self.rebuild(kind, &BTreeSet::new())?;
             self.result = calculate(&next, kind.name())?;
             self.current = Some(next);
         }
-        Ok((
-            count,
-            self.current.as_ref().unwrap_or(self.from),
-            &self.result,
-        ))
+        Ok(edits)
+    }
+
+    pub(super) fn current(&self) -> (&Schedule, &ScheduleResult) {
+        (self.current.as_ref().unwrap_or(self.from), &self.result)
+    }
+
+    pub(super) fn stage_edits(&self, kind: Kind) -> impl Iterator<Item = (usize, &Edit)> {
+        self.edits
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, (stage, edit))| (*stage == kind).then_some((index, *edit)))
+    }
+
+    pub(super) fn rebuild(
+        &self,
+        kind: Kind,
+        withheld: &BTreeSet<usize>,
+    ) -> Result<Schedule, CliError> {
+        let mut next = self.from.clone();
+        if let Some(data_date) = self.data_date {
+            next.project.data_date = Some(data_date);
+        }
+        let mut ids = next_ids(self.from);
+        for (index, (stage, edit)) in self.edits.iter().enumerate() {
+            if *stage > kind {
+                continue;
+            }
+            if withheld.contains(&index) {
+                // Keep later activities and links at the same IDs as the full
+                // replay so the engine can reuse their inputs and results.
+                match edit {
+                    Edit::AddActivity { .. } => ids.activity = ids.activity.saturating_add(1),
+                    Edit::AddLink { .. } => ids.relationship = ids.relationship.saturating_add(1),
+                    _ => {}
+                }
+                continue;
+            }
+            apply(&mut next, edit, &mut ids).map_err(|error| {
+                refused(
+                    &next,
+                    kind.name(),
+                    &format_args!("{} ({})", error.message, error.code),
+                    &error.hint,
+                )
+            })?;
+        }
+        Ok(next)
     }
 }
 
