@@ -32,3 +32,17 @@ totalfloat attribute update-1.xer update-2.xer --json
 JSON uses [`totalfloat.attribution/1`](../schemas/attribution-1.schema.json). A missing date or a movement that needs a missing calendar is `null`. A step with no edits reports zero hours.
 
 In MCP, call `open` for each update and pass the handles to `attribute` as `from` and `to`. Supply `milestones` as a list of Activity IDs. The default response is JSON. Set `format` to `markdown` or `html` for a document.
+
+## Find the subjects that moved a step
+
+Add `--rank` to measure which activities and relationships moved the finish within each step. The command calculates the step again with one subject's edits withheld and compares its dates with the full step. Positive hours mean the subject made the date later. The report includes each requested milestone.
+
+```sh
+totalfloat attribute update-1.xer update-2.xer --milestone A2 --rank --top 5 --markdown
+```
+
+The report shows the step's movement beside its ranked effects. Effects can overlap. If two parallel driving paths each slip by 16 hours, either path can hold the new finish when the other is withheld. Each subject then shows zero hours and the step shows 16.
+
+By default the command measures up to 500 subjects per step, starting with the least total float, and displays the 10 largest absolute effects on the finish. Set `--measure 0` to measure every subject, or use `--measure N` to set a different cap. The report counts subjects the cap left out. A refused withheld run appears with its error and an unavailable effect.
+
+In MCP, set `rank` to true and use the optional `top` and `measure` fields.

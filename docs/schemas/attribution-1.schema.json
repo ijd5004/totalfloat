@@ -112,6 +112,24 @@
       ],
       "type": "object"
     },
+    "MilestoneEffect": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "moved_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
     "NotCarried": {
       "properties": {
         "kind": {
@@ -168,6 +186,36 @@
       ],
       "type": "object"
     },
+    "Ranking": {
+      "properties": {
+        "measured": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "shown": {
+          "items": {
+            "$ref": "#/$defs/Withheld"
+          },
+          "type": "array"
+        },
+        "unmeasured": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "measured",
+        "unmeasured",
+        "shown"
+      ],
+      "type": "object"
+    },
     "Step": {
       "properties": {
         "edits": {
@@ -186,12 +234,97 @@
             "$ref": "#/$defs/Milestone2"
           },
           "type": "array"
+        },
+        "ranking": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ranking"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "kind",
         "edits",
         "finish",
+        "milestones"
+      ],
+      "type": "object"
+    },
+    "Subject": {
+      "oneOf": [
+        {
+          "properties": {
+            "activity": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "activity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "activity"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "relationship",
+              "type": "string"
+            },
+            "link_type": {
+              "type": "string"
+            },
+            "predecessor": {
+              "type": "string"
+            },
+            "successor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "predecessor",
+            "successor",
+            "link_type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Withheld": {
+      "properties": {
+        "finish_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/MilestoneEffect"
+          },
+          "type": "array"
+        },
+        "refusal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        }
+      },
+      "required": [
+        "subject",
         "milestones"
       ],
       "type": "object"

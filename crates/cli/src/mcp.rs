@@ -469,6 +469,13 @@ struct AttributeParams {
     milestones: Vec<String>,
     /// Markdown or HTML. Default is JSON.
     format: Option<page::Format>,
+    /// Measure the effects of withholding individual subjects.
+    #[serde(default)]
+    rank: bool,
+    /// Show up to this many subjects per step (default 10).
+    top: Option<usize>,
+    /// Measure up to this many subjects per step (default 500, 0 for all).
+    measure: Option<usize>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1501,6 +1508,11 @@ impl Server {
                     &to.loaded,
                     params.project,
                     &params.milestones,
+                    attribute::Options {
+                        rank: params.rank,
+                        top: params.top,
+                        measure: params.measure,
+                    },
                 )?;
                 Ok(match params.format {
                     Some(format) => Written::Document(attribute::render(&report, format)),
