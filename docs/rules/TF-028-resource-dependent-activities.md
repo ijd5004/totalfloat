@@ -9,7 +9,7 @@ Which calendar a resource-dependent activity's dates run on.
 3. A resource-dependent activity with no counted assignment runs on its own calendar.
 4. When its resources are on different calendars, the project is refused: that would need each assignment scheduled on its own.
 5. An assignment to a resource the file doesn't hold is invalid input.
-6. TotalFloat doesn't level resources: an activity's dates never move because a resource is busy elsewhere.
+6. With leveling off ([TF-043](TF-043-resource-leveling.md)), an activity's dates never move because a resource is busy elsewhere.
 
 ## Options
 
@@ -27,7 +27,7 @@ None. An XER file marks the type as `TASK.task_type` `TT_Rsrc`, and gives each r
 
 A resource-dependent activity is work that happens when its resources work, so its dates run on their calendar (item 1). A resource with no calendar gives nothing to replace the activity's own, so the activity's calendar stands (items 2 and 3).
 
-Resources on different calendars could each work different hours on the same activity. Scheduling that faithfully needs dates per assignment, which TotalFloat doesn't calculate yet, and picking one resource's calendar would be a guess, so the project is refused (item 4). Leveling changes dates for reasons that aren't in the network, so it is a separate calculation TotalFloat doesn't do (item 6; the GAO guide treats it as a separate step, pp. 57–61).
+Resources on different calendars could each work different hours on the same activity. Scheduling that faithfully needs dates per assignment, which TotalFloat doesn't calculate yet, and picking one resource's calendar would be a guess, so the project is refused (item 4). Leveling changes dates for reasons that aren't in the network, so it is a separate calculation, [TF-043](TF-043-resource-leveling.md), that runs only when asked (item 6; the GAO guide treats it as a separate step, pp. 57–61).
 
 ## Tests
 

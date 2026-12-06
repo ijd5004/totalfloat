@@ -5682,6 +5682,58 @@ fn diff_commands_write_a_batch_that_adds_a_linked_activity() {
     }
 }
 
+#[test]
+fn diff_commands_carry_a_new_calendar_and_an_exception() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = |name: &str| directory.path().join(name).to_str().unwrap().to_owned();
+    let (source, later, output, replayed) = (
+        path("source.json"),
+        path("later.xer"),
+        path("edits.json"),
+        path("replayed.xer"),
+    );
+    std::fs::write(
+        &source,
+        r#"[
+      {"op":"add_calendar_exception","calendar":"Synthetic weekdays","date":"2026-01-12"},
+      {"op":"add_calendar","name":"Night shift","copy_of":"Synthetic weekdays"},
+      {"op":"set_work_week","calendar":"Night shift","day":"tuesday","shifts":["20:00-24:00"]},
+      {"op":"add_activity","code":"A3","name":"Night pour","wbs":"rel-fs-positive","calendar":"Night shift","duration":"8h"},
+      {"op":"add_link","predecessor":"A1","successor":"A3"}
+    ]"#,
+    )
+    .unwrap();
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", &source, "-o", &later]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&[
+        "diff",
+        FS_LINK,
+        &later,
+        "--commands",
+        "--json",
+        "-o",
+        &output,
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(report["not_carried"], serde_json::json!([]));
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", &output, "-o", &replayed]);
+    assert_eq!(code, Some(0), "{err}");
+    let dates = |file: &str| {
+        let columns = "code,early_start,early_finish,late_start,late_finish";
+        let (code, text, err) = run(&["query", file, "--json", "--columns", columns]);
+        assert_eq!(code, Some(0), "{err}");
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        doc["rows"].clone()
+    };
+    let expected = dates(&later);
+    assert_eq!(expected.as_array().unwrap().len(), 3, "{expected}");
+    assert_eq!(dates(&replayed), expected);
+    // The holiday moves A1.
+    assert_eq!(expected[0]["code"], "A1");
+    assert_ne!(dates(FS_LINK)[0], expected[0]);
+}
+
 fn trend_success(args: &[&str]) -> String {
     let (code, out, err) = run(args);
     assert_eq!(code, Some(0), "{out}{err}");

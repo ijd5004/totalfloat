@@ -8,7 +8,7 @@ TotalFloat calculates schedules with its own engine, following the settings each
 
 ## What it doesn't do
 
-- **Resource leveling.** Leveling isn't there, so a leveled schedule's dates will differ. `schedule` shows this as differences that start at activities waiting on a shared resource, with no logic behind them. Resources can have limits, and `query --usage` and the app's Usage panel mark periods over them, but nothing moves work to meet them.
+- **Resource leveling.** Leveling isn't there yet, so a leveled schedule's dates will differ. `schedule` shows this as differences that start at activities waiting on a shared resource, with no logic behind them. Resources can have limits, and `query --usage` and the app's Usage panel mark periods over them, but nothing moves work to meet them. When leveling comes, its leveled dates will be TotalFloat's own, from [TF-043](../rules/TF-043-resource-leveling.md). They won't aim to match the dates another scheduler stored in a leveled file.
 - **Resource-dependent work on several resource calendars.** An activity whose resources use different calendars is refused.
 - **The Actual Dates out-of-sequence mode.** Retained Logic and Progress Override work; a project set to Actual Dates is refused.
 - **Calendars that declare no working week.** Work on them isn't calculated.
@@ -17,7 +17,7 @@ TotalFloat calculates schedules with its own engine, following the settings each
 - **Multiple float paths** follow TotalFloat's own [rule](../rules/TF-002-multiple-float-paths.md), so their numbers can differ from P6's.
 - **MS Project XML** export writes costs in US dollars, whatever the schedule's currency. A material resource's work isn't carried in either direction, and links and assignments on summary tasks are left out with a note.
 - **The browser app** is a preview. It adds activities, WBS nodes and links, but can't delete a WBS node or edit an activity's codes, notes or resources yet, and editing gets slow on schedules of tens of thousands of activities.
-- **Exporting edits between updates.** The report lists changes that cannot be carried, including calendar definitions, external links, activity IDs, resources, assignments, expenses, user-defined fields, notes and steps.
+- **Exporting edits between updates.** The report lists changes that cannot be carried, including a calendar only in the earlier file, a calendar built on another or the base of one, a global or resource calendar only in the later file, a changed calendar type, default flag or base, a cleared hours count, external links, activity IDs, resources, assignments, expenses, user-defined fields, notes and steps.
 - **Schedule trends.** Trend uses stored results. Run `schedule` on a point to populate missing forecast dates and float.
 
 [What TotalFloat supports](supported.md) lists everything it does.
