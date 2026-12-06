@@ -5681,3 +5681,135 @@ fn diff_commands_write_a_batch_that_adds_a_linked_activity() {
         assert_eq!(compared["projects"][0]["counts"][count], 0, "{count}");
     }
 }
+
+fn trend_success(args: &[&str]) -> String {
+    let (code, out, err) = run(args);
+    assert_eq!(code, Some(0), "{out}{err}");
+    out
+}
+
+fn trend_fixtures(dir: &Path) -> [std::path::PathBuf; 3] {
+    let files = [
+        "first.xer",
+        "second.xer",
+        "third.xer",
+        "add.json",
+        "finish.json",
+    ]
+    .map(|name| dir.join(name));
+    let [first, second, third, add, finish] = files.each_ref().map(|path| path.to_str().unwrap());
+    std::fs::write(add, r#"[
+      {"op":"add_activity","code":"M1","name":"Gate","wbs":"rel-fs-positive","activity_type":"finish-milestone"},
+      {"op":"add_link","predecessor":"A2","successor":"M1"}
+    ]"#).unwrap();
+    std::fs::write(
+        finish,
+        r#"[
+      {"op":"set_progress","activity":"M1","actual_finish":"2026-01-14 17:00"},
+      {"op":"set_duration","activity":"A1","original":"16h"}
+    ]"#,
+    )
+    .unwrap();
+    trend_success(&["edit", LINKED, "--edits", add, "-o", first]);
+    trend_success(&[
+        "edit",
+        first,
+        "--data-date",
+        "2026-01-15 08:00",
+        "--edits",
+        finish,
+        "-o",
+        second,
+    ]);
+    trend_success(&[
+        "edit",
+        second,
+        "--data-date",
+        "2026-01-19 08:00",
+        "-o",
+        third,
+    ]);
+    let [first, second, third, ..] = files;
+    [first, second, third]
+}
+
+#[test]
+fn trend_orders_files_and_reads_actual_milestones_and_stored_float() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let [first, second, third] = files.each_ref().map(|path| path.to_str().unwrap());
+    let options = [
+        "trend",
+        third,
+        first,
+        second,
+        "--milestone",
+        "M1",
+        "--near-critical",
+        "10d",
+        "--json",
+    ];
+    let raw = trend_success(&options);
+    assert_eq!(raw, trend_success(&options));
+    let report: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(report["schema"], "totalfloat.trend/1");
+    let points = report["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[0]["source"], first);
+    assert_eq!(points[1]["source"], second);
+    assert_eq!(points[2]["source"], third);
+    assert_eq!(points[1]["milestones"][0]["date"], "2026-01-14 17:00");
+    assert_eq!(points[2]["milestones"][0]["date"], "2026-01-14 17:00");
+    let date = |p: &serde_json::Value| {
+        p["finish"]
+            .as_str()
+            .unwrap()
+            .parse::<totalfloat_model::DateTime>()
+            .unwrap()
+    };
+    let days = |previous: &serde_json::Value, current: &serde_json::Value| {
+        let minutes = date(current).minutes_since(date(previous)).get();
+        minutes.to_string().parse::<f64>().unwrap() / 1440.0
+    };
+    assert_ne!(days(&points[0], &points[1]), 0.0);
+    assert_eq!(points[1]["finish_moved_days"], days(&points[0], &points[1]));
+    assert_eq!(
+        points[2]["finish_moved_from_first_days"],
+        days(&points[0], &points[2])
+    );
+    for (point, file) in points.iter().zip([first, second, third]) {
+        let limit = point["near_critical_hours"].to_string();
+        let query: serde_json::Value = serde_json::from_str(&trend_success(&[
+            "query",
+            file,
+            "--float-max",
+            &limit,
+            "--status",
+            "not-started",
+            "--status",
+            "in-progress",
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(
+            point["near_critical"],
+            query["rows"].as_array().unwrap().len()
+        );
+    }
+}
+
+#[test]
+fn trend_renders_text_markdown_and_csv() {
+    let render = |format: Option<&str>| {
+        let mut args = vec!["trend", FS_LINK, FS_LINK, "--milestone", "M1"];
+        args.extend(format);
+        let (code, out, err) = run(&args);
+        assert_eq!(code, Some(0), "{err}");
+        out
+    };
+    assert!(render(None).contains("M1 date"));
+    assert!(render(Some("--markdown")).contains("| Source | Data date |"));
+    let csv = render(Some("--csv"));
+    assert!(csv.starts_with("Project,Source,Data date,Finish,"));
+    assert_eq!(csv.lines().count(), 3);
+}

@@ -44,6 +44,7 @@ mod sheets;
 mod table;
 mod textconv;
 mod timesheet;
+mod trend;
 mod usage;
 mod variance;
 
@@ -354,6 +355,11 @@ enum Command {
         /// New output file; existing paths are refused. Default: stdout.
         #[arg(short, long, conflicts_with = "json")]
         output: Option<PathBuf>,
+    },
+    /// Show finish, milestones, progress and float across stored updates.
+    Trend {
+        #[command(flatten)]
+        args: trend::Args,
     },
     /// Monte Carlo schedule risk: draw durations from three-point estimates,
     /// calculate each draw, and report the finish's P-values, the activities
@@ -690,6 +696,7 @@ fn main() -> ExitCode {
             },
             json,
         ),
+        Some(Command::Trend { args }) => (trend::run(&args), args.json),
         Some(Command::Variance {
             file,
             baseline,

@@ -16,6 +16,7 @@
     - [Check schedule quality](guide/check.md)
     - [Write a report](guide/report.md)
     - [Compare two updates](guide/diff.md)
+    - [Follow a schedule across updates](guide/trend.md)
     - [Keep projects in an EPS](guide/portfolio.md)
     - [Run a schedule risk analysis](guide/risk.md)
     - [Keep a schedule's history](guide/history.md)

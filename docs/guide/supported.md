@@ -80,6 +80,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - Building a schedule in the app: activities, WBS nodes and links. Deleting a WBS node, and editing an activity's codes, notes and resources in the inspector, aren't there yet.
 - [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with six more checks, and [reports](report.md) from templates as Markdown, CSV or HTML.
 - [Replayable edits between updates](diff.md#export-replayable-edits) for activities, progress, constraints, code assignments and logic.
+- [Schedule trends](trend.md) for stored finishes, milestones, progress and float across files or a history branch.
 
 ## History and teams
 

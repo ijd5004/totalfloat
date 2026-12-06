@@ -222,6 +222,7 @@ fn every_command_has_a_page() {
         "explain",
         "check",
         "diff",
+        "trend",
         "roundtrip",
         "anonymize",
         "history",

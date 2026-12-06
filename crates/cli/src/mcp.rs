@@ -24,7 +24,7 @@ use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
     calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query, report,
-    risk, schedule, variance,
+    risk, schedule, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -453,6 +453,24 @@ struct VarianceParams {
     top: Option<usize>,
     /// `markdown` or `html` for the report as a document. Default is JSON.
     format: Option<page::Format>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TrendParams {
+    /// A history store, optionally with @BRANCH.
+    store: Option<String>,
+    /// Earliest included point on the branch, for a store.
+    from: Option<String>,
+    /// Latest included point on the branch, for a store.
+    to: Option<String>,
+    /// Open schedule handles, instead of a store.
+    handles: Option<Vec<String>>,
+    /// Milestone Activity IDs.
+    #[serde(default)]
+    milestones: Vec<String>,
+    /// Count unfinished work with at most this much total float.
+    near_critical: Option<totalfloat_edit::Span>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1448,6 +1466,63 @@ impl Server {
             })
             .await,
         )
+    }
+
+    #[tool(
+        description = "Report stored finish, milestones, progress, critical work and float across \
+        updates. Give a history store path (optionally STORE@BRANCH), or a list of open handles. \
+        Example: {\"handles\": [\"s1\", \"s2\"], \"milestones\": [\"M1\"], \"near_critical\": \"10d\"}."
+    )]
+    async fn trend(&self, Parameters(params): Parameters<TrendParams>) -> CallToolResult {
+        let TrendParams {
+            store,
+            from,
+            to,
+            handles,
+            milestones,
+            near_critical,
+        } = params;
+        if let (Some(store), None) = (&store, &handles) {
+            let store = PathBuf::from(store);
+            return answer(
+                Self::run(move || {
+                    let options = trend::Options {
+                        milestones: &milestones,
+                        near_critical,
+                    };
+                    trend::history(&store, (from.as_deref(), to.as_deref()), options)
+                })
+                .await,
+            );
+        }
+        if let (None, None, None, Some(handles)) = (store, from, to, handles)
+            && !handles.is_empty()
+        {
+            let sessions: Result<Vec<_>, _> =
+                handles.iter().map(|handle| self.session(handle)).collect();
+            return answer(
+                Self::run(move || {
+                    let sessions = sessions?;
+                    let inputs = handles
+                        .iter()
+                        .zip(&sessions)
+                        .map(|(handle, session)| (handle.as_str(), &session.loaded));
+                    Ok(trend::handles(
+                        inputs,
+                        trend::Options {
+                            milestones: &milestones,
+                            near_critical,
+                        },
+                    ))
+                })
+                .await,
+            );
+        }
+        answer::<trend::Report>(Err(CliError::new(
+            "trend-inputs",
+            "give one store or a list of open handles",
+            "from and to select points in a store",
+        )))
     }
 
     #[tool(
