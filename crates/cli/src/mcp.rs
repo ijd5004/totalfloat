@@ -23,8 +23,8 @@ use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
-    calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query, report,
-    risk, schedule, trend, variance,
+    attribute, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query,
+    report, risk, schedule, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -452,6 +452,22 @@ struct VarianceParams {
     /// How many slips and float losses to list. Default 10.
     top: Option<usize>,
     /// `markdown` or `html` for the report as a document. Default is JSON.
+    format: Option<page::Format>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AttributeParams {
+    /// The handle for the earlier schedule.
+    from: String,
+    /// The handle for the later schedule.
+    to: String,
+    /// Only this project, by its internal ID in the earlier update.
+    project: Option<u64>,
+    /// Activity IDs to follow.
+    #[serde(default)]
+    milestones: Vec<String>,
+    /// Markdown or HTML. Default is JSON.
     format: Option<page::Format>,
 }
 
@@ -1461,6 +1477,33 @@ impl Server {
                 )?;
                 Ok(match format {
                     Some(format) => Written::Document(variance::render(&report, format)),
+                    None => Written::Json(report),
+                })
+            })
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Calculate how progress and revisions moved the finish and selected milestones \
+        between two open schedules. A positive movement is later, in working hours. JSON by default, \
+        or a markdown or html document. Example: {\"from\": \"s1\", \"to\": \"s2\", \"milestones\": [\"M1\"]}."
+    )]
+    async fn attribute(&self, Parameters(params): Parameters<AttributeParams>) -> CallToolResult {
+        let sides = self
+            .session(&params.from)
+            .and_then(|from| Ok((from, self.session(&params.to)?)));
+        written(
+            Self::run(move || {
+                let (from, to) = sides?;
+                let report = attribute::report(
+                    &from.loaded,
+                    &to.loaded,
+                    params.project,
+                    &params.milestones,
+                )?;
+                Ok(match params.format {
+                    Some(format) => Written::Document(attribute::render(&report, format)),
                     None => Written::Json(report),
                 })
             })

@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "Change": {
+      "properties": {
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moved_hours": {
+          "description": "Working hours since the previous step. Positive is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Endpoint": {
+      "properties": {
+        "calculated_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calculated_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "replayed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "residual_hours": {
+          "description": "Movement from the last step to the later calculation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stored_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stored_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total_hours": {
+          "description": "Movement from the earlier calculation to the last step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "progress",
+        "calendars",
+        "activities",
+        "logic",
+        "durations",
+        "constraints",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Milestone": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "date": {
+          "$ref": "#/$defs/Endpoint"
+        }
+      },
+      "required": [
+        "code",
+        "date"
+      ],
+      "type": "object"
+    },
+    "Milestone2": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "date": {
+          "$ref": "#/$defs/Change"
+        }
+      },
+      "required": [
+        "code",
+        "date"
+      ],
+      "type": "object"
+    },
+    "NotCarried": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ProjectAttribution": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "finish": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/Milestone"
+          },
+          "type": "array"
+        },
+        "not_carried": {
+          "items": {
+            "$ref": "#/$defs/NotCarried"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "finish",
+        "milestones",
+        "steps",
+        "not_carried"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "properties": {
+        "edits": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "finish": {
+          "$ref": "#/$defs/Change"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/Milestone2"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "edits",
+        "finish",
+        "milestones"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.attribution/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/ProjectAttribution"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.attribution/1",
+      "type": "string"
+    },
+    "unmatched_from": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unmatched_to": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "projects",
+    "unmatched_from",
+    "unmatched_to"
+  ],
+  "title": "totalfloat.attribution/1",
+  "type": "object"
+}
