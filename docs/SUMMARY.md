@@ -1,6 +1,6 @@
 # Summary
 
-[TotalFloat](README.md)
+[Overview](README.md)
 
 - [User guide](guide/README.md)
     - [Start here](guide/start-here.md)
@@ -16,6 +16,8 @@
     - [Check schedule quality](guide/check.md)
     - [Write a report](guide/report.md)
     - [Compare two updates](guide/diff.md)
+    - [Follow a schedule across updates](guide/trend.md)
+    - [Explain why the finish moved](guide/attribute.md)
     - [Keep projects in an EPS](guide/portfolio.md)
     - [Run a schedule risk analysis](guide/risk.md)
     - [Keep a schedule's history](guide/history.md)
@@ -69,7 +71,10 @@
     - [TF-040: Typed spreads in XER](rules/TF-040-typed-spreads.md)
     - [TF-041: Earned value](rules/TF-041-earned-value.md)
     - [TF-042: Activity steps](rules/TF-042-activity-steps.md)
+    - [TF-043: Resource leveling](rules/TF-043-resource-leveling.md)
+    - [TF-044: Attributing finish movement](rules/TF-044-attributing-finish-movement.md)
     - [Rule sources](rules/sources.md)
     - [Open-source schedulers](rules/open-source-schedulers.md)
+    - [Resource leveling literature](rules/resource-leveling-literature.md)
 - [Glossary](GLOSSARY.md)
 - [Where TotalFloat's knowledge comes from](PROVENANCE.md)

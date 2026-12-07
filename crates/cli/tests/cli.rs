@@ -2406,6 +2406,39 @@ fn units_go_on_with_an_assignment_and_follow_its_duration() {
 }
 
 #[test]
+fn attribution_keeps_as_planned_updates_in_progress_and_is_repeatable() {
+    // TF-044: an as-planned update only changes progress and the data date.
+    let directory = tempfile::tempdir().unwrap();
+    let progressed = directory.path().join("progressed.xer");
+    let path = progressed.to_str().unwrap();
+    let (code, stdout, stderr) = run(&[
+        "edit",
+        LINKED,
+        "--data-date",
+        "2026-01-13 12:00",
+        "--as-planned",
+        "-o",
+        path,
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    let args = ["attribute", LINKED, path, "--milestone", "A2", "--json"];
+    let (code, stdout, stderr) = run(&args);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(run(&args), (code, stdout.clone(), stderr));
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let project = &report["projects"][0];
+    assert_eq!(project["finish"]["residual_hours"], 0.0);
+    let steps = project["steps"].as_array().unwrap();
+    assert!(steps[0]["edits"].as_u64().unwrap() > 0);
+    for step in &steps[1..] {
+        assert_eq!(step["edits"], 0, "{step}");
+        assert_eq!(step["finish"]["moved_hours"], 0.0, "{step}");
+        assert_eq!(step["milestones"][0]["date"]["moved_hours"], 0.0, "{step}");
+    }
+}
+
+#[test]
 fn progress_as_planned_settles_and_needs_a_later_data_date() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("progressed.xer");
@@ -5622,4 +5655,435 @@ fn any_groups_widen_and_the_other_filters_still_narrow() {
         let (status, _, stderr) = run(&args);
         assert_eq!(status, Some(2), "{other:?}: {stderr}");
     }
+}
+
+#[test]
+fn diff_commands_write_a_batch_that_adds_a_linked_activity() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source.json");
+    let later = directory.path().join("later.xer");
+    let output = directory.path().join("edits.json");
+    let replayed = directory.path().join("replayed.xer");
+    std::fs::write(
+        &source,
+        r#"[
+      {"op":"add_wbs","code":"CIV","name":"Civil","parent":"rel-fs-positive"},
+      {"op":"add_activity","code":"A3","name":"New work","wbs":"CIV","duration":"10h"},
+      {"op":"add_link","predecessor":"A2","successor":"A3","lag":"-0.017h"}
+    ]"#,
+    )
+    .unwrap();
+    let (source, later, output, replayed) = (
+        source.to_str().unwrap(),
+        later.to_str().unwrap(),
+        output.to_str().unwrap(),
+        replayed.to_str().unwrap(),
+    );
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", source, "-o", later]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&["diff", FS_LINK, later, "--commands", "--json", "-o", output]);
+    assert_eq!(code, Some(0), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(report["not_carried"], serde_json::json!([]));
+    assert_eq!(saved, report["commands"]);
+    assert_eq!(saved["schema"], "totalfloat.command/1");
+    let edits = saved["edits"].as_array().unwrap();
+    let add = edits
+        .iter()
+        .position(|edit| edit["op"] == "add_activity" && edit["code"] == "A3")
+        .unwrap();
+    let link = edits
+        .iter()
+        .position(|edit| edit["op"] == "add_link" && edit["successor"] == "A3")
+        .unwrap();
+    assert!(add < link, "{edits:?}");
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", output, "-o", replayed]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&["diff", replayed, later, "--json"]);
+    assert_eq!(code, Some(0), "{err}");
+    let compared: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for count in [
+        "added",
+        "deleted",
+        "changed",
+        "links_added",
+        "links_deleted",
+        "links_changed",
+    ] {
+        assert_eq!(compared["projects"][0]["counts"][count], 0, "{count}");
+    }
+}
+
+#[test]
+fn diff_commands_carry_a_new_calendar_and_an_exception() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = |name: &str| directory.path().join(name).to_str().unwrap().to_owned();
+    let (source, later, output, replayed) = (
+        path("source.json"),
+        path("later.xer"),
+        path("edits.json"),
+        path("replayed.xer"),
+    );
+    std::fs::write(
+        &source,
+        r#"[
+      {"op":"add_calendar_exception","calendar":"Synthetic weekdays","date":"2026-01-12"},
+      {"op":"add_calendar","name":"Night shift","copy_of":"Synthetic weekdays"},
+      {"op":"set_work_week","calendar":"Night shift","day":"tuesday","shifts":["20:00-24:00"]},
+      {"op":"add_activity","code":"A3","name":"Night pour","wbs":"rel-fs-positive","calendar":"Night shift","duration":"8h"},
+      {"op":"add_link","predecessor":"A1","successor":"A3"}
+    ]"#,
+    )
+    .unwrap();
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", &source, "-o", &later]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, text, err) = run(&[
+        "diff",
+        FS_LINK,
+        &later,
+        "--commands",
+        "--json",
+        "-o",
+        &output,
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(report["not_carried"], serde_json::json!([]));
+    let (code, _, err) = run(&["edit", FS_LINK, "--edits", &output, "-o", &replayed]);
+    assert_eq!(code, Some(0), "{err}");
+    let dates = |file: &str| {
+        let columns = "code,early_start,early_finish,late_start,late_finish";
+        let (code, text, err) = run(&["query", file, "--json", "--columns", columns]);
+        assert_eq!(code, Some(0), "{err}");
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        doc["rows"].clone()
+    };
+    let expected = dates(&later);
+    assert_eq!(expected.as_array().unwrap().len(), 3, "{expected}");
+    assert_eq!(dates(&replayed), expected);
+    // The holiday moves A1.
+    assert_eq!(expected[0]["code"], "A1");
+    assert_ne!(dates(FS_LINK)[0], expected[0]);
+}
+
+fn trend_success(args: &[&str]) -> String {
+    let (code, out, err) = run(args);
+    assert_eq!(code, Some(0), "{out}{err}");
+    out
+}
+
+fn trend_fixtures(dir: &Path) -> [std::path::PathBuf; 3] {
+    let files = [
+        "first.xer",
+        "second.xer",
+        "third.xer",
+        "add.json",
+        "finish.json",
+    ]
+    .map(|name| dir.join(name));
+    let [first, second, third, add, finish] = files.each_ref().map(|path| path.to_str().unwrap());
+    std::fs::write(add, r#"[
+      {"op":"add_activity","code":"M1","name":"Gate","wbs":"rel-fs-positive","activity_type":"finish-milestone"},
+      {"op":"add_link","predecessor":"A2","successor":"M1"}
+    ]"#).unwrap();
+    std::fs::write(
+        finish,
+        r#"[
+      {"op":"set_progress","activity":"M1","actual_finish":"2026-01-14 17:00"},
+      {"op":"set_duration","activity":"A1","original":"16h"}
+    ]"#,
+    )
+    .unwrap();
+    trend_success(&["edit", LINKED, "--edits", add, "-o", first]);
+    trend_success(&[
+        "edit",
+        first,
+        "--data-date",
+        "2026-01-15 08:00",
+        "--edits",
+        finish,
+        "-o",
+        second,
+    ]);
+    trend_success(&[
+        "edit",
+        second,
+        "--data-date",
+        "2026-01-19 08:00",
+        "-o",
+        third,
+    ]);
+    let [first, second, third, ..] = files;
+    [first, second, third]
+}
+
+#[test]
+fn trend_orders_files_and_reads_actual_milestones_and_stored_float() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let [first, second, third] = files.each_ref().map(|path| path.to_str().unwrap());
+    let options = [
+        "trend",
+        third,
+        first,
+        second,
+        "--milestone",
+        "M1",
+        "--near-critical",
+        "10d",
+        "--json",
+    ];
+    let raw = trend_success(&options);
+    assert_eq!(raw, trend_success(&options));
+    let report: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(report["schema"], "totalfloat.trend/1");
+    let points = report["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[0]["source"], first);
+    assert_eq!(points[1]["source"], second);
+    assert_eq!(points[2]["source"], third);
+    assert_eq!(points[1]["milestones"][0]["date"], "2026-01-14 17:00");
+    assert_eq!(points[2]["milestones"][0]["date"], "2026-01-14 17:00");
+    let date = |p: &serde_json::Value| {
+        p["finish"]
+            .as_str()
+            .unwrap()
+            .parse::<totalfloat_model::DateTime>()
+            .unwrap()
+    };
+    let days = |previous: &serde_json::Value, current: &serde_json::Value| {
+        let minutes = date(current).minutes_since(date(previous)).get();
+        minutes.to_string().parse::<f64>().unwrap() / 1440.0
+    };
+    assert_ne!(days(&points[0], &points[1]), 0.0);
+    assert_eq!(points[1]["finish_moved_days"], days(&points[0], &points[1]));
+    assert_eq!(
+        points[2]["finish_moved_from_first_days"],
+        days(&points[0], &points[2])
+    );
+    for (point, file) in points.iter().zip([first, second, third]) {
+        let limit = point["near_critical_hours"].to_string();
+        let query: serde_json::Value = serde_json::from_str(&trend_success(&[
+            "query",
+            file,
+            "--float-max",
+            &limit,
+            "--status",
+            "not-started",
+            "--status",
+            "in-progress",
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(
+            point["near_critical"],
+            query["rows"].as_array().unwrap().len()
+        );
+    }
+}
+
+#[test]
+fn trend_renders_text_markdown_and_csv() {
+    let render = |format: Option<&str>| {
+        let mut args = vec!["trend", FS_LINK, FS_LINK, "--milestone", "M1"];
+        args.extend(format);
+        let (code, out, err) = run(&args);
+        assert_eq!(code, Some(0), "{err}");
+        out
+    };
+    assert!(render(None).contains("M1 date"));
+    assert!(render(Some("--markdown")).contains("| Source | Data date |"));
+    let csv = render(Some("--csv"));
+    assert!(csv.starts_with("Project,Source,Data date,Finish,"));
+    assert_eq!(csv.lines().count(), 3);
+}
+
+#[test]
+fn attribute_edit_set_matches_dry_run_and_ranks_signed_effects() {
+    // TF-044 items 11–12: A and B are on the driving path. C has float.
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("plan.xer");
+    let plans = directory.path().join("build.json");
+    let revisions = directory.path().join("update.json");
+    std::fs::write(
+        &plans,
+        r#"[
+      {"op":"add_activity","code":"A","name":"A","wbs":"PLAN","duration":"24h"},
+      {"op":"add_activity","code":"B","name":"B","wbs":"PLAN","duration":"24h"},
+      {"op":"add_activity","code":"C","name":"C","wbs":"PLAN","duration":"8h"},
+      {"op":"add_link","predecessor":"A","successor":"B"}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &revisions,
+        r#"{
+      "schema":"totalfloat.command/1",
+      "edits":[
+        {"op":"set_duration","activity":"A","original":"40h"},
+        {"op":"set_duration","activity":"B","original":"16h"},
+        {"op":"set_duration","activity":"C","original":"16h"}
+      ]
+    }"#,
+    )
+    .unwrap();
+    let path = input.to_str().unwrap();
+    let edits = revisions.to_str().unwrap();
+    let (status, _, error) = run(&[
+        "new",
+        "--code",
+        "PLAN",
+        "--name",
+        "Plant",
+        "--data-date",
+        "2026-01-05 08:00",
+        "--edits",
+        plans.to_str().unwrap(),
+        "-o",
+        path,
+    ]);
+    assert_eq!(status, Some(0), "{error}");
+    let original = std::fs::read(&input).unwrap();
+    let (status, ordinary, error) = run(&["edit", path, "--edits", edits, "--dry-run", "--json"]);
+    assert_eq!(status, Some(0), "{ordinary}{error}");
+    let (status, scored, error) = run(&[
+        "attribute",
+        path,
+        "--edits",
+        edits,
+        "--milestone",
+        "B",
+        "--json",
+    ]);
+    assert_eq!(status, Some(0), "{scored}{error}");
+    let report: serde_json::Value = serde_json::from_str(&scored).unwrap();
+    let preview: serde_json::Value = serde_json::from_str(&ordinary).unwrap();
+    let project = &report["projects"][0];
+    let finish = &project["finish"];
+    assert_eq!(
+        finish["calculated_from"],
+        preview["projects"][0]["previous_finish"]
+    );
+    assert_eq!(
+        finish["calculated_to"],
+        preview["projects"][0]["scheduled_finish"]
+    );
+    let steps = project["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1);
+    let step = &steps[0];
+    assert_eq!(step["kind"], "edits");
+    assert_eq!(step["edits"], 3);
+    assert_eq!(step["finish"]["moved_hours"], 8.0);
+    assert_eq!(step["milestones"][0]["date"]["moved_hours"], 8.0);
+    let ranked = step["ranking"]["shown"].as_array().unwrap();
+    assert_eq!(ranked.len(), 3);
+    for (row, (code, hours)) in ranked.iter().zip([("A", 16.0), ("B", -8.0), ("C", 0.0)]) {
+        assert_eq!(row["subject"]["activity"], code);
+        assert_eq!(row["finish_hours"], hours);
+        assert_eq!(row["alone"]["finish_hours"], hours);
+        assert_eq!(row["alone"]["milestones"][0]["moved_hours"], hours);
+    }
+    assert_eq!(std::fs::read(&input).unwrap(), original);
+}
+
+#[test]
+fn attribute_edit_set_refuses_the_same_batch_as_edit() {
+    // TF-044 item 11: both commands include the same edit source and refusal.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("rejected.json");
+    std::fs::write(
+        &edit_file,
+        r#"[{"op":"set_duration","activity":"missing","original":"3h"}]"#,
+    )
+    .unwrap();
+    let path = edit_file.to_str().unwrap();
+    let expected = run(&["edit", LINKED, "--edits", path, "--dry-run", "--json"]);
+    assert_eq!(expected.0, Some(1));
+    assert_eq!(
+        run(&["attribute", LINKED, "--edits", path, "--json"]),
+        expected
+    );
+}
+
+#[test]
+fn attribute_edit_set_restores_transitive_prerequisites() {
+    // TF-044 items 12–13: the relationship needs the activity and its new WBS.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("extend.json");
+    std::fs::write(
+        &edit_file,
+        r#"[
+      {"op":"add_wbs","code":"EXTRA","name":"Extra","parent":"rel-fs-positive"},
+      {"op":"add_activity","code":"C","name":"Extra task","wbs":"EXTRA","duration":"48h"},
+      {"op":"add_link","predecessor":"A2","successor":"C"}
+    ]"#,
+    )
+    .unwrap();
+    let (code, output, error) = run(&[
+        "attribute",
+        LINKED,
+        "--edits",
+        edit_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let step = &report["projects"][0]["steps"][0];
+    let ranked = step["ranking"]["shown"].as_array().unwrap();
+    assert_eq!(ranked.len(), 2);
+    let link = ranked
+        .iter()
+        .find(|row| row["subject"]["kind"] == "relationship")
+        .unwrap();
+    assert!(link["alone"]["refusal"].is_null(), "{link}");
+    assert_eq!(link["alone"]["finish_hours"], step["finish"]["moved_hours"]);
+    let activity = ranked
+        .iter()
+        .find(|row| row["subject"]["activity"] == "C")
+        .unwrap();
+    assert!(activity["refusal"].is_null(), "{activity}");
+    assert_eq!(activity["finish_hours"], step["finish"]["moved_hours"]);
+}
+
+#[test]
+fn attribute_edit_set_resolves_relationship_subjects() {
+    // TF-044 items 12–13: an added SS link is separate from the existing FS link,
+    // even when both links have the same endpoints.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("links.json");
+    let path = edit_file.to_str().unwrap();
+    let attribute = |text: &str| {
+        std::fs::write(&edit_file, text).unwrap();
+        let (status, output, error) = run(&["attribute", LINKED, "--edits", path, "--json"]);
+        assert_eq!(status, Some(0), "{output}{error}");
+        let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+        report["projects"][0]["steps"][0]["ranking"]["shown"].clone()
+    };
+    let parallel = attribute(
+        r#"[
+      {"op":"add_link","predecessor":"A1","successor":"A2","link_type":"SS","lag":"100h"},
+      {"op":"change_link","predecessor":"A1","successor":"A2","link_type":"FS","lag":"2h"}
+    ]"#,
+    );
+    let rows = parallel.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let finish_to_start = rows
+        .iter()
+        .find(|row| row["subject"]["link_type"] == "FS")
+        .unwrap();
+    assert_eq!(finish_to_start["alone"]["finish_hours"], 0.0);
+    assert!(finish_to_start["refusal"].is_null());
+
+    // The editor resolves a missing link type when only one link exists.
+    let same = attribute(
+        r#"[
+      {"op":"change_link","predecessor":"A1","successor":"A2","link_type":"FS","lag":"100h"},
+      {"op":"change_link","predecessor":"A1","successor":"A2","lag":"2h"}
+    ]"#,
+    );
+    let rows = same.as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["subject"]["link_type"], "FS");
+    assert_eq!(rows[0]["finish_hours"], 0.0);
 }

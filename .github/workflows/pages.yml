@@ -1,8 +1,7 @@
 name: Pages
 
-# Builds the docs site from docs/ (site/book.toml, `cargo xtask site`) and
-# publishes it to GitHub Pages. The build checks every link and refuses
-# anything loaded from another host.
+# Builds and checks the docs site (`cargo xtask site`). Pushes and manual
+# runs from main publish the checked site to GitHub Pages.
 on:
   push:
     branches: [main]
@@ -11,16 +10,30 @@ on:
       - "site/**"
       - "xtask/src/site.rs"
       - ".github/workflows/pages.yml"
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "docs/**"
+      - "site/**"
+      - "xtask/src/site.rs"
+      - ".github/workflows/pages.yml"
+  schedule:
+    # Catch moves of linked repository files outside the paths above.
+    - cron: "37 13 * * *"
   workflow_dispatch:
 
 # Each job sets its own permissions; the workflow grants none.
 permissions: {}
 
-# One deployment at a time. A newer run waits instead of cancelling one that
-# is already publishing.
+# Publishing runs share a group. Pull requests and the daily check use
+# separate groups so their builds cannot replace a queued deployment.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: >-
+    ${{ github.event_name == 'schedule' && 'pages-schedule'
+        || github.ref == 'refs/heads/main' && 'pages'
+        || format('pages-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -31,6 +44,7 @@ env:
 jobs:
   build:
     name: build
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -50,11 +64,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask site --mdbook "$RUNNER_TEMP/mdbook/mdbook"
       - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         with:
           path: target/site
 
   deploy:
     name: deploy
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build
     runs-on: ubuntu-latest
     permissions:

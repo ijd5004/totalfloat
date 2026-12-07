@@ -50,6 +50,7 @@ async fn every_tool_is_listed_with_a_description() {
         names,
         [
             "apply_text",
+            "attribute",
             "calendar",
             "check",
             "close",
@@ -81,6 +82,7 @@ async fn every_tool_is_listed_with_a_description() {
             "report",
             "risk",
             "schedule",
+            "trend",
             "usage",
             "variance"
         ]
@@ -310,6 +312,35 @@ async fn document(
         .clone();
     assert_ne!(result.is_error, Some(true), "{text}");
     text
+}
+
+#[tokio::test]
+async fn attribute_replays_open_schedules_and_returns_a_document() {
+    let client = client().await;
+    let first = open(&client, LINKED).await;
+    let last = open(
+        &client,
+        "../../fixtures/xer/batches/001/rel-fs-negative.xer",
+    )
+    .await;
+    let mut args = json!({"from": first, "to": last, "milestones": ["A2"], "rank": true, "top": 1, "measure": 1});
+    let (failed, report) = call(&client, "attribute", args.clone()).await;
+    assert!(!failed, "{report}");
+    assert_eq!(report["schema"], "totalfloat.attribution/1");
+    let project = &report["projects"][0];
+    assert_eq!(project["steps"][3]["kind"], "logic");
+    assert_eq!(project["steps"][3]["edits"], 1);
+    assert_eq!(project["steps"][3]["ranking"]["measured"], 1);
+    assert_eq!(
+        project["steps"][3]["ranking"]["shown"][0]["subject"]["predecessor"],
+        "A1"
+    );
+    assert_eq!(project["milestones"][0]["code"], "A2");
+    args["format"] = json!("markdown");
+    let markdown = document(&client, "attribute", args).await;
+    assert!(markdown.starts_with("# Finish attribution"), "{markdown}");
+    assert!(markdown.contains("| logic |"), "{markdown}");
+    client.cancel().await.unwrap();
 }
 
 /// `check` and `variance` return what the commands write for `format`
@@ -552,9 +583,41 @@ async fn diff_compares_two_handles() {
     assert!(!failed, "{doc}");
     assert_eq!(doc["schema"], "totalfloat.diff/1");
     assert_eq!(doc["projects"][0]["counts"]["became_critical"], 2);
+    let args = json!({"from": first, "to": second, "commands": true});
+    let (failed, doc) = call(&client, "diff", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["schema"], "totalfloat.diff-commands/1");
+    assert_eq!(doc["commands"]["schema"], "totalfloat.command/1");
+    assert_eq!(doc["commands"]["edits"], json!([]));
+    assert_eq!(doc["not_carried"], json!([]));
     let (failed, doc) = call(&client, "diff", json!({"from": "s9", "to": second})).await;
     assert!(failed);
     assert_eq!(doc["error"]["code"], "no-such-handle");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn trend_reads_stored_results_from_open_handles() {
+    let client = client().await;
+    let first = open(&client, LINKED).await;
+    let second = open(&client, LINKED).await;
+    call(&client, "schedule", json!({"handle": second})).await;
+    let (failed, report) = call(
+        &client,
+        "trend",
+        json!({
+            "handles": [first, second], "near_critical": "10d"
+        }),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    assert_eq!(report["schema"], "totalfloat.trend/1");
+    let points = report["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0]["finish"], Value::Null);
+    assert_eq!(points[1]["finish"], "2026-01-13 17:00");
+    assert_eq!(points[1]["critical"], 2);
+    assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
     client.cancel().await.unwrap();
 }
 
@@ -1310,5 +1373,34 @@ async fn an_assignment_s_spread_is_chosen_through_the_edit_tool() {
         problem["hint"].as_str().unwrap().contains("Linear"),
         "{doc}"
     );
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn attribute_previews_an_edit_set_and_keeps_the_handle() {
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let query = json!({"handle": handle, "columns": ["code", "original_duration_hours"]});
+    let before = call(&client, "query", query.clone()).await;
+    assert!(!before.0, "{}", before.1);
+    let (failed, report) = call(
+        &client,
+        "attribute",
+        json!({
+            "handle": handle,
+            "edits": [{"op": "set_duration", "activity": "A1", "original": "12h"}],
+            "milestones": ["A2"]
+        }),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    let step = &report["projects"][0]["steps"][0];
+    assert_eq!(step["kind"], "edits");
+    assert_eq!(step["ranking"]["measured"], 1);
+    let row = &step["ranking"]["shown"][0];
+    assert_eq!(row["subject"]["activity"], "A1");
+    assert_eq!(row["finish_hours"], row["alone"]["finish_hours"]);
+    assert_eq!(row["alone"]["milestones"][0]["code"], "A2");
+    assert_eq!(call(&client, "query", query).await, before);
     client.cancel().await.unwrap();
 }

@@ -992,7 +992,7 @@ fn refuse<T>(
 
 /// IDs for new rows, which must be above every row in the file, including
 /// rows of other projects and rows the model left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NextIds {
     /// The next `TASKPRED.task_pred_id`.
     pub relationship: u64,
@@ -4055,6 +4055,50 @@ fn the_link(
         );
     }
     Ok(id)
+}
+
+/// The relationship an edit addresses. Look up a new link after applying it
+/// and an existing link before changing or removing it.
+#[must_use]
+pub fn addressed_link<'a>(
+    schedules: &'a [Schedule],
+    (first, second): (usize, usize),
+    edit: &Edit,
+) -> Option<&'a Relationship> {
+    let (ends, kind) = match edit {
+        Edit::AddLink {
+            predecessor,
+            successor,
+            link_type,
+            ..
+        } => (
+            (predecessor.as_str(), successor.as_str()),
+            Some(link_type.unwrap_or(LinkType::FS)),
+        ),
+        Edit::ChangeLink {
+            predecessor,
+            successor,
+            link_type,
+            ..
+        }
+        | Edit::RemoveLink {
+            predecessor,
+            successor,
+            link_type,
+        } => ((predecessor.as_str(), successor.as_str()), *link_type),
+        _ => return None,
+    };
+    let before = schedules.get(first)?;
+    schedules.get(second)?;
+    let id = if first == second {
+        the_link(before, ends, kind).ok()?
+    } else {
+        Between::new(schedules, (first, second), ends)
+            .ok()?
+            .the_link(kind)
+            .ok()?
+    };
+    before.relationships.get(&id)
 }
 
 /// The link as it should now read. `lengths` are the day, week, month and

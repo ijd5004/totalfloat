@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "totalfloat.diff-commands/1",
+  "title": "totalfloat diff --commands --json",
+  "description": "The edit document between two schedules of one project, and differences the document cannot carry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "commands", "not_carried"],
+  "properties": {
+    "schema": { "const": "totalfloat.diff-commands/1" },
+    "commands": { "$ref": "command-1.schema.json" },
+    "not_carried": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "name", "reason"],
+        "properties": {
+          "kind": { "type": "string" },
+          "name": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  }
+}

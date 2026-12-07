@@ -1181,3 +1181,78 @@ fn verify_replay_finds_a_file_its_edits_don_t_give() {
         "{stdout}"
     );
 }
+
+#[test]
+fn trend_uses_the_latest_snapshot_at_each_data_date_on_the_named_branch() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = started(directory.path());
+    let store = store.to_str().unwrap();
+    let original = log_ids(store)[0].0.clone();
+    let (code, _, err) = run(&["history", "branch", store, "submitted"]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, _, err) = run(&[
+        "edit",
+        store,
+        "--duration",
+        "A1=16h",
+        "-m",
+        "Updated estimate",
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let revised = log_ids(store)[0].0.clone();
+    let (code, _, err) = run(&[
+        "edit",
+        store,
+        "--data-date",
+        "2026-02-16 08:00",
+        "-m",
+        "February update",
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let latest = log_ids(store)[0].0.clone();
+    let selected_branch = format!("{store}@main");
+    let trend = |args: &[&str]| {
+        let (code, out, err) = run(args);
+        assert_eq!(code, Some(0), "{err}");
+        serde_json::from_str::<serde_json::Value>(&out).unwrap()
+    };
+    let report = trend(&["trend", &selected_branch, "--json"]);
+    let points = report["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0]["changeset"], revised);
+    assert_eq!(points[1]["changeset"], latest);
+    let sliced = trend(&[
+        "trend", store, "--from", &original, "--to", &revised, "--json",
+    ]);
+    let points = sliced["projects"][0]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0]["changeset"], revised);
+    let submitted = trend(&["trend", &format!("{store}@submitted"), "--json"]);
+    assert_eq!(submitted["projects"][0]["points"][0]["changeset"], original);
+}
+
+#[test]
+fn attribute_edit_set_leaves_the_history_unchanged() {
+    // TF-044 item 11: an edit set previews an explicit snapshot without recording.
+    let directory = tempfile::tempdir().unwrap();
+    let store = started(directory.path());
+    let path = store.to_str().unwrap();
+    let before = run(&["history", "log", path, "--json"]);
+    let file = directory.path().join("edits.json");
+    std::fs::write(
+        &file,
+        r#"[{"op":"set_duration","activity":"A1","original":"12h"}]"#,
+    )
+    .unwrap();
+    let (code, output, error) = run(&[
+        "attribute",
+        &format!("{path}@main"),
+        "--edits",
+        file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(report["projects"][0]["steps"][0]["ranking"]["measured"], 1);
+    assert_eq!(run(&["history", "log", path, "--json"]), before);
+}

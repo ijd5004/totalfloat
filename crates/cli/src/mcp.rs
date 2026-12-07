@@ -23,8 +23,8 @@ use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
-    calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query, report,
-    risk, schedule, variance,
+    attribute, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query,
+    report, risk, schedule, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -392,6 +392,11 @@ struct DiffParams {
     from: String,
     /// The handle of the later schedule.
     to: String,
+    /// Return the replay document and differences it cannot carry.
+    #[serde(default)]
+    commands: bool,
+    /// Project ID in the earlier schedule, for command export.
+    project: Option<u64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -448,6 +453,56 @@ struct VarianceParams {
     top: Option<usize>,
     /// `markdown` or `html` for the report as a document. Default is JSON.
     format: Option<page::Format>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AttributeParams {
+    /// The handle for the earlier schedule of two updates.
+    from: Option<String>,
+    /// The handle for the later schedule of two updates.
+    to: Option<String>,
+    /// A single open schedule, with edits.
+    handle: Option<String>,
+    /// The steps of an edit set, in the same form as the edit tool.
+    edits: Option<Vec<totalfloat_edit::Edit>>,
+    /// A new data date for the edit set.
+    data_date: Option<String>,
+    /// Record progress as planned on that data date before applying the edits.
+    #[serde(default)]
+    as_planned: bool,
+    /// Only this project, by its internal ID in the earlier update.
+    project: Option<u64>,
+    /// Activity IDs to follow.
+    #[serde(default)]
+    milestones: Vec<String>,
+    /// Markdown or HTML. Default is JSON.
+    format: Option<page::Format>,
+    /// Measure the effects of withholding individual subjects.
+    #[serde(default)]
+    rank: bool,
+    /// Show up to this many subjects per step (default 10).
+    top: Option<usize>,
+    /// Measure up to this many subjects per step (default 500, 0 for all).
+    measure: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TrendParams {
+    /// A history store, optionally with @BRANCH.
+    store: Option<String>,
+    /// Earliest included point on the branch, for a store.
+    from: Option<String>,
+    /// Latest included point on the branch, for a store.
+    to: Option<String>,
+    /// Open schedule handles, instead of a store.
+    handles: Option<Vec<String>>,
+    /// Milestone Activity IDs.
+    #[serde(default)]
+    milestones: Vec<String>,
+    /// Count unfinished work with at most this much total float.
+    near_critical: Option<totalfloat_edit::Span>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1446,10 +1501,132 @@ impl Server {
     }
 
     #[tool(
+        description = "Calculate the effects on finish and selected milestones. Use from and to \
+        for two open updates, or handle and edits to preview one edit set. Edit sets list effects \
+        with each subject withheld and with each subject alone. Positive working hours are later. \
+        JSON by default, or a markdown or html document."
+    )]
+    async fn attribute(&self, Parameters(params): Parameters<AttributeParams>) -> CallToolResult {
+        let inputs = match (&params.from, &params.to, &params.handle, &params.edits) {
+            (Some(from), Some(to), None, None)
+                if params.data_date.is_none() && !params.as_planned =>
+            {
+                self.session(from)
+                    .and_then(|from| Ok((from, Some(self.session(to)?))))
+            }
+            (None, None, Some(handle), Some(_)) => {
+                self.session(handle).map(|session| (session, None))
+            }
+            _ => Err(CliError::new(
+                "attribute-inputs",
+                "give either two updates or one edit set",
+                "use from and to, or handle and edits",
+            )),
+        };
+        written(
+            Self::run(move || {
+                let (first, later) = inputs?;
+                let ranking = attribute::Options {
+                    rank: params.rank,
+                    top: params.top,
+                    measure: params.measure,
+                };
+                let report = if let Some(later) = later {
+                    attribute::report(
+                        &first.loaded,
+                        &later.loaded,
+                        params.project,
+                        &params.milestones,
+                        ranking,
+                    )?
+                } else {
+                    let document = totalfloat_edit::CommandOptions {
+                        project: params.project,
+                        data_date: params.data_date,
+                        as_planned: params.as_planned,
+                    };
+                    let options = edit::with_document(edit::Options::default(), &document)?;
+                    attribute::edit_set(
+                        &first.path.display().to_string(),
+                        &first.loaded,
+                        (params.edits.as_deref().unwrap_or_default(), &[]),
+                        options,
+                        &params.milestones,
+                        ranking,
+                    )?
+                };
+                Ok(match params.format {
+                    Some(format) => Written::Document(attribute::render(&report, format)),
+                    None => Written::Json(report),
+                })
+            })
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Report stored finish, milestones, progress, critical work and float across \
+        updates. Give a history store path (optionally STORE@BRANCH), or a list of open handles. \
+        Example: {\"handles\": [\"s1\", \"s2\"], \"milestones\": [\"M1\"], \"near_critical\": \"10d\"}."
+    )]
+    async fn trend(&self, Parameters(params): Parameters<TrendParams>) -> CallToolResult {
+        let TrendParams {
+            store,
+            from,
+            to,
+            handles,
+            milestones,
+            near_critical,
+        } = params;
+        if let (Some(store), None) = (&store, &handles) {
+            let store = PathBuf::from(store);
+            return answer(
+                Self::run(move || {
+                    let options = trend::Options {
+                        milestones: &milestones,
+                        near_critical,
+                    };
+                    trend::history(&store, (from.as_deref(), to.as_deref()), options)
+                })
+                .await,
+            );
+        }
+        if let (None, None, None, Some(handles)) = (store, from, to, handles)
+            && !handles.is_empty()
+        {
+            let sessions: Result<Vec<_>, _> =
+                handles.iter().map(|handle| self.session(handle)).collect();
+            return answer(
+                Self::run(move || {
+                    let sessions = sessions?;
+                    let inputs = handles
+                        .iter()
+                        .zip(&sessions)
+                        .map(|(handle, session)| (handle.as_str(), &session.loaded));
+                    Ok(trend::handles(
+                        inputs,
+                        trend::Options {
+                            milestones: &milestones,
+                            near_critical,
+                        },
+                    ))
+                })
+                .await,
+            );
+        }
+        answer::<trend::Report>(Err(CliError::new(
+            "trend-inputs",
+            "give one store or a list of open handles",
+            "from and to select points in a store",
+        )))
+    }
+
+    #[tool(
         description = "Compare two open schedules, usually consecutive updates: added, deleted and \
         changed activities, relationships, milestone and finish movement, critical path changes, \
         and changes worth a look such as a critical duration cut with no progress. `counts` is \
-        complete; each list keeps 100 items. Example: {\"from\": \"s1\", \"to\": \"s2\"}."
+        complete; each list keeps 100 items. Use commands: true to return the full edit document and \
+        any differences it cannot carry. Example: {\"from\": \"s1\", \"to\": \"s2\"}."
     )]
     async fn diff(&self, Parameters(params): Parameters<DiffParams>) -> CallToolResult {
         let sides = self
@@ -1459,6 +1636,12 @@ impl Server {
             Ok(sides) => sides,
             Err(error) => return answer::<diff::Report>(Err(error)),
         };
+        if params.commands {
+            return answer(
+                Self::run(move || diff::commands::report(&from.loaded, &to.loaded, params.project))
+                    .await,
+            );
+        }
         answer(
             Self::run(move || {
                 let mut report = diff::report(
