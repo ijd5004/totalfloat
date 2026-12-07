@@ -27,6 +27,7 @@ use crate::loaded::Loaded;
 use crate::output::{create_new_bytes, print_line};
 
 pub use clock::{as_agent, as_person, author, now};
+pub(crate) use compare::between;
 pub use record::{
     Asked, Head, Pin, Recorded, head_of, pinned, proposal_branch, read_head, read_snapshot,
     record_change, record_edit,

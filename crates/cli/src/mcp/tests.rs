@@ -1404,3 +1404,42 @@ async fn attribute_previews_an_edit_set_and_keeps_the_handle() {
     assert_eq!(call(&client, "query", query).await, before);
     client.cancel().await.unwrap();
 }
+
+#[tokio::test]
+async fn attribute_reads_the_first_parent_history() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let path = store(&client, directory.path()).await;
+    let (failed, base) = call(
+        &client,
+        "history_baseline",
+        json!({"store": path, "action": "create", "name": "contract"}),
+    )
+    .await;
+    assert!(!failed, "{base}");
+    let handle = open(&client, &path).await;
+    let (failed, edited) = call(
+        &client,
+        "edit",
+        json!({
+            "handle": handle, "edits": lengthen(), "reason": "New duration"
+        }),
+    )
+    .await;
+    assert!(!failed, "{edited}");
+    let (failed, report) = call(
+        &client,
+        "attribute",
+        json!({
+            "store": path, "from": "contract", "by_change": true, "milestones": ["A2"]
+        }),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    let step = &report["projects"][0]["steps"][0];
+    assert_eq!(step["kind"], "changeset");
+    assert_eq!(step["changeset"]["author_kind"], "agent");
+    assert_eq!(step["changeset"]["reason"], "New duration");
+    assert_eq!(step["milestones"][0]["code"], "A2");
+    client.cancel().await.unwrap();
+}
