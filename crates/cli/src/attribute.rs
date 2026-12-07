@@ -2,6 +2,7 @@
 
 mod rank;
 mod replay;
+mod set;
 
 pub(crate) use rank::Options;
 
@@ -23,6 +24,8 @@ use crate::page::{Format, Page, Row};
 use crate::query::variance_minutes;
 use replay::{Kind, Replay};
 
+pub(crate) use set::report as edit_set;
+
 const SCHEMA: &str = "totalfloat.attribution/1";
 
 #[derive(Debug, clap::Args)]
@@ -30,7 +33,12 @@ pub(crate) struct Args {
     /// Earlier XER file or history point (STORE@POINT).
     from: PathBuf,
     /// Later XER file or history point (STORE@POINT).
-    to: PathBuf,
+    #[arg(required_unless_present = "edits")]
+    to: Option<PathBuf>,
+    /// Measure one batch of edits against the schedule, without recording it.
+    #[arg(long, conflicts_with = "to")]
+    edits: Option<PathBuf>,
+
     /// Only this project, by its internal ID in the earlier update.
     #[arg(long)]
     project: Option<u64>,
@@ -500,8 +508,33 @@ fn text(report: &Report) -> String {
 
 pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
     let from = Loaded::new(crate::location::read(&args.from)?);
-    let to = Loaded::new(crate::location::read(&args.to)?);
-    let report = report(&from, &to, args.project, &args.milestones, args.ranking)?;
+    let report = if let Some(path) = &args.edits {
+        let batch = crate::edit::read_batch(path)?;
+        let options = crate::edit::with_document(
+            crate::edit::Options {
+                project: args.project,
+                ..crate::edit::Options::default()
+            },
+            &batch.options,
+        )?;
+        set::report(
+            &args.from.display().to_string(),
+            &from,
+            (&batch.edits, &batch.sources),
+            options,
+            &args.milestones,
+            args.ranking,
+        )?
+    } else if let Some(to) = &args.to {
+        let to = Loaded::new(crate::location::read(to)?);
+        report(&from, &to, args.project, &args.milestones, args.ranking)?
+    } else {
+        return Err(CliError::new(
+            "attribute-inputs",
+            "no later update or edits",
+            "give TO or --edits EDITS",
+        ));
+    };
     let output = if args.json {
         serde_json::to_string_pretty(&report).map_err(|error| {
             CliError::new(

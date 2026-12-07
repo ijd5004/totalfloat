@@ -5898,3 +5898,192 @@ fn trend_renders_text_markdown_and_csv() {
     assert!(csv.starts_with("Project,Source,Data date,Finish,"));
     assert_eq!(csv.lines().count(), 3);
 }
+
+#[test]
+fn attribute_edit_set_matches_dry_run_and_ranks_signed_effects() {
+    // TF-044 items 11–12: A and B are on the driving path. C has float.
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("plan.xer");
+    let plans = directory.path().join("build.json");
+    let revisions = directory.path().join("update.json");
+    std::fs::write(
+        &plans,
+        r#"[
+      {"op":"add_activity","code":"A","name":"A","wbs":"PLAN","duration":"24h"},
+      {"op":"add_activity","code":"B","name":"B","wbs":"PLAN","duration":"24h"},
+      {"op":"add_activity","code":"C","name":"C","wbs":"PLAN","duration":"8h"},
+      {"op":"add_link","predecessor":"A","successor":"B"}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &revisions,
+        r#"{
+      "schema":"totalfloat.command/1",
+      "edits":[
+        {"op":"set_duration","activity":"A","original":"40h"},
+        {"op":"set_duration","activity":"B","original":"16h"},
+        {"op":"set_duration","activity":"C","original":"16h"}
+      ]
+    }"#,
+    )
+    .unwrap();
+    let path = input.to_str().unwrap();
+    let edits = revisions.to_str().unwrap();
+    let (status, _, error) = run(&[
+        "new",
+        "--code",
+        "PLAN",
+        "--name",
+        "Plant",
+        "--data-date",
+        "2026-01-05 08:00",
+        "--edits",
+        plans.to_str().unwrap(),
+        "-o",
+        path,
+    ]);
+    assert_eq!(status, Some(0), "{error}");
+    let original = std::fs::read(&input).unwrap();
+    let (status, ordinary, error) = run(&["edit", path, "--edits", edits, "--dry-run", "--json"]);
+    assert_eq!(status, Some(0), "{ordinary}{error}");
+    let (status, scored, error) = run(&[
+        "attribute",
+        path,
+        "--edits",
+        edits,
+        "--milestone",
+        "B",
+        "--json",
+    ]);
+    assert_eq!(status, Some(0), "{scored}{error}");
+    let report: serde_json::Value = serde_json::from_str(&scored).unwrap();
+    let preview: serde_json::Value = serde_json::from_str(&ordinary).unwrap();
+    let project = &report["projects"][0];
+    let finish = &project["finish"];
+    assert_eq!(
+        finish["calculated_from"],
+        preview["projects"][0]["previous_finish"]
+    );
+    assert_eq!(
+        finish["calculated_to"],
+        preview["projects"][0]["scheduled_finish"]
+    );
+    let steps = project["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1);
+    let step = &steps[0];
+    assert_eq!(step["kind"], "edits");
+    assert_eq!(step["edits"], 3);
+    assert_eq!(step["finish"]["moved_hours"], 8.0);
+    assert_eq!(step["milestones"][0]["date"]["moved_hours"], 8.0);
+    let ranked = step["ranking"]["shown"].as_array().unwrap();
+    assert_eq!(ranked.len(), 3);
+    for (row, (code, hours)) in ranked.iter().zip([("A", 16.0), ("B", -8.0), ("C", 0.0)]) {
+        assert_eq!(row["subject"]["activity"], code);
+        assert_eq!(row["finish_hours"], hours);
+        assert_eq!(row["alone"]["finish_hours"], hours);
+        assert_eq!(row["alone"]["milestones"][0]["moved_hours"], hours);
+    }
+    assert_eq!(std::fs::read(&input).unwrap(), original);
+}
+
+#[test]
+fn attribute_edit_set_refuses_the_same_batch_as_edit() {
+    // TF-044 item 11: both commands include the same edit source and refusal.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("rejected.json");
+    std::fs::write(
+        &edit_file,
+        r#"[{"op":"set_duration","activity":"missing","original":"3h"}]"#,
+    )
+    .unwrap();
+    let path = edit_file.to_str().unwrap();
+    let expected = run(&["edit", LINKED, "--edits", path, "--dry-run", "--json"]);
+    assert_eq!(expected.0, Some(1));
+    assert_eq!(
+        run(&["attribute", LINKED, "--edits", path, "--json"]),
+        expected
+    );
+}
+
+#[test]
+fn attribute_edit_set_restores_transitive_prerequisites() {
+    // TF-044 items 12–13: the relationship needs the activity and its new WBS.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("extend.json");
+    std::fs::write(
+        &edit_file,
+        r#"[
+      {"op":"add_wbs","code":"EXTRA","name":"Extra","parent":"rel-fs-positive"},
+      {"op":"add_activity","code":"C","name":"Extra task","wbs":"EXTRA","duration":"48h"},
+      {"op":"add_link","predecessor":"A2","successor":"C"}
+    ]"#,
+    )
+    .unwrap();
+    let (code, output, error) = run(&[
+        "attribute",
+        LINKED,
+        "--edits",
+        edit_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let step = &report["projects"][0]["steps"][0];
+    let ranked = step["ranking"]["shown"].as_array().unwrap();
+    assert_eq!(ranked.len(), 2);
+    let link = ranked
+        .iter()
+        .find(|row| row["subject"]["kind"] == "relationship")
+        .unwrap();
+    assert!(link["alone"]["refusal"].is_null(), "{link}");
+    assert_eq!(link["alone"]["finish_hours"], step["finish"]["moved_hours"]);
+    let activity = ranked
+        .iter()
+        .find(|row| row["subject"]["activity"] == "C")
+        .unwrap();
+    assert!(activity["refusal"].is_null(), "{activity}");
+    assert_eq!(activity["finish_hours"], step["finish"]["moved_hours"]);
+}
+
+#[test]
+fn attribute_edit_set_resolves_relationship_subjects() {
+    // TF-044 items 12–13: an added SS link is separate from the existing FS link,
+    // even when both links have the same endpoints.
+    let directory = tempfile::tempdir().unwrap();
+    let edit_file = directory.path().join("links.json");
+    let path = edit_file.to_str().unwrap();
+    let attribute = |text: &str| {
+        std::fs::write(&edit_file, text).unwrap();
+        let (status, output, error) = run(&["attribute", LINKED, "--edits", path, "--json"]);
+        assert_eq!(status, Some(0), "{output}{error}");
+        let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+        report["projects"][0]["steps"][0]["ranking"]["shown"].clone()
+    };
+    let parallel = attribute(
+        r#"[
+      {"op":"add_link","predecessor":"A1","successor":"A2","link_type":"SS","lag":"100h"},
+      {"op":"change_link","predecessor":"A1","successor":"A2","link_type":"FS","lag":"2h"}
+    ]"#,
+    );
+    let rows = parallel.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let finish_to_start = rows
+        .iter()
+        .find(|row| row["subject"]["link_type"] == "FS")
+        .unwrap();
+    assert_eq!(finish_to_start["alone"]["finish_hours"], 0.0);
+    assert!(finish_to_start["refusal"].is_null());
+
+    // The editor resolves a missing link type when only one link exists.
+    let same = attribute(
+        r#"[
+      {"op":"change_link","predecessor":"A1","successor":"A2","link_type":"FS","lag":"100h"},
+      {"op":"change_link","predecessor":"A1","successor":"A2","lag":"2h"}
+    ]"#,
+    );
+    let rows = same.as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["subject"]["link_type"], "FS");
+    assert_eq!(rows[0]["finish_hours"], 0.0);
+}

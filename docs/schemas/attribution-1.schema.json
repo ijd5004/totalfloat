@@ -1,5 +1,32 @@
 {
   "$defs": {
+    "Alone": {
+      "properties": {
+        "finish_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/MilestoneEffect"
+          },
+          "type": "array"
+        },
+        "refusal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "milestones"
+      ],
+      "type": "object"
+    },
     "Change": {
       "properties": {
         "date": {
@@ -78,7 +105,8 @@
         "logic",
         "durations",
         "constraints",
-        "other"
+        "other",
+        "edits"
       ],
       "type": "string"
     },
@@ -300,6 +328,16 @@
     },
     "Withheld": {
       "properties": {
+        "alone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Alone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "finish_hours": {
           "format": "double",
           "type": [

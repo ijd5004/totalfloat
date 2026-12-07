@@ -458,10 +458,19 @@ struct VarianceParams {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AttributeParams {
-    /// The handle for the earlier schedule.
-    from: String,
-    /// The handle for the later schedule.
-    to: String,
+    /// The handle for the earlier schedule of two updates.
+    from: Option<String>,
+    /// The handle for the later schedule of two updates.
+    to: Option<String>,
+    /// A single open schedule, with edits.
+    handle: Option<String>,
+    /// The steps of an edit set, in the same form as the edit tool.
+    edits: Option<Vec<totalfloat_edit::Edit>>,
+    /// A new data date for the edit set.
+    data_date: Option<String>,
+    /// Record progress as planned on that data date before applying the edits.
+    #[serde(default)]
+    as_planned: bool,
     /// Only this project, by its internal ID in the earlier update.
     project: Option<u64>,
     /// Activity IDs to follow.
@@ -1492,28 +1501,60 @@ impl Server {
     }
 
     #[tool(
-        description = "Calculate how progress and revisions moved the finish and selected milestones \
-        between two open schedules. A positive movement is later, in working hours. JSON by default, \
-        or a markdown or html document. Example: {\"from\": \"s1\", \"to\": \"s2\", \"milestones\": [\"M1\"]}."
+        description = "Calculate the effects on finish and selected milestones. Use from and to \
+        for two open updates, or handle and edits to preview one edit set. Edit sets list effects \
+        with each subject withheld and with each subject alone. Positive working hours are later. \
+        JSON by default, or a markdown or html document."
     )]
     async fn attribute(&self, Parameters(params): Parameters<AttributeParams>) -> CallToolResult {
-        let sides = self
-            .session(&params.from)
-            .and_then(|from| Ok((from, self.session(&params.to)?)));
+        let inputs = match (&params.from, &params.to, &params.handle, &params.edits) {
+            (Some(from), Some(to), None, None)
+                if params.data_date.is_none() && !params.as_planned =>
+            {
+                self.session(from)
+                    .and_then(|from| Ok((from, Some(self.session(to)?))))
+            }
+            (None, None, Some(handle), Some(_)) => {
+                self.session(handle).map(|session| (session, None))
+            }
+            _ => Err(CliError::new(
+                "attribute-inputs",
+                "give either two updates or one edit set",
+                "use from and to, or handle and edits",
+            )),
+        };
         written(
             Self::run(move || {
-                let (from, to) = sides?;
-                let report = attribute::report(
-                    &from.loaded,
-                    &to.loaded,
-                    params.project,
-                    &params.milestones,
-                    attribute::Options {
-                        rank: params.rank,
-                        top: params.top,
-                        measure: params.measure,
-                    },
-                )?;
+                let (first, later) = inputs?;
+                let ranking = attribute::Options {
+                    rank: params.rank,
+                    top: params.top,
+                    measure: params.measure,
+                };
+                let report = if let Some(later) = later {
+                    attribute::report(
+                        &first.loaded,
+                        &later.loaded,
+                        params.project,
+                        &params.milestones,
+                        ranking,
+                    )?
+                } else {
+                    let document = totalfloat_edit::CommandOptions {
+                        project: params.project,
+                        data_date: params.data_date,
+                        as_planned: params.as_planned,
+                    };
+                    let options = edit::with_document(edit::Options::default(), &document)?;
+                    attribute::edit_set(
+                        &first.path.display().to_string(),
+                        &first.loaded,
+                        (params.edits.as_deref().unwrap_or_default(), &[]),
+                        options,
+                        &params.milestones,
+                        ranking,
+                    )?
+                };
                 Ok(match params.format {
                     Some(format) => Written::Document(attribute::render(&report, format)),
                     None => Written::Json(report),

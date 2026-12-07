@@ -46,3 +46,15 @@ The report shows the step's movement beside its ranked effects. Effects can over
 By default the command measures up to 500 subjects per step, starting with the least total float, and displays the 10 largest absolute effects on the finish. Set `--measure 0` to measure every subject, or use `--measure N` to set a different cap. The report counts subjects the cap left out. A refused withheld run appears with its error and an unavailable effect.
 
 In MCP, set `rank` to true and use the optional `top` and `measure` fields.
+
+## Preview an edit set
+
+Give one schedule and an edits file to see what the batch would do. The edits file can be a list or a [command document](edit.md#what-you-can-change). The input can also be a history point. The preview leaves the schedule and history unchanged.
+
+```sh
+totalfloat attribute plant.xer --edits my-edits.json --milestone A2
+```
+
+The report has one step with the same before and after dates as `edit --dry-run`. A refused batch gives the edit command's error. Each ranked subject has its withheld effect and its effect when applied alone with any prerequisites. Both measurements use the original schedule's working calendars. The finish and selected milestones can move by different amounts.
+
+To change the ranking limits for an edit set, pass `--rank` with `--top` or `--measure`. Use `--json` or `--markdown` for a structured report. In MCP, pass `handle` and the `edits` array in the same form as the edit tool. The handle stays as it was.

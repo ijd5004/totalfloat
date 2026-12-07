@@ -23,18 +23,22 @@ Attribution measures how progress and revisions move the calculated finish and s
 9. The withheld effect is the date with the full step less the date with the subject withheld. Measure it in working hours on the same calendars as the step. If a withheld run is refused, report the refusal and leave its effects empty.
 10. When capping the number measured, take subjects with the least total float after the step first. A relationship uses the lesser of its endpoints' available floats. Subjects with no float follow those with float. Rank the measured subjects by the absolute size of their effect on the finish, largest first, with unavailable effects last. Break ties in both orderings by Activity ID, then by successor and relationship type for relationships with the same predecessor.
 
+11. For an edit set, use the same preview as `edit --dry-run`. The edit set and command options form one step. The preview calculates the original and edited schedules and refuses the same batches as `edit`.
+12. Rank subjects in the edit set by the withheld effect. Also measure each subject alone. Use the relationship each edit resolves to when grouping, including its inferred type. Apply a subject’s own edits and the earlier edits that create records they need, including prerequisites of those edits. Apply those edits in their original order. The alone effect is that result less the original finish or milestone. Measure it on the same working calendar as the step.
+13. Use the command options, including a data date or progress as planned, in each trial. When withholding an edit that creates a name, also withhold edits that depend on it. A refused trial leaves that effect empty and reports the reason.
+
 ## Options
 
-Ranking is opt-in. The default measurement cap is 500 subjects per step. A cap of zero measures all subjects. The default report displays up to 10 ranked subjects per step. The report gives the measurement count and how many subjects the cap left out.
+Ranking is opt-in for two updates. Edit sets are ranked by default. The default measurement cap is 500 subjects per step. A cap of zero measures all subjects. The default report displays up to 10 ranked subjects per step. The report gives the measurement count and how many subjects the cap left out.
 
 ## Sources
 
 - `standard`: [AACE 29R-03](sources.md#aace-29r-03), as described in AACE's public half-step course abstract: isolating reported progress from schedule revisions in item 2.
-- `own-choice`: Items 1–10. TotalFloat defines the ordering, replay, measurement basis, residual, and ranking.
+- `own-choice`: Items 1–13. TotalFloat defines the ordering, replay, measurement basis, residual, and ranking.
 
 ## Rationale
 
-Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible. Withholding one subject measures its effect in the presence of the other subjects. If two parallel paths each slip by two days, restoring either one leaves the other driving the same finish. Each withheld effect is zero and the step still slips by two days. Report the step effect alongside the ranking.
+Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible. Withholding one subject measures its effect in the presence of the other subjects. If two parallel paths each slip by two days, restoring either one leaves the other driving the same finish. Each withheld effect is zero and the step still slips by two days. Report the step effect alongside the ranking. The alone effect answers how a subject would change the schedule with just its prerequisites in place.
 
 ## Tests
 
@@ -48,6 +52,12 @@ Measuring progress first separates changes in the work reported since the earlie
 - `crates/cli/src/attribute/tests.rs`: `rank_withholds_relationships_when_the_subject_adds_an_activity`.
 - `crates/cli/src/attribute/tests.rs`: `rank_caps_measurements_by_float_then_activity_code`.
 - `crates/cli/src/attribute/tests.rs`: `rank_shows_a_refused_trial_beside_available_effects`.
+
+- `crates/cli/tests/cli.rs`: `attribute_edit_set_matches_dry_run_and_ranks_signed_effects`.
+- `crates/cli/tests/cli.rs`: `attribute_edit_set_refuses_the_same_batch_as_edit`.
+- `crates/cli/tests/cli.rs`: `attribute_edit_set_restores_transitive_prerequisites`.
+- `crates/cli/tests/cli.rs`: `attribute_edit_set_resolves_relationship_subjects`.
+- `crates/cli/tests/history.rs`: `attribute_edit_set_leaves_the_history_unchanged`.
 
 ## Differences
 
