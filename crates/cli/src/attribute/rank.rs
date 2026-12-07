@@ -4,7 +4,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use totalfloat_edit::{Edit, LinkType, activities_named};
 use totalfloat_engine::{Calculated, ScheduleResult, schedule_reusing};
-use totalfloat_model::{DateTime, Minutes, Schedule};
+use totalfloat_model::{
+    DateTime, Minutes, Relationship, RelationshipId, RelationshipType, Schedule,
+};
 
 use super::replay::{Kind, Replay};
 use super::{Measurement, Milestone, Tracked, activity_finish};
@@ -34,23 +36,33 @@ pub(super) struct Ranking {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct Withheld {
-    subject: Subject,
-    finish_hours: Option<f64>,
-    milestones: Vec<MilestoneEffect>,
+pub(super) struct Withheld {
+    pub(super) subject: Subject,
+    pub(super) finish_hours: Option<f64>,
+    pub(super) milestones: Vec<MilestoneEffect>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    refusal: Option<String>,
+    pub(super) refusal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) alone: Option<Alone>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct MilestoneEffect {
-    code: String,
-    moved_hours: Option<f64>,
+pub(super) struct MilestoneEffect {
+    pub(super) code: String,
+    pub(super) moved_hours: Option<f64>,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
+pub(super) struct Alone {
+    pub(super) finish_hours: Option<f64>,
+    pub(super) milestones: Vec<MilestoneEffect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) refusal: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum Subject {
+pub(super) enum Subject {
     Activity {
         activity: String,
     },
@@ -58,11 +70,13 @@ enum Subject {
         predecessor: String,
         successor: String,
         link_type: &'static str,
+        #[serde(skip)]
+        id: Option<RelationshipId>,
     },
 }
 
 impl Subject {
-    fn for_edit(edit: &Edit) -> Option<Self> {
+    pub(super) fn for_edit(edit: &Edit) -> Option<Self> {
         let (predecessor, successor, link_type) = match edit {
             Edit::AddLink {
                 predecessor,
@@ -95,14 +109,19 @@ impl Subject {
         Some(Self::Relationship {
             predecessor: predecessor.clone(),
             successor: successor.clone(),
-            link_type: match link_type {
-                Some(LinkType::FS) => "FS",
-                Some(LinkType::SS) => "SS",
-                Some(LinkType::FF) => "FF",
-                Some(LinkType::SF) => "SF",
-                None => "",
-            },
+            link_type: link_type.map_or("", |link_type| type_label(link_type.into())),
+            id: None,
         })
+    }
+
+    /// Use the link resolved by the editor, including an inferred type.
+    pub(super) fn for_link(edit: &Edit, link: &Relationship) -> Option<Self> {
+        let mut subject = Self::for_edit(edit)?;
+        if let Self::Relationship { link_type, id, .. } = &mut subject {
+            *id = Some(link.id);
+            *link_type = type_label(link.kind);
+        }
+        Some(subject)
     }
 
     fn activity(code: &str) -> Self {
@@ -118,6 +137,7 @@ impl Subject {
                 predecessor,
                 successor,
                 link_type,
+                ..
             } => (predecessor, Some((successor, link_type))),
         }
     }
@@ -129,6 +149,7 @@ impl Subject {
                 predecessor,
                 successor,
                 link_type,
+                ..
             } => {
                 format!("{predecessor} → {successor} ({link_type})")
             }
@@ -148,21 +169,38 @@ impl Subject {
     }
 }
 
+const fn type_label(kind: RelationshipType) -> &'static str {
+    match kind {
+        RelationshipType::FinishToStart => "FS",
+        RelationshipType::StartToStart => "SS",
+        RelationshipType::FinishToFinish => "FF",
+        RelationshipType::StartToFinish => "SF",
+    }
+}
+
 /// One subject can appear in two withholding sets. For example, a link to a
 /// new activity is withheld both for the link itself and for the activity.
-fn subjects(replay: &Replay<'_>, kind: Kind) -> Vec<(Subject, BTreeSet<usize>)> {
-    let changed_activities: BTreeSet<_> = replay
-        .stage_edits(kind)
+pub(super) type Subjects = Vec<(Subject, BTreeSet<usize>)>;
+
+pub(super) fn subjects(
+    edits: &[(usize, &Edit)],
+    include_links: bool,
+    subject_of: impl Fn(usize, &Edit) -> Option<Subject>,
+) -> Subjects {
+    let changed_activities: BTreeSet<_> = edits
+        .iter()
         .filter_map(|(_, edit)| match edit {
-            Edit::AddActivity { code, .. } | Edit::DeleteActivity { activity: code } => {
+            Edit::AddActivity { code, .. } | Edit::DeleteActivity { activity: code }
+                if include_links =>
+            {
                 Some(code.as_str())
             }
             _ => None,
         })
         .collect();
     let mut grouped: BTreeMap<Subject, BTreeSet<usize>> = BTreeMap::new();
-    for (index, edit) in replay.stage_edits(kind) {
-        if let Some(subject) = Subject::for_edit(edit) {
+    for &(index, edit) in edits {
+        if let Some(subject) = subject_of(index, edit) {
             if let Subject::Relationship {
                 predecessor,
                 successor,
@@ -191,28 +229,19 @@ pub(super) fn measure(
     finish: &Measurement,
     tracked: &[Tracked<'_>],
 ) -> Result<Ranking, CliError> {
-    let mut subjects = subjects(replay, kind);
-    let mut ranking = Ranking {
-        note: NOTE,
-        measured: 0,
-        unmeasured: 0,
-        shown: Vec::new(),
-    };
-    if subjects.is_empty() {
-        return Ok(ranking);
+    let edits: Vec<_> = replay.stage_edits(kind).collect();
+    let all = subjects(&edits, true, |_, edit| Subject::for_edit(edit));
+    if all.is_empty() {
+        return Ok(Ranking::new(Vec::new(), 0, options));
     }
     let (schedule, result) = replay.current();
-    let limit = options.measure.unwrap_or(500);
-    let measure = if limit == 0 {
-        subjects.len()
-    } else {
-        limit.min(subjects.len())
-    };
-    if measure < subjects.len() {
-        order_by_float(&mut subjects, schedule, result);
-    }
-    ranking.measured = measure;
-    ranking.unmeasured = subjects.len() - measure;
+    let floats = schedule.activities.values().filter_map(|activity| {
+        Some((
+            activity.code.as_str(),
+            result.activities.get(&activity.id)?.values.total_float?,
+        ))
+    });
+    let (selected, unmeasured) = select(all, options, floats);
     let full = schedule_reusing(schedule, &schedule.project.options, (&[], None), None).map_err(
         |err| {
             CliError::new(
@@ -226,13 +255,15 @@ pub(super) fn measure(
         .iter()
         .map(|m| date(schedule, result, m.replay_code))
         .collect();
-    for (subject, withheld) in subjects.into_iter().take(measure) {
+    let mut rows = Vec::with_capacity(selected.len());
+    for (subject, withheld) in selected {
         let trial = calculate_without(replay, kind, &withheld, &full);
         let mut row = Withheld {
             subject,
             finish_hours: None,
             milestones: Vec::new(),
             refusal: None,
+            alone: None,
         };
         match trial {
             Ok((without, calculated)) => {
@@ -264,40 +295,29 @@ pub(super) fn measure(
                     .collect();
             }
         }
-        ranking.shown.push(row);
+        rows.push(row);
     }
-    ranking.shown.sort_by(|a, b| {
-        match (a.finish_hours, b.finish_hours) {
-            (Some(a), Some(b)) => b.abs().total_cmp(&a.abs()),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }
-        .then_with(|| a.subject.order().cmp(&b.subject.order()))
-    });
-    ranking.shown.truncate(options.top.unwrap_or(10));
-    Ok(ranking)
+    Ok(Ranking::new(rows, unmeasured, options))
 }
 
-fn order_by_float(
-    subjects: &mut [(Subject, BTreeSet<usize>)],
-    schedule: &Schedule,
-    result: &ScheduleResult,
-) {
-    let floats: BTreeMap<_, _> = schedule
-        .activities
-        .values()
-        .filter_map(|activity| {
-            Some((
-                activity.code.as_str(),
-                result.activities.get(&activity.id)?.values.total_float?,
-            ))
-        })
-        .collect();
+/// Apply the cap using the full step's total float and stable subject order.
+pub(super) fn select<'a>(
+    mut subjects: Subjects,
+    options: Options,
+    floats: impl Iterator<Item = (&'a str, Minutes)>,
+) -> (Subjects, usize) {
+    let limit = options.measure.unwrap_or(500);
+    if limit == 0 || limit >= subjects.len() {
+        return (subjects, 0);
+    }
+    let floats: BTreeMap<_, _> = floats.collect();
     subjects.sort_by(|(a, _), (b, _)| {
         let (a_float, b_float) = (a.float(&floats), b.float(&floats));
         (a_float.is_none(), a_float, a.order()).cmp(&(b_float.is_none(), b_float, b.order()))
     });
+    let unmeasured = subjects.len() - limit;
+    subjects.truncate(limit);
+    (subjects, unmeasured)
 }
 
 fn calculate_without(
@@ -326,6 +346,26 @@ fn date(schedule: &Schedule, result: &ScheduleResult, code: &str) -> Option<Date
 }
 
 impl Ranking {
+    pub(super) fn new(mut rows: Vec<Withheld>, unmeasured: usize, options: Options) -> Self {
+        let measured = rows.len();
+        rows.sort_by(|a, b| {
+            match (a.finish_hours, b.finish_hours) {
+                (Some(a), Some(b)) => b.abs().total_cmp(&a.abs()),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+            .then_with(|| a.subject.order().cmp(&b.subject.order()))
+        });
+        rows.truncate(options.top.unwrap_or(10));
+        Self {
+            note: NOTE,
+            measured,
+            unmeasured,
+            shown: rows,
+        }
+    }
+
     pub(super) fn summary(&self, kind: Kind, step_hours: Option<f64>) -> String {
         let step = step_hours.map_or_else(
             || "unavailable".to_owned(),
@@ -347,6 +387,13 @@ impl Ranking {
         let mut headers = vec!["Subject".to_owned(), "Finish".to_owned()];
         headers.extend(milestones.iter().map(|m| m.code.clone()));
         headers.push("Refusal".to_owned());
+        let show_alone = self.shown.iter().any(|row| row.alone.is_some());
+        if show_alone {
+            headers.push("Finish alone".to_owned());
+            headers.extend(milestones.iter().map(|m| format!("{} alone", m.code)));
+            headers.push("Alone refusal".to_owned());
+        }
+
         let rows = self
             .shown
             .iter()
@@ -362,6 +409,16 @@ impl Ranking {
                         .map(|milestone| hours(milestone.moved_hours)),
                 );
                 cells.push(subject.refusal.clone().unwrap_or_default());
+                if let Some(alone) = &subject.alone {
+                    cells.push(hours(alone.finish_hours));
+                    cells.extend(
+                        alone
+                            .milestones
+                            .iter()
+                            .map(|milestone| hours(milestone.moved_hours)),
+                    );
+                    cells.push(alone.refusal.clone().unwrap_or_default());
+                }
                 cells
             })
             .collect();

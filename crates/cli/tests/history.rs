@@ -1230,3 +1230,29 @@ fn trend_uses_the_latest_snapshot_at_each_data_date_on_the_named_branch() {
     let submitted = trend(&["trend", &format!("{store}@submitted"), "--json"]);
     assert_eq!(submitted["projects"][0]["points"][0]["changeset"], original);
 }
+
+#[test]
+fn attribute_edit_set_leaves_the_history_unchanged() {
+    // TF-044 item 11: an edit set previews an explicit snapshot without recording.
+    let directory = tempfile::tempdir().unwrap();
+    let store = started(directory.path());
+    let path = store.to_str().unwrap();
+    let before = run(&["history", "log", path, "--json"]);
+    let file = directory.path().join("edits.json");
+    std::fs::write(
+        &file,
+        r#"[{"op":"set_duration","activity":"A1","original":"12h"}]"#,
+    )
+    .unwrap();
+    let (code, output, error) = run(&[
+        "attribute",
+        &format!("{path}@main"),
+        "--edits",
+        file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(report["projects"][0]["steps"][0]["ranking"]["measured"], 1);
+    assert_eq!(run(&["history", "log", path, "--json"]), before);
+}

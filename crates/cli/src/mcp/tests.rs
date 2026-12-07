@@ -1375,3 +1375,32 @@ async fn an_assignment_s_spread_is_chosen_through_the_edit_tool() {
     );
     client.cancel().await.unwrap();
 }
+
+#[tokio::test]
+async fn attribute_previews_an_edit_set_and_keeps_the_handle() {
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let query = json!({"handle": handle, "columns": ["code", "original_duration_hours"]});
+    let before = call(&client, "query", query.clone()).await;
+    assert!(!before.0, "{}", before.1);
+    let (failed, report) = call(
+        &client,
+        "attribute",
+        json!({
+            "handle": handle,
+            "edits": [{"op": "set_duration", "activity": "A1", "original": "12h"}],
+            "milestones": ["A2"]
+        }),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    let step = &report["projects"][0]["steps"][0];
+    assert_eq!(step["kind"], "edits");
+    assert_eq!(step["ranking"]["measured"], 1);
+    let row = &step["ranking"]["shown"][0];
+    assert_eq!(row["subject"]["activity"], "A1");
+    assert_eq!(row["finish_hours"], row["alone"]["finish_hours"]);
+    assert_eq!(row["alone"]["milestones"][0]["code"], "A2");
+    assert_eq!(call(&client, "query", query).await, before);
+    client.cancel().await.unwrap();
+}

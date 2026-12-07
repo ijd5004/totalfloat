@@ -15,11 +15,12 @@ use totalfloat_diff::compare;
 use totalfloat_edit::{
     COMMAND_SCHEMAS_READ, CommandOptions, Commands, ConstraintKind, Edit, EditError,
     ExpenseAccrual, LinkType, Name, NextIds, ResourceKind, Scope, Span, SpreadPeriod, UdfFor,
-    UdfKind, activities_named, apply, apply_between, calendar_changed, calendars_named,
-    check_loop_across, holds, holds_wbs, resolve, resource_named, suggest, wbs_named,
+    UdfKind, activities_named, addressed_link, apply, apply_between, calendar_changed,
+    calendars_named, check_loop_across, holds, holds_wbs, resolve, resource_named, suggest,
+    wbs_named,
 };
 use totalfloat_model::{
-    Activity, ActivityId, CalendarId, DateTime, RelationshipId, ResourceId, Schedule,
+    Activity, ActivityId, CalendarId, DateTime, Relationship, RelationshipId, ResourceId, Schedule,
 };
 use totalfloat_xer::{PatchError, RawXer, patch_all};
 
@@ -545,6 +546,23 @@ pub struct Built {
     pub problems: Vec<Problem>,
     /// The settings an `--edits` document gave.
     pub options: CommandOptions,
+}
+
+/// Read edits with the same item labels the edit command reports.
+pub(crate) fn read_batch(path: &Path) -> Result<Built, CliError> {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let commands = read_edits(path)?;
+    let mut batch = Built {
+        options: commands.options,
+        ..Built::default()
+    };
+    for (n, edit) in commands.edits.into_iter().enumerate() {
+        batch.add(format!("{name} item {}", n + 1), Ok(edit));
+    }
+    Ok(batch)
 }
 
 impl Built {
@@ -1358,18 +1376,12 @@ impl Flags {
     ///
     /// When the `--edits` file can't be read at all.
     pub fn edits(&self) -> Result<Built, CliError> {
-        let mut built = Built::default();
-        if let Some(path) = &self.edits {
-            let name = path.file_name().map_or_else(
-                || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            let commands = read_edits(path)?;
-            for (n, edit) in commands.edits.into_iter().enumerate() {
-                built.add(format!("{name} item {}", n + 1), Ok(edit));
-            }
-            built.options = commands.options;
-        }
+        let mut built = self
+            .edits
+            .as_deref()
+            .map(read_batch)
+            .transpose()?
+            .unwrap_or_default();
         self.wbs_nodes(&mut built);
         self.dictionaries(&mut built);
         built.each("clear-progress", &self.clear_progress, |activity| {
@@ -3122,6 +3134,51 @@ fn no_write(error: impl std::fmt::Display) -> CliError {
     )
 }
 
+/// Copies file-wide changes to the other projects that hold the same records.
+fn share_edit(schedules: &mut [Schedule], index: usize, edit: &Edit) {
+    share_calendar(schedules, index, edit);
+    if matches!(edit, Edit::AddCodeType { .. }) {
+        share_code_types(schedules, index);
+    }
+    if matches!(edit, Edit::AddCodeValue { .. }) {
+        share_code_values(schedules, index);
+    }
+    if matches!(edit, Edit::AddRole { .. }) {
+        share_roles(schedules, index);
+    }
+    if matches!(edit, Edit::SetRoleLimit { .. }) {
+        share_role_rates(schedules, index);
+    }
+    if matches!(
+        edit,
+        Edit::AddProjectCodeType { .. } | Edit::AddProjectCodeValue { .. }
+    ) {
+        share_project_codes(schedules, index);
+    }
+    if matches!(edit, Edit::AddObs { .. }) {
+        share_obs(schedules, index);
+    }
+    if matches!(edit, Edit::AddUdfType { .. }) {
+        share_udf_types(schedules, index);
+    }
+    if let Edit::SetUdf {
+        activity: None,
+        resource: Some(_),
+        ..
+    }
+    | Edit::ClearUdf {
+        activity: None,
+        resource: Some(_),
+        ..
+    } = edit
+    {
+        share_resource_udfs(schedules, index);
+    }
+    if matches!(edit, Edit::SetResourceLimit { .. }) {
+        share_resource_rates(schedules, index);
+    }
+}
+
 /// Makes each edit in its project, and returns what each did. A refused edit
 /// leaves its project as it was, and goes in `refused` by its place in `kept`.
 fn apply_each(
@@ -3129,6 +3186,7 @@ fn apply_each(
     (kept, skipping): (&[Kept<'_>], Option<Skipping<'_>>),
     ids: &mut NextIds,
     (warnings, refused): (&mut Vec<String>, &mut BTreeMap<usize, CliError>),
+    mut links: Option<&mut BTreeMap<usize, Relationship>>,
 ) -> Vec<String> {
     let refusal = |e: EditError| CliError::new(e.code, e.message, e.hint);
     let mut applied = Vec::with_capacity(kept.len());
@@ -3139,6 +3197,13 @@ fn apply_each(
             refused.insert(at, needs_refused());
             continue;
         }
+        let (projects, target) =
+            ends.map_or(((index, index), edit), |ends| (ends.projects, &ends.edit));
+        let addressed = if links.is_some() && !matches!(target, Edit::AddLink { .. }) {
+            addressed_link(schedules, projects, target).cloned()
+        } else {
+            None
+        };
         let mut borrowed = None;
         let line = if let Some(Ends { projects, edit }) = ends {
             if projects.0 == projects.1 {
@@ -3163,48 +3228,19 @@ fn apply_each(
         };
         match line {
             Ok(line) => {
+                if let Some(links) = links.as_deref_mut() {
+                    let relationship = if matches!(target, Edit::AddLink { .. }) {
+                        addressed_link(schedules, projects, target).cloned()
+                    } else {
+                        addressed
+                    };
+                    if let Some(relationship) = relationship {
+                        links.insert(at, relationship);
+                    }
+                }
+
                 if ends.is_none() {
-                    share_calendar(schedules, index, edit);
-                    if matches!(edit, Edit::AddCodeType { .. }) {
-                        share_code_types(schedules, index);
-                    }
-                    if matches!(edit, Edit::AddCodeValue { .. }) {
-                        share_code_values(schedules, index);
-                    }
-                    if matches!(edit, Edit::AddRole { .. }) {
-                        share_roles(schedules, index);
-                    }
-                    if matches!(edit, Edit::SetRoleLimit { .. }) {
-                        share_role_rates(schedules, index);
-                    }
-                    if matches!(
-                        edit,
-                        Edit::AddProjectCodeType { .. } | Edit::AddProjectCodeValue { .. }
-                    ) {
-                        share_project_codes(schedules, index);
-                    }
-                    if matches!(edit, Edit::AddObs { .. }) {
-                        share_obs(schedules, index);
-                    }
-                    if matches!(edit, Edit::AddUdfType { .. }) {
-                        share_udf_types(schedules, index);
-                    }
-                    if let Edit::SetUdf {
-                        activity: None,
-                        resource: Some(_),
-                        ..
-                    }
-                    | Edit::ClearUdf {
-                        activity: None,
-                        resource: Some(_),
-                        ..
-                    } = edit
-                    {
-                        share_resource_udfs(schedules, index);
-                    }
-                    if matches!(edit, Edit::SetResourceLimit { .. }) {
-                        share_resource_rates(schedules, index);
-                    }
+                    share_edit(schedules, index, edit);
                 }
                 applied.push(line);
             }
@@ -3457,6 +3493,7 @@ fn checked_only(
         (kept, None),
         &mut ids,
         (&mut Vec::new(), &mut refused),
+        None,
     );
     let problems = problems(&loaded.schedules, batch, unread, &refused);
     refused_error(problems, batch.0.len() + unread.len())
@@ -3666,6 +3703,80 @@ fn report_with(
     options: Options<'_>,
     written: bool,
 ) -> Result<Edited, CliError> {
+    evaluate(
+        file,
+        (loaded, held),
+        (all, sources),
+        unread,
+        options,
+        (written, PreviewScope::Inferred, false),
+        |edited, _, _, _, _| edited,
+    )
+}
+
+/// The calculated schedules from an edit preview.
+pub(crate) struct Preview {
+    pub(crate) before: Vec<Schedule>,
+    pub(crate) after: Vec<Schedule>,
+    pub(crate) scope: Option<u64>,
+    pub(crate) links: BTreeMap<usize, Relationship>,
+}
+
+/// Whether a preview determines its own scope or uses a batch's scope.
+#[derive(Clone, Copy)]
+pub(crate) enum PreviewScope {
+    Inferred,
+    Fixed(Option<u64>),
+}
+
+impl PreviewScope {
+    fn resolve(self, inferred: Option<u64>) -> Option<u64> {
+        match self {
+            Self::Inferred => inferred,
+            Self::Fixed(scope) => scope,
+        }
+    }
+}
+
+/// Evaluate a batch in memory with the same behavior as `edit --dry-run`.
+pub(crate) fn preview(
+    file: &str,
+    loaded: &Loaded,
+    batch: (&[Edit], &[String]),
+    options: Options<'_>,
+    scope: PreviewScope,
+) -> Result<Preview, CliError> {
+    evaluate(
+        file,
+        (loaded, None),
+        batch,
+        &[],
+        options,
+        (false, scope, matches!(scope, PreviewScope::Inferred)),
+        |_, before, after, scope, links| Preview {
+            before: before.to_vec(),
+            after,
+            scope,
+            links,
+        },
+    )
+}
+
+fn evaluate<T>(
+    file: &str,
+    (loaded, held): (&Loaded, Option<Held<'_>>),
+    (all, sources): (&[Edit], &[String]),
+    unread: &[Problem],
+    options: Options<'_>,
+    (written, fixed_scope, track_links): (bool, PreviewScope, bool),
+    collect: impl FnOnce(
+        Edited,
+        &[Schedule],
+        Vec<Schedule>,
+        Option<u64>,
+        BTreeMap<usize, Relationship>,
+    ) -> T,
+) -> Result<T, CliError> {
     let Options {
         project,
         data_date,
@@ -3678,16 +3789,14 @@ fn report_with(
     }
     let data_date: Option<DateTime> = data_date.map(parse_date).transpose()?;
     let mut refused = BTreeMap::new();
-    let batch = (all, sources);
     let with_problems = |mut error: CliError, refused: &BTreeMap<usize, CliError>| {
         if error.problems.is_empty() {
-            error.problems = problems(&loaded.schedules, batch, unread, refused);
+            error.problems = problems(&loaded.schedules, (all, sources), unread, refused);
         }
         error
     };
-    if let Err(error) = check_calendar_edits(&loaded.schedules, all, project, &mut refused) {
-        return Err(with_problems(error, &refused));
-    }
+    check_calendar_edits(&loaded.schedules, all, project, &mut refused)
+        .map_err(|error| with_problems(error, &refused))?;
     let found = owners(&loaded.schedules, all, project, &mut refused)
         .map_err(|error| with_problems(error, &refused))?;
     let kept = kept(all, &found);
@@ -3698,14 +3807,15 @@ fn report_with(
             data_date,
             project,
             refused,
-            (batch, unread),
+            ((all, sources), unread),
         ));
     }
     let (kept_edits, owners): (Vec<Edit>, Vec<usize>) =
         kept.iter().map(|k| (k.1.clone(), k.2)).unzip();
     let edits = kept_edits.as_slice();
     let touched = touched(&loaded.schedules, &kept, as_planned, project);
-    let (scope, mut warnings) = scope(&loaded.schedules, edits, &touched, project, data_date);
+    let (inferred, mut warnings) = scope(&loaded.schedules, edits, &touched, project, data_date);
+    let scope = fixed_scope.resolve(inferred);
     let mut calculated = None;
     let (base, critical_before, assessed, calculations) = measured_against(
         (loaded, held, &mut calculated),
@@ -3725,13 +3835,15 @@ fn report_with(
         Vec::new()
     };
     let skipping = skip_failed.then_some((loaded.schedules.as_slice(), all));
+    let mut links = BTreeMap::new();
     applied.extend(apply_each(
         &mut schedules,
         (&kept, skipping),
         &mut ids,
         (&mut warnings, &mut refused),
+        track_links.then_some(&mut links),
     ));
-    let skipped = problems(&loaded.schedules, batch, unread, &refused);
+    let skipped = problems(&loaded.schedules, (all, sources), unread, &refused);
     if !skipped.is_empty() && !skip_failed {
         return Err(refused_error(skipped, all.len()));
     }
@@ -3751,7 +3863,7 @@ fn report_with(
         &critical_before,
         (check, assessed),
     );
-    Ok(Edited {
+    let edited = Edited {
         report: Report {
             schema: "totalfloat.edit/1",
             file: file.to_owned(),
@@ -3765,7 +3877,8 @@ fn report_with(
         },
         raw,
         calculation: found,
-    })
+    };
+    Ok(collect(edited, &base.schedules, after, scope, links))
 }
 
 /// The skipped edits, each with why: its refusal, or the edit it needed.
@@ -3882,7 +3995,7 @@ fn human(report: &Report) -> String {
 
 /// The command line's settings, with any an `--edits` document gave. Both
 /// may give one only if they agree.
-fn with_document<'a>(
+pub(crate) fn with_document<'a>(
     mut options: Options<'a>,
     document: &'a CommandOptions,
 ) -> Result<Options<'a>, CliError> {
@@ -4273,7 +4386,7 @@ mod tests {
         let mut ids = super::next_ids(base);
         let mut warnings = Vec::new();
         let held = (&mut warnings, &mut refused);
-        super::apply_each(&mut schedules, (&kept, None), &mut ids, held);
+        super::apply_each(&mut schedules, (&kept, None), &mut ids, held, None);
         if let Some(refusal) = refused.values().next() {
             return Err(refusal.message.clone());
         }
