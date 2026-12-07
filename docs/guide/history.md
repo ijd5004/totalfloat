@@ -14,6 +14,7 @@ You don't have to use it. Plain files work as before, and you can [keep XER file
 | Record a change | `edit plant.tfdb … -m "why"` |
 | See what happened | `history log`, `history show POINT` |
 | Compare two points | `history diff plant.tfdb FROM TO` |
+| Measure movement by changeset | [`attribute plant.tfdb@FROM plant.tfdb@TO --by-change`](attribute.md#measure-each-recorded-change) |
 | Try a what-if | `history branch`, `history switch`, `history merge` |
 | Have an agent's change reviewed | `edit … --propose`, `history proposals`, `history accept`, `history reject` |
 | Take a change back | `history undo`, `history revert ID` |

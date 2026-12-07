@@ -339,9 +339,9 @@ fn calculate_without(
     Ok((schedule, result))
 }
 
-fn date(schedule: &Schedule, result: &ScheduleResult, code: &str) -> Option<DateTime> {
+fn date(schedule: &Schedule, result: &ScheduleResult, code: Option<&str>) -> Option<DateTime> {
     schedule
-        .activity_by_code(code)
+        .activity_by_code(code?)
         .and_then(|activity| activity_finish(activity, result))
 }
 

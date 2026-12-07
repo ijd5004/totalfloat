@@ -1256,3 +1256,374 @@ fn attribute_edit_set_leaves_the_history_unchanged() {
     assert_eq!(report["projects"][0]["steps"][0]["ranking"]["measured"], 1);
     assert_eq!(run(&["history", "log", path, "--json"]), before);
 }
+
+/// A one-task network on the default eight-hour work week, with a finish marker.
+fn attribution_store(directory: &Path) -> PathBuf {
+    let file = directory.join("plant.xer");
+    let store = directory.join("plant.tfdb");
+    let edits = directory.join("build.json");
+    std::fs::write(&edits, r#"[
+      {"op":"add_activity","code":"A","name":"Work","wbs":"PLANT","duration":"8h"},
+      {"op":"add_activity","code":"M","name":"Finish","wbs":"PLANT","activity_type":"finish-milestone"},
+      {"op":"add_link","predecessor":"A","successor":"M"}
+    ]"#).unwrap();
+    successful(&[
+        "new",
+        "--code",
+        "PLANT",
+        "--name",
+        "Plant",
+        "--edits",
+        edits.to_str().unwrap(),
+        "--data-date",
+        "2026-01-05 08:00",
+        "-o",
+        file.to_str().unwrap(),
+    ]);
+    successful(&["history", "init", file.to_str().unwrap(), "-m", "Plan"]);
+    successful(&["history", "baseline", store.to_str().unwrap(), "contract"]);
+    store
+}
+
+fn successful(args: &[&str]) -> String {
+    let (status, text, error) = run(args);
+    assert_eq!(status, Some(0), "{args:?}\n{text}{error}");
+    text
+}
+
+#[test]
+fn attribute_history_reports_each_edit_and_undo_in_first_parent_order() {
+    // TF-044 item 14: each changeset compares with its parent, including undo.
+    let directory = tempfile::tempdir().unwrap();
+    let store = attribution_store(directory.path());
+    let store = store.to_str().unwrap();
+    for (duration, author, reason) in [
+        ("A=16h", "Taylor", "Add work"),
+        ("A=24h", "Devon", "Second shift"),
+        ("A=20h", "Pat", "Recovery"),
+    ] {
+        successful(&[
+            "edit",
+            store,
+            "--duration",
+            duration,
+            "--author",
+            author,
+            "-m",
+            reason,
+        ]);
+    }
+    let args = [
+        "attribute",
+        &format!("{store}@contract"),
+        "--by-change",
+        "--milestone",
+        "M",
+        "--json",
+    ];
+    let text = successful(&args);
+    assert_eq!(text, successful(&args));
+    let explicit = [
+        "attribute",
+        &format!("{store}@contract"),
+        &format!("{store}@main"),
+        "--by-change",
+        "--milestone",
+        "M",
+        "--json",
+    ];
+    assert_eq!(text, successful(&explicit));
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let project = &report["projects"][0];
+    let steps = project["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    let ids = log_ids(store);
+    for (index, (step, (hours, author, reason))) in steps
+        .iter()
+        .zip([
+            (8.0, "Taylor", "Add work"),
+            (8.0, "Devon", "Second shift"),
+            (-4.0, "Pat", "Recovery"),
+        ])
+        .enumerate()
+    {
+        assert_eq!(step["kind"], "changeset");
+        assert_eq!(step["finish"]["moved_hours"], hours);
+        assert_eq!(step["milestones"][0]["date"]["moved_hours"], hours);
+        assert_eq!(
+            step["changeset"]["short_id"],
+            &ids[steps.len() - index - 1].0[..10]
+        );
+        assert_eq!(step["changeset"]["kind"], "edit");
+        assert_eq!(step["changeset"]["author"], author);
+        assert_eq!(step["changeset"]["author_kind"], "human");
+        assert_eq!(step["changeset"]["reason"], reason);
+    }
+    assert_eq!(project["finish"]["total_hours"], 12.0);
+    assert_eq!(project["milestones"][0]["date"]["total_hours"], 12.0);
+
+    successful(&["history", "undo", store, "-m", "Put the work back"]);
+    let report: serde_json::Value = serde_json::from_str(&successful(&args)).unwrap();
+    let undo = &report["projects"][0]["steps"][3];
+    assert_eq!(undo["changeset"]["kind"], "revert");
+    assert_eq!(undo["changeset"]["reason"], "Put the work back");
+    assert_eq!(undo["finish"]["moved_hours"], 4.0);
+    assert_eq!(report["projects"][0]["finish"]["total_hours"], 16.0);
+}
+
+#[test]
+fn attribute_history_includes_an_import_breakdown() {
+    // TF-044 item 15: the import reports its snapshot movement and replay.
+    let directory = tempfile::tempdir().unwrap();
+    let store = attribution_store(directory.path());
+    let store = store.to_str().unwrap();
+    successful(&["edit", store, "--duration", "A=16h", "-m", "Longer task"]);
+    let prior = directory.path().join("prior.xer");
+    let update = directory.path().join("update.xer");
+    let progress = directory.path().join("progress.csv");
+    std::fs::write(
+        &progress,
+        "activity,actual_start,remaining\nA,2026-01-05 08:00,24h\n",
+    )
+    .unwrap();
+    successful(&["history", "export", store, "-o", prior.to_str().unwrap()]);
+    successful(&[
+        "edit",
+        prior.to_str().unwrap(),
+        "--data-date",
+        "2026-01-05 12:00",
+        "--progress-table",
+        progress.to_str().unwrap(),
+        "-o",
+        update.to_str().unwrap(),
+    ]);
+    successful(&[
+        "history",
+        "import",
+        store,
+        update.to_str().unwrap(),
+        "-m",
+        "Status update",
+    ]);
+    successful(&["edit", store, "--remaining", "A=16h", "-m", "Recovery"]);
+    let report: serde_json::Value = serde_json::from_str(&successful(&[
+        "attribute",
+        &format!("{store}@contract"),
+        "--by-change",
+        "--milestone",
+        "M",
+        "--json",
+    ]))
+    .unwrap();
+    let steps = report["projects"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[1]["changeset"]["kind"], "import");
+    let import = &steps[1]["changeset"]["import"];
+    let parts = import["steps"].as_array().unwrap();
+    assert_eq!(parts.len(), 7);
+    assert_eq!(parts[0]["kind"], "progress");
+    assert!(parts[0]["finish"]["moved_hours"].as_f64().unwrap() > 0.0);
+    let finish: f64 = parts
+        .iter()
+        .map(|step| step["finish"]["moved_hours"].as_f64().unwrap())
+        .sum();
+    let milestone: f64 = parts
+        .iter()
+        .map(|step| {
+            step["milestones"][0]["date"]["moved_hours"]
+                .as_f64()
+                .unwrap()
+        })
+        .sum();
+    assert_eq!(steps[1]["finish"]["moved_hours"], finish);
+    assert_eq!(steps[1]["milestones"][0]["date"]["moved_hours"], milestone);
+    assert_eq!(import["finish"]["residual_hours"], 0.0);
+}
+
+#[test]
+fn attribute_history_refuses_points_on_different_lines() {
+    // TF-044 item 14: a divergent branch is not a first-parent range.
+    let directory = tempfile::tempdir().unwrap();
+    let store = attribution_store(directory.path());
+    let store = store.to_str().unwrap();
+    successful(&["history", "branch", store, "side"]);
+    successful(&["edit", store, "--duration", "A=16h", "-m", "Main plan"]);
+    successful(&[
+        "edit",
+        &format!("{store}@side"),
+        "--name",
+        "M=Side finish",
+        "-m",
+        "Side plan",
+    ]);
+    let points = [&format!("{store}@main"), &format!("{store}@side")];
+    let (status, output, error) =
+        run(&["attribute", points[0], points[1], "--by-change", "--json"]);
+    assert_eq!(status, Some(1), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(report["error"]["code"], "attribute-history-points");
+    assert!(
+        report["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("without --by-change")
+    );
+    successful(&["attribute", points[0], points[1], "--json"]);
+
+    successful(&["history", "merge", store, "side"]);
+    let report: serde_json::Value = serde_json::from_str(&successful(&[
+        "attribute",
+        &format!("{store}@contract"),
+        "--by-change",
+        "--json",
+    ]))
+    .unwrap();
+    let steps = report["projects"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[1]["changeset"]["kind"], "merge");
+    assert_eq!(steps[1]["finish"]["moved_hours"], 0.0);
+    let (status, _, error) = run(&["attribute", points[1], points[0], "--by-change"]);
+    assert_eq!(status, Some(1), "{error}");
+    assert!(error.contains("first-parent"), "{error}");
+}
+
+#[test]
+fn attribute_history_reconnects_a_project_restored_by_undo() {
+    // TF-044 item 14: a missing project has no date. Undo restores its track.
+    let directory = tempfile::tempdir().unwrap();
+    let base = directory.path().join("plant.xer");
+    let store = directory.path().join("plant.tfdb");
+    let reduced = directory.path().join("reduced.xer");
+    let original = std::fs::read_to_string("../../fixtures/xer/two-projects.xer").unwrap();
+    let mut both = String::new();
+    let mut retained = String::new();
+    let mut project_column = None;
+    for line in original.lines() {
+        let mut fields = line.split('\t');
+        match fields.next() {
+            Some("%F") => project_column = fields.position(|field| field == "proj_id"),
+            Some("%R") if line.starts_with("%R\t1002\t") => continue,
+            _ => {}
+        }
+        both.push_str(line);
+        both.push('\n');
+        let removed = line.starts_with("%R\t")
+            && project_column.is_some_and(|index| fields.nth(index) == Some("1"));
+        if !removed {
+            retained.push_str(line);
+            retained.push('\n');
+        }
+    }
+    std::fs::write(&base, both).unwrap();
+    std::fs::write(&reduced, retained).unwrap();
+    let store = store.to_str().unwrap();
+    successful(&[
+        "history",
+        "init",
+        base.to_str().unwrap(),
+        "-m",
+        "Two projects",
+    ]);
+    successful(&["history", "baseline", store, "contract"]);
+    successful(&[
+        "history",
+        "import",
+        store,
+        reduced.to_str().unwrap(),
+        "-m",
+        "Leave out SYN1",
+    ]);
+    successful(&["history", "undo", store, "-m", "Restore SYN1"]);
+    for selection in [vec![], vec!["--project", "1"]] {
+        let from = format!("{store}@contract");
+        let mut args = vec!["attribute", &from, "--by-change", "--json"];
+        args.extend_from_slice(&selection);
+        let report: serde_json::Value = serde_json::from_str(&successful(&args)).unwrap();
+        let projects = report["projects"].as_array().unwrap();
+        assert_eq!(projects.len(), if selection.is_empty() { 2 } else { 1 });
+        assert_eq!(report["unmatched_from"], serde_json::json!([]));
+        assert_eq!(report["unmatched_to"], serde_json::json!([]));
+        let restored = projects
+            .iter()
+            .find(|project| project["code"] == "SYN1")
+            .unwrap();
+        let initial = &restored["finish"]["calculated_from"];
+        assert!(!initial.is_null());
+        assert_eq!(restored["finish"]["calculated_to"], *initial);
+        assert!(restored["steps"][0]["finish"]["date"].is_null());
+        assert_eq!(restored["steps"][1]["finish"]["date"], *initial);
+        assert!(restored["steps"][1]["finish"]["moved_hours"].is_null());
+    }
+}
+
+#[test]
+fn attribute_history_keeps_a_renamed_milestone_when_its_old_code_is_reused() {
+    // TF-044 items 14–15: a later activity using the original code is unrelated.
+    let directory = tempfile::tempdir().unwrap();
+    let store = attribution_store(directory.path());
+    let store = store.to_str().unwrap();
+    let original = std::fs::read_to_string(directory.path().join("plant.xer")).unwrap();
+    let changed = original.replace("\tM\tFinish\t", "\tN\tFinish\t");
+    assert_ne!(
+        changed, original,
+        "the fixture must hold the milestone code and name"
+    );
+    let renamed = directory.path().join("renamed.xer");
+    std::fs::write(&renamed, changed).unwrap();
+    successful(&[
+        "history",
+        "import",
+        store,
+        renamed.to_str().unwrap(),
+        "-m",
+        "Rename the milestone",
+    ]);
+
+    let edits = directory.path().join("replace.json");
+    let replacement = directory.path().join("replacement.xer");
+    std::fs::write(&edits, r#"[
+      {"op":"add_activity","code":"M","name":"Unrelated","wbs":"PLANT","activity_type":"finish-milestone"},
+      {"op":"delete_activity","activity":"N"}
+    ]"#).unwrap();
+    successful(&[
+        "edit",
+        renamed.to_str().unwrap(),
+        "--edits",
+        edits.to_str().unwrap(),
+        "-o",
+        replacement.to_str().unwrap(),
+    ]);
+    successful(&[
+        "history",
+        "import",
+        store,
+        replacement.to_str().unwrap(),
+        "-m",
+        "Replace the milestone",
+    ]);
+    successful(&[
+        "history",
+        "undo",
+        store,
+        "-m",
+        "Restore the original milestone",
+    ]);
+    let report: serde_json::Value = serde_json::from_str(&successful(&[
+        "attribute",
+        &format!("{store}@contract"),
+        "--by-change",
+        "--milestone",
+        "M",
+        "--json",
+    ]))
+    .unwrap();
+    let steps = report["projects"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    let date = &steps[0]["milestones"][0]["date"]["date"];
+    assert!(!date.is_null());
+    assert!(steps[1]["milestones"][0]["date"]["date"].is_null());
+    assert!(steps[1]["milestones"][0]["date"]["moved_hours"].is_null());
+    assert!(steps[1]["changeset"]["import"]["milestones"][0]["date"]["calculated_to"].is_null());
+    assert_eq!(steps[2]["milestones"][0]["date"]["date"], *date);
+    assert!(steps[2]["milestones"][0]["date"]["moved_hours"].is_null());
+}

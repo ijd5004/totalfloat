@@ -13,7 +13,7 @@ use crate::output::print_line;
 
 /// The changesets from `to` back to `from` through first parents, newest
 /// first, or `None` if `from` isn't on that line.
-fn between(
+pub(crate) fn between(
     store: &Store,
     from: &ChangesetId,
     to: &ChangesetId,
