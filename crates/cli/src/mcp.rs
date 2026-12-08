@@ -1654,6 +1654,16 @@ impl Server {
         };
         if let (Some(store), None, None) = (&store, &current, &previous) {
             let store = PathBuf::from(store);
+            if !matches!(
+                crate::location::locate(&store),
+                crate::location::Located::Store { .. }
+            ) {
+                return answer::<brief::Report>(Err(CliError::new(
+                    "brief-inputs",
+                    format!("{} isn't a history store", store.display()),
+                    "give a .tfdb path as store, or current and previous handles",
+                )));
+            }
             return written(
                 Self::run(move || {
                     let baseline = baseline.map(PathBuf::from);

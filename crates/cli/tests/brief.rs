@@ -248,4 +248,22 @@ fn a_store_takes_the_point_trend_lists_before_the_head() {
     );
     assert_eq!(brief["baseline"], format!("{store_text}@contract").as_str());
     assert!(brief["projects"][0]["finish"]["baseline"].is_object());
+
+    // A changeset has no branch to walk back from, so it needs --previous.
+    let head = points[1]["changeset"].as_str().unwrap();
+    let point = format!("{store_text}@{head}");
+    let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args(["brief", &point, "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "brief-inputs");
+    let earlier = points[0]["changeset"].as_str().unwrap();
+    let previous = format!("{store_text}@{earlier}");
+    let pinned = json(&["brief", &point, "--previous", &previous, "--json"]);
+    assert_eq!(
+        pinned["projects"][0]["previous_data_date"],
+        points[0]["data_date"]
+    );
 }

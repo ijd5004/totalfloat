@@ -14,9 +14,9 @@ For each project the brief has seven sections, in this order:
 2. **Why it moved:** the steps [`attribute`](attribute.md) reports that have edits: progress, then each kind of revision, with the total and the residual. It also counts the differences the edits couldn't express.
 3. **Milestones:** the milestones that slipped since the previous update, latest first, as `variance` measures them.
 4. **Critical path:** how many activities joined and left it, as [`diff`](diff.md) counts them, then the lowest total float among unfinished work and how many activities have negative float, each beside the previous update's figure, as [`trend`](trend.md) reports them.
-5. **Due and not done:** activities the previous update forecast to start or to finish before the current data date that haven't, as two counts. The ones with the least total float are listed. Level of effort and WBS summary activities are left out.
+5. **Due and not done:** activities the previous update forecast to start or to finish before the current data date that haven't, as two counts. Work that should have started and finished by then and hasn't started is in both counts. The ones with the least total float are listed. Level of effort and WBS summary activities are left out.
 6. **Worth a look:** the [checks](check.md) that fail now and passed in the previous update, and the changes `diff` flags.
-7. **Next:** unfinished work due to start within 21 days of the data date, the window the [look-ahead report](report.md) uses: how many activities, and how many of them are critical.
+7. **Next:** unfinished work whose start falls within 21 days of the data date, the rows the [look-ahead report](report.md) lists: how many activities, and how many of them are critical. Work already in progress counts.
 
 Variances are the earlier date less the current one, in working hours, so a negative variance is later. Attribution steps give the movement itself, so a positive step is later.
 

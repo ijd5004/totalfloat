@@ -518,13 +518,43 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
         milestones: &[],
         near_critical: None,
     };
+    let at = match locate(path) {
+        Located::Store { at, .. } => at,
+        Located::File(_) => None,
+    };
+    let history = crate::history::open(store)?;
+    if let Some(name) = &at
+        && history
+            .get_ref(name)
+            .map_err(crate::history::store_error)?
+            .is_none()
+    {
+        return Err(CliError::new(
+            "brief-inputs",
+            format!("{name} isn't a branch or baseline, so brief can't find the point before it"),
+            "give --previous STORE@POINT",
+        ));
+    }
+    let (_, head) = crate::history::branch_head(&history, at.as_deref())?;
     let series = crate::trend::history(path, (None, None), options)?;
-    let mut points = series.projects.iter().map(|project| {
-        let [.., previous, _] = project.points.as_slice() else {
-            return None;
-        };
-        Some((previous.source.as_str(), previous.changeset.as_deref()?))
-    });
+    // Projects the head holds, read whole. A project the head added has no
+    // previous point and is left to `unmatched_current`.
+    let mut points = series
+        .projects
+        .iter()
+        .filter(|project| {
+            project
+                .points
+                .last()
+                .is_some_and(|last| last.changeset.as_deref() == Some(head.as_str()))
+                && project.points.len() > 1
+        })
+        .map(|project| {
+            let [.., previous, _] = project.points.as_slice() else {
+                return None;
+            };
+            Some((previous.source.as_str(), previous.changeset.as_deref()?))
+        });
     let Some(Some((source, changeset))) = points.next() else {
         return Err(CliError::new(
             "no-previous-update",
@@ -771,7 +801,7 @@ fn sections(project: &ProjectBrief) -> [(&'static str, Vec<String>); 7] {
         (
             "Next",
             vec![format!(
-                "{} activities due to start by {}, {} critical",
+                "{} unfinished activities start by {}, {} of them critical",
                 next.activities,
                 show(next.window_end.as_deref()),
                 next.critical
