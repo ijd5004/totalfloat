@@ -618,6 +618,17 @@ async fn trend_reads_stored_results_from_open_handles() {
     assert_eq!(points[1]["finish"], "2026-01-13 17:00");
     assert_eq!(points[1]["critical"], 2);
     assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
+    let (failed, _) = call(&client, "schedule", json!({"handle": first})).await;
+    assert!(!failed);
+    let html = document(
+        &client,
+        "trend",
+        json!({"handles": [first, second], "format": "html"}),
+    )
+    .await;
+    assert!(html.starts_with("<!doctype html>"));
+    assert!(html.contains("<svg"));
+    assert!(html.contains("<table>"));
     client.cancel().await.unwrap();
 }
 

@@ -508,6 +508,8 @@ struct TrendParams {
     milestones: Vec<String>,
     /// Count unfinished work with at most this much total float.
     near_critical: Option<totalfloat_edit::Span>,
+    /// HTML document with charts. Default is JSON.
+    format: Option<trend::DocumentFormat>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1616,6 +1618,7 @@ impl Server {
     #[tool(
         description = "Report stored finish, milestones, progress, critical work and float across \
         updates. Give a history store path (optionally STORE@BRANCH), or a list of open handles. \
+        Use format html for a self-contained page with charts. \
         Example: {\"handles\": [\"s1\", \"s2\"], \"milestones\": [\"M1\"], \"near_critical\": \"10d\"}."
     )]
     async fn trend(&self, Parameters(params): Parameters<TrendParams>) -> CallToolResult {
@@ -1626,16 +1629,25 @@ impl Server {
             handles,
             milestones,
             near_critical,
+            format,
         } = params;
+        let document = move |report, milestones: &[String]| {
+            if let Some(trend::DocumentFormat::Html) = format {
+                Written::Document(trend::document(&report, milestones, page::Format::Html))
+            } else {
+                Written::Json(report)
+            }
+        };
         if let (Some(store), None) = (&store, &handles) {
             let store = PathBuf::from(store);
-            return answer(
+            return written(
                 Self::run(move || {
                     let options = trend::Options {
                         milestones: &milestones,
                         near_critical,
                     };
-                    trend::history(&store, (from.as_deref(), to.as_deref()), options)
+                    let report = trend::history(&store, (from.as_deref(), to.as_deref()), options)?;
+                    Ok(document(report, &milestones))
                 })
                 .await,
             );
@@ -1645,20 +1657,21 @@ impl Server {
         {
             let sessions: Result<Vec<_>, _> =
                 handles.iter().map(|handle| self.session(handle)).collect();
-            return answer(
+            return written(
                 Self::run(move || {
                     let sessions = sessions?;
                     let inputs = handles
                         .iter()
                         .zip(&sessions)
                         .map(|(handle, session)| (handle.as_str(), &session.loaded));
-                    Ok(trend::handles(
+                    let report = trend::handles(
                         inputs,
                         trend::Options {
                             milestones: &milestones,
                             near_critical,
                         },
-                    ))
+                    );
+                    Ok(document(report, &milestones))
                 })
                 .await,
             );

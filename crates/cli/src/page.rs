@@ -1,7 +1,5 @@
-//! A report as a document of headings, paragraphs and tables, written as one
-//! self-contained HTML page or as Markdown. `report`, `check` and
-//! `variance` build their pages here, so they look the same and escape the
-//! same way. A page has an inline style and nothing else: no scripts, no
+//! A shared report document written as one self-contained HTML page or as
+//! Markdown. Reports share styling and text escaping. A page has an inline style and nothing else: no scripts, no
 //! external resources and no time of writing.
 
 use std::fmt::Write as _;
@@ -93,6 +91,7 @@ enum Block {
     Heading(u8, String),
     Paragraph(String),
     Strong(String),
+    Svg(String),
     Table {
         headings: Vec<String>,
         rows: Vec<Row>,
@@ -100,7 +99,7 @@ enum Block {
     },
 }
 
-/// A document: a title, then headings, paragraphs and tables in order.
+/// A document with a title and an ordered sequence of blocks.
 #[derive(Debug, Clone)]
 pub struct Page {
     title: String,
@@ -142,6 +141,11 @@ impl Page {
         self.blocks.push(Block::Strong(text.into()));
     }
 
+    /// A locally generated SVG whose text and attributes are already escaped.
+    pub(crate) fn svg(&mut self, image: String) {
+        self.blocks.push(Block::Svg(image));
+    }
+
     /// A table with a header row and, if given, a footer row.
     pub fn table(&mut self, headings: Vec<String>, rows: Vec<Row>, foot: Option<Vec<String>>) {
         self.blocks.push(Block::Table {
@@ -172,6 +176,7 @@ impl Page {
                 Block::Strong(text) => {
                     let _ = writeln!(out, "<p><strong>{}</strong></p>", escape_html(text));
                 }
+                Block::Svg(image) => out.push_str(image),
                 Block::Table {
                     headings,
                     rows,
@@ -235,6 +240,7 @@ impl Page {
                 Block::Strong(text) => {
                     let _ = writeln!(out, "**{}**", escape_markdown(text));
                 }
+                Block::Svg(_) => {}
                 Block::Table {
                     headings,
                     rows,
