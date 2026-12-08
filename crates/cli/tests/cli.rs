@@ -3589,7 +3589,7 @@ fn a_refusal_lists_at_most_twenty_rows() {
         .unwrap()
         .to_owned();
     let more: String = (5..30)
-        .map(|id| format!("{}\r\n", row.replacen("%R\t4\t", &format!("%R\t{id}\t"), 1)))
+        .map(|id| row.replacen("%R\t4\t", &format!("%R\t{id}\t"), 1) + "\r\n")
         .collect();
     let file = dir.path().join("many.xer");
     std::fs::write(
