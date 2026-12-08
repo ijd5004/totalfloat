@@ -31,7 +31,7 @@ JSON uses [`totalfloat.brief/1`](../schemas/brief-1.schema.json). Without a base
 
 ## Brief a history
 
-Give a store and leave out `--previous`. The current update is the checked-out branch's head, and the previous one is the point [`trend`](trend.md#read-a-branch) lists before it: the latest point with an earlier data date. If the store's projects reach their previous data dates at different points, give `--previous`. `--baseline` takes the name of a baseline in that store.
+Give a store and leave out `--previous`. The current update is the checked-out branch's head, and the previous one is the point [`trend`](trend.md#read-a-branch) lists before it: the latest point with an earlier data date. If the store's projects don't share one previous point, give `--previous`. `--baseline` takes the name of a baseline in that store.
 
 ```sh
 totalfloat history init update-1.xer -m "January update"

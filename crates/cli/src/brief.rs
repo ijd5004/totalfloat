@@ -519,13 +519,13 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
         near_critical: None,
     };
     let series = crate::trend::history(path, (None, None), options)?;
-    let mut points = series.projects.iter().filter_map(|project| {
+    let mut points = series.projects.iter().map(|project| {
         let [.., previous, _] = project.points.as_slice() else {
             return None;
         };
         Some((previous.source.as_str(), previous.changeset.as_deref()?))
     });
-    let Some((source, changeset)) = points.next() else {
+    let Some(Some((source, changeset))) = points.next() else {
         return Err(CliError::new(
             "no-previous-update",
             format!(
@@ -535,11 +535,11 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
             "record an earlier update in the store, or give --previous",
         ));
     };
-    if points.any(|(_, other)| other != changeset) {
+    if points.any(|point| point.is_none_or(|(_, other)| other != changeset)) {
         return Err(CliError::new(
             "previous-differs",
             format!(
-                "the projects in {} have their previous data dates at different points",
+                "the projects in {} don't share one previous point",
                 path.display()
             ),
             "give --previous STORE@POINT",
@@ -655,7 +655,7 @@ impl Why {
         }
         let mut lines = Vec::new();
         if self.steps.is_empty() {
-            lines.push("No edits between the updates.".to_owned());
+            lines.push("No steps listed.".to_owned());
         }
         for step in &self.steps {
             lines.push(format!(
