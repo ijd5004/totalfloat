@@ -1,26 +1,34 @@
 //! Trend across stored schedule updates.
 
+mod chart;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use totalfloat_edit::{Span, day_length};
-use totalfloat_model::{ActivityStatus, CriticalDefinition, DateTime, Project, Schedule};
+use totalfloat_model::{
+    ActivityStatus, ActivityType, CriticalDefinition, DateTime, Project, Schedule,
+};
 
 use crate::error::{CliError, exit, read_xer_bytes};
 use crate::history::{branch_head, open, resolve_point, store_error};
 use crate::loaded::Loaded;
 use crate::location::{Located, locate};
-use crate::output::{hours_of, print_line, rounded};
-use crate::page::{Page, Row};
+use crate::output::{create_new_text, hours_of, print_line, refuse_existing, rounded};
+use crate::page::{Format, Page, Row};
 use crate::report::{csv_cell, csv_field};
 
 const SCHEMA: &str = "totalfloat.trend/1";
 
 #[derive(Debug, clap::Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Clap enforces that the output flags are mutually exclusive"
+)]
 pub(crate) struct Args {
     /// A history store, optionally with @BRANCH, or two or more XER files.
     #[arg(required = true, value_name = "STORE or FILES")]
@@ -43,9 +51,22 @@ pub(crate) struct Args {
     /// Print CSV, one row for each project at each point.
     #[arg(long, conflicts_with = "json")]
     csv: bool,
+    /// Render a self-contained HTML page with a chart and table.
+    #[arg(long, conflicts_with_all = ["markdown", "csv", "json"])]
+    html: bool,
+    /// Write HTML to a new file. Existing files are refused.
+    #[arg(short, long, requires = "html")]
+    output: Option<PathBuf>,
     /// Print JSON (schema `totalfloat.trend/1`).
     #[arg(long)]
     pub(crate) json: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DocumentFormat {
+    /// A self-contained HTML page with charts.
+    Html,
 }
 
 #[derive(Clone, Copy)]
@@ -102,6 +123,10 @@ pub(crate) struct Milestone {
     pub(crate) code: String,
     pub(crate) date: Option<String>,
     pub(crate) total_float_hours: Option<f64>,
+    #[serde(skip)]
+    name: Option<String>,
+    #[serde(skip)]
+    achieved: bool,
 }
 
 struct Reading {
@@ -263,6 +288,13 @@ fn milestones(schedule: &Schedule, codes: &[String]) -> Vec<Milestone> {
                     .and_then(totalfloat_diff::milestone_date)
                     .map(|date| date.to_string()),
                 total_float_hours: milestone.and_then(|a| a.stored.total_float).map(hours_of),
+                name: milestone.map(|a| a.name.clone()),
+                achieved: milestone.is_some_and(|a| {
+                    a.status == ActivityStatus::Completed
+                        || a.actual_finish.is_some()
+                        || a.activity_type == ActivityType::StartMilestone
+                            && a.actual_start.is_some()
+                }),
             }
         })
         .collect()
@@ -568,53 +600,66 @@ fn display(value: Value) -> String {
     }
 }
 
-fn table(report: &Report, milestones: &[String], markdown: bool) -> String {
+fn rows(project: &ProjectTrend) -> impl Iterator<Item = Vec<String>> {
+    project
+        .points
+        .iter()
+        .map(|point| cells(point).into_iter().map(display).collect())
+}
+
+pub(crate) fn document(report: &Report, milestones: &[String], format: Format) -> String {
     let mut page = Page::new("Schedule trend");
+    let headings = header(milestones);
+    for project in &report.projects {
+        page.heading(2, &project.code);
+        if format == Format::Html {
+            if let Some(chart) = chart::render(project) {
+                page.svg(chart);
+            } else {
+                page.paragraph("A chart needs at least two points with data dates and forecasts.");
+            }
+        }
+        page.table(
+            headings.clone(),
+            rows(project).map(Row::from).collect(),
+            None,
+        );
+    }
+    for warning in &report.warnings {
+        page.paragraph(warning);
+    }
+    page.render(format)
+}
+
+fn table(report: &Report, milestones: &[String]) -> String {
     let mut text = String::new();
     let headings = header(milestones);
     for project in &report.projects {
-        let rows: Vec<Vec<_>> = project
-            .points
+        let rows: Vec<_> = rows(project).collect();
+        let _ = writeln!(text, "Project {}", project.code);
+        let mut widths: Vec<_> = headings
             .iter()
-            .map(|row| cells(row).into_iter().map(display).collect())
+            .map(|heading| heading.chars().count())
             .collect();
-        if markdown {
-            page.heading(2, &project.code);
-            page.table(
-                headings.clone(),
-                rows.into_iter().map(Row::from).collect(),
-                None,
-            );
-        } else {
-            let _ = writeln!(text, "Project {}", project.code);
-            let mut widths: Vec<_> = headings
+        for row in &rows {
+            for (width, field) in widths.iter_mut().zip(row) {
+                *width = (*width).max(field.chars().count());
+            }
+        }
+        for row in std::iter::once(&headings).chain(&rows) {
+            let row = row
                 .iter()
-                .map(|heading| heading.chars().count())
-                .collect();
-            for row in &rows {
-                for (width, field) in widths.iter_mut().zip(row) {
-                    *width = (*width).max(field.chars().count());
-                }
-            }
-            for row in std::iter::once(&headings).chain(&rows) {
-                let row = row
-                    .iter()
-                    .zip(&widths)
-                    .map(|(field, width)| format!("{field:<width$}"))
-                    .collect::<Vec<_>>()
-                    .join("  ");
-                let _ = writeln!(text, "{}", row.trim_end());
-            }
+                .zip(&widths)
+                .map(|(field, width)| format!("{field:<width$}"))
+                .collect::<Vec<_>>()
+                .join("  ");
+            let _ = writeln!(text, "{}", row.trim_end());
         }
     }
     for warning in &report.warnings {
-        if markdown {
-            page.paragraph(warning);
-        } else {
-            let _ = writeln!(text, "Warning: {warning}");
-        }
+        let _ = writeln!(text, "Warning: {warning}");
     }
-    if markdown { page.markdown() } else { text }
+    text
 }
 
 fn csv(report: &Report, milestones: &[String]) -> String {
@@ -639,6 +684,9 @@ fn csv(report: &Report, milestones: &[String]) -> String {
 }
 
 pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
+    if let Some(output) = &args.output {
+        refuse_existing(output)?;
+    }
     let options = Options {
         milestones: &args.milestones,
         near_critical: args.near_critical,
@@ -685,10 +733,19 @@ pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
             eprintln!("Warning: {warning}");
         }
         csv(&report, &args.milestones)
+    } else if args.html {
+        document(&report, &args.milestones, Format::Html)
+    } else if args.markdown {
+        document(&report, &args.milestones, Format::Markdown)
     } else {
-        table(&report, &args.milestones, args.markdown)
+        table(&report, &args.milestones)
     };
-    print_line(text.trim_end());
+    if let Some(output) = &args.output {
+        create_new_text(&text, output)?;
+        print_line(&format!("Wrote {}", output.display()));
+    } else {
+        print_line(text.trim_end());
+    }
     Ok(exit::OK)
 }
 

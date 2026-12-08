@@ -6053,6 +6053,74 @@ fn trend_renders_text_markdown_and_csv() {
 }
 
 #[test]
+fn trend_html_charts_the_stored_series_and_stops_at_achievement() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let [first, second, third] = files.each_ref().map(|path| path.to_str().unwrap());
+    let args = ["trend", first, second, third, "--milestone", "M1", "--html"];
+    let html = trend_success(&args);
+    assert_eq!(html, trend_success(&args));
+    assert!(html.find("<svg").unwrap() < html.find("<table>").unwrap());
+    assert_eq!(html.matches("class=\"achieved\"").count(), 1);
+    assert!(html.contains("<title>Achieved 2026-01-14 17:00</title>"));
+    let milestone_path = html
+        .lines()
+        .find(|line| line.contains("stroke-dasharray=\"8 4\""))
+        .unwrap();
+    assert_eq!(milestone_path.matches('L').count(), 1);
+    assert!(html.contains("M1 · Gate</text>"));
+
+    let output = dir.path().join("trend.html");
+    let mut write_args = args.to_vec();
+    write_args.extend(["-o", output.to_str().unwrap()]);
+    trend_success(&write_args);
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), html);
+    let (code, _, error) = run(&write_args);
+    assert_ne!(code, Some(0));
+    assert!(error.contains("exists"), "{error}");
+    assert_eq!(std::fs::read_to_string(output).unwrap(), html);
+
+    let prefix = format!("{}{}", dir.path().display(), std::path::MAIN_SEPARATOR);
+    insta::assert_snapshot!("trend_html", html.replace(&prefix, "[fixtures]/"));
+}
+
+#[test]
+fn trend_html_shows_the_table_for_a_single_history_point() {
+    let dir = tempfile::tempdir().unwrap();
+    let [first, ..] = trend_fixtures(dir.path());
+    trend_success(&["history", "init", first.to_str().unwrap()]);
+    let store = first.with_extension("tfdb");
+    let html = trend_success(&["trend", store.to_str().unwrap(), "--html"]);
+    assert!(html.contains("A chart needs at least two points"));
+    assert!(html.contains("<table>"));
+    assert!(!html.contains("<svg"));
+}
+
+#[test]
+fn trend_html_escapes_milestone_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let [first, second, _] = trend_fixtures(dir.path());
+    let renamed = dir.path().join("renamed.xer");
+    trend_success(&[
+        "edit",
+        second.to_str().unwrap(),
+        "--name",
+        r#"M1=<Gate & "Site">"#,
+        "-o",
+        renamed.to_str().unwrap(),
+    ]);
+    let html = trend_success(&[
+        "trend",
+        first.to_str().unwrap(),
+        renamed.to_str().unwrap(),
+        "--milestone",
+        "M1",
+        "--html",
+    ]);
+    assert!(html.contains("M1 · &lt;Gate &amp; &quot;Site&quot;&gt;</text>"));
+}
+
+#[test]
 fn attribute_edit_set_matches_dry_run_and_ranks_signed_effects() {
     // TF-044 items 11–12: A and B are on the driving path. C has float.
     let directory = tempfile::tempdir().unwrap();
