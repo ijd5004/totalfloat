@@ -1,0 +1,49 @@
+---
+source: crates/cli/tests/cli.rs
+expression: "html.replace(&prefix, \"[fixtures]/\")"
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schedule trend</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem;color:#1d2433}table{border-collapse:collapse;margin:0.5rem 0 1.5rem}th,td{border:1px solid #c9ced8;padding:0.25rem 0.6rem;text-align:left}th{background:#eef1f5}p{color:#4b5465}</style>
+</head>
+<body>
+<h1>Schedule trend</h1>
+<h2>rel-fs-positive</h2>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 345" role="img" style="display:block;width:100%;max-width:880px;font-size:12px;color:#222">
+<title>Finish and milestone trend for rel-fs-positive</title>
+<path d="M144,28V285H720" fill="none" stroke="#333"/>
+<path d="M144,285v5" stroke="#333"/><text x="144" y="305" text-anchor="middle">2026-01-12 08:00</text>
+<path d="M288,285v5" stroke="#333"/><text x="288" y="305" text-anchor="middle">2026-01-14 02:00</text>
+<path d="M432,285v5" stroke="#333"/><text x="432" y="305" text-anchor="middle">2026-01-15 20:00</text>
+<path d="M576,285v5" stroke="#333"/><text x="576" y="305" text-anchor="middle">2026-01-17 14:00</text>
+<path d="M720,285v5" stroke="#333"/><text x="720" y="305" text-anchor="middle">2026-01-19 08:00</text>
+<path d="M144,285h-5" stroke="#333"/><text x="134" y="289" text-anchor="end">2026-01-14 06:00</text>
+<path d="M144,221h-5" stroke="#333"/><text x="134" y="225" text-anchor="end">2026-01-16 06:00</text>
+<path d="M144,157h-5" stroke="#333"/><text x="134" y="161" text-anchor="end">2026-01-18 06:00</text>
+<path d="M144,93h-5" stroke="#333"/><text x="134" y="97" text-anchor="end">2026-01-20 06:00</text>
+<path d="M144,28h-5" stroke="#333"/><text x="134" y="32" text-anchor="end">2026-01-22 06:00</text>
+<text x="432" y="332" text-anchor="middle">Data date</text>
+<text transform="translate(18 156) rotate(-90)" text-anchor="middle">Forecast date</text>
+<path d="M144,285L390,93L720,28" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="none"/>
+<circle cx="144" cy="285" r="2" fill="white" stroke="#222"/>
+<circle cx="390" cy="93" r="2" fill="white" stroke="#222"/>
+<circle cx="720" cy="28" r="2" fill="white" stroke="#222"/>
+<path d="M144,285L390,271" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="8 4"/>
+<circle cx="144" cy="285" r="2" fill="white" stroke="#222"/>
+<circle cx="390" cy="271" r="5" fill="#222" class="achieved"><title>Achieved 2026-01-14 17:00</title></circle>
+<path d="M720,28H728L744,28" fill="none" stroke="#888" stroke-dasharray="1 3"/><text x="748" y="32">Project finish</text>
+<path d="M390,271H728L744,271" fill="none" stroke="#888" stroke-dasharray="1 3"/><text x="748" y="275">M1 · Gate</text>
+</svg>
+<table>
+<thead><tr><th>Source</th><th>Data date</th><th>Finish</th><th>Days since prior</th><th>Days since first</th><th>Not started</th><th>In progress</th><th>Finished</th><th>Critical</th><th>Joined critical</th><th>Left critical</th><th>Lowest float (h)</th><th>Negative float</th><th>Near-critical limit (h)</th><th>Near critical</th><th>M1 date</th><th>M1 float (h)</th></tr></thead>
+<tbody>
+<tr><td>[fixtures]/first.xer</td><td>2026-01-12 08:00</td><td>2026-01-14 06:00</td><td></td><td>0</td><td>3</td><td>0</td><td>0</td><td>1</td><td></td><td></td><td>0</td><td>0</td><td></td><td></td><td>2026-01-14 06:00</td><td>0</td></tr>
+<tr><td>[fixtures]/second.xer</td><td>2026-01-15 08:00</td><td>2026-01-20 06:00</td><td>6</td><td>6</td><td>2</td><td>0</td><td>1</td><td>0</td><td>0</td><td>1</td><td>6</td><td>0</td><td></td><td></td><td>2026-01-14 17:00</td><td></td></tr>
+<tr><td>[fixtures]/third.xer</td><td>2026-01-19 08:00</td><td>2026-01-22 06:00</td><td>2</td><td>8</td><td>2</td><td>0</td><td>1</td><td>0</td><td>0</td><td>0</td><td>6</td><td>0</td><td></td><td></td><td>2026-01-14 17:00</td><td></td></tr>
+</tbody>
+</table>
+</body>
+</html>
