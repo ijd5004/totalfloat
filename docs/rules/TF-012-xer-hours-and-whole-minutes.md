@@ -10,7 +10,7 @@ How TotalFloat turns the decimal hours an XER file stores into the whole minutes
 4. An empty `TASKPRED.lag_hr_cnt` cell is a lag of zero. Any other lag that items 1 and 2 don't read, such as a fraction of a minute or text that isn't a number, leaves the relationship out, as item 3 says.
 5. A number of minutes whose hours end in a finite decimal is written as those exact hours. Any other number is written at six decimal places, rounded to nearest with integer arithmetic. Every value written this way reads back as the same number of minutes under items 1 and 2.
 6. Cells an edit doesn't change keep their original spelling, including cut-off values and empty lags.
-7. A project that lost a task or a relationship under item 3 isn't calculated. TotalFloat refuses it and names each row it left out: the table and row, the relationship's ID and its two activities' IDs (or the activity's ID), the field it couldn't read, and that field's value as written. A lag that can't be read is never calculated as zero.
+7. A project that lost a task or a relationship under item 3 isn't calculated. TotalFloat refuses it and names each row it left out, the first 20 when there are more: the table and row, the relationship's ID and its two activities' IDs (or the activity's ID), the field it couldn't read, and that field's value as written. A lag that can't be read is never calculated as zero.
 
 ## Options
 
@@ -35,7 +35,7 @@ A lag decides how soon a successor may start or finish. Reading one that can't b
 
 - `crates/xer/src/mapping/tests.rs`: `export_precision_recognition_is_exact_at_the_tokens_scale` (items 1 and 2), `strict_minute_conversion_never_rounds_or_invents_required_duration` and `optional_nonminute_float_remains_raw_instead_of_fabricated_minutes` (item 3), `empty_relationship_lag_is_zero_but_malformed_lag_is_omitted` (item 4).
 - `crates/xer/src/network.rs`: `unreadable_lags_are_listed_row_by_row` (items 3, 4 and 7).
-- `crates/cli/tests/cli.rs`: `schedule_names_each_relationship_whose_lag_cant_be_read`, `export_lists_relationships_left_out_on_the_terminal` and `a_refusal_lists_at_most_twenty_rows` (item 7).
+- `crates/cli/tests/cli.rs`: `schedule_names_each_relationship_whose_lag_cant_be_read`, `export_lists_relationships_left_out_on_the_terminal`, `a_refusal_names_the_value_after_a_thousand_other_warnings` and `a_refusal_lists_at_most_twenty_rows` (item 7).
 - `crates/xer/src/patch/tests.rs`: `every_minute_formatter_reads_back_including_model_limits` and `nonterminating_lag_is_written_and_reads_back_exactly` (item 5), `precision_and_empty_lag_source_spellings_survive_unrelated_edits` (item 6).
 - `crates/xer/tests/corpus_raw.rs`: `corpus_model_accounts_for_every_raw_row` (item 3).
 

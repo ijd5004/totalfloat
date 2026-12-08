@@ -157,15 +157,7 @@ fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<P
                     activity(cell("task_id")),
                 ),
             };
-            let finding = diagnostics.details.iter().find(|d| {
-                d.source == Some(lost.row)
-                    && matches!(
-                        d.kind,
-                        DiagnosticKind::SkippedRow
-                            | DiagnosticKind::OrphanRow
-                            | DiagnosticKind::DuplicateId
-                    )
-            });
+            let finding = diagnostics.omissions.get(&lost.row);
             let (why, hint) = match finding {
                 Some(d) if d.kind == DiagnosticKind::SkippedRow => {
                     reason(&d.field, cell(&d.field).unwrap_or(""))

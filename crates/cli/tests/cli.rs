@@ -3537,6 +3537,47 @@ fn export_lists_relationships_left_out_on_the_terminal() {
     );
 }
 
+/// The refusal names each value however many other warnings the file has:
+/// mapping keeps details for only its first 1,000 findings.
+#[test]
+fn a_refusal_names_the_value_after_a_thousand_other_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(UNREADABLE_LAGS).unwrap();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    let start = lines.iter().position(|l| *l == "%T\tTASK").unwrap();
+    let fields: Vec<&str> = lines[start + 1].split('\t').collect();
+    let column = |name: &str| fields.iter().position(|f| *f == name).unwrap();
+    let row = lines
+        .iter()
+        .find(|l| l.starts_with("%R\t5\t"))
+        .unwrap()
+        .to_owned();
+    // Activities whose stored float isn't whole minutes: one warning each.
+    let more: Vec<String> = (1000..2100)
+        .map(|id| {
+            let mut cells: Vec<String> = row.split('\t').map(str::to_owned).collect();
+            cells[column("task_id")] = id.to_string();
+            cells[column("task_code")] = format!("B{id}");
+            cells[column("total_float_hr_cnt")] = "0.01".to_owned();
+            cells.join("\t")
+        })
+        .collect();
+    let file = dir.path().join("noisy.xer");
+    std::fs::write(
+        &file,
+        text.replace(row, &format!("{row}\r\n{}", more.join("\r\n"))),
+    )
+    .unwrap();
+    let (code, stdout, _) = run(&["schedule", file.to_str().unwrap(), "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let message = doc["error"]["problems"][0]["message"].as_str().unwrap();
+    assert_eq!(
+        message,
+        "relationship 2 from A2 to A3 was left out: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes"
+    );
+}
+
 /// The rows a refusal names are capped, and the message says so.
 #[test]
 fn a_refusal_lists_at_most_twenty_rows() {
