@@ -110,12 +110,14 @@ const TARGETS: [Target; 11] = [
 /// # Errors
 ///
 /// When a build, the schedule, the server or the browser run fails.
-pub(crate) fn run(activities: u64) -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    crate::ui::run(crate::ui::Asked {
-        check: false,
-        licenses: false,
-    })?;
+pub(crate) fn run(root: &Path, activities: u64) -> Result<(), Box<dyn Error>> {
+    crate::ui::run(
+        root,
+        crate::ui::Asked {
+            check: false,
+            licenses: false,
+        },
+    )?;
     // Reported with the table; a missed budget, like a missed target, doesn't
     // stop the bench.
     let budgets_met = crate::ui::pnpm()
@@ -126,7 +128,7 @@ pub(crate) fn run(activities: u64) -> Result<(), Box<dyn Error>> {
     run_ok(
         Command::new("cargo")
             .args(["build", "--release", "-q", "-p", "totalfloat-cli"])
-            .current_dir(&root),
+            .current_dir(root),
         "the release build",
     )?;
     let binary = root.join("target/release/totalfloat");
@@ -188,7 +190,7 @@ pub(crate) fn run(activities: u64) -> Result<(), Box<dyn Error>> {
         true,
     )?;
 
-    let answer = serve_and_browse(&root, &binary, &place, store_text)?;
+    let answer = serve_and_browse(root, &binary, &place, store_text)?;
     let last = answer
         .lines()
         .last()

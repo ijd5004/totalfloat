@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{RawXer, mapping::Diagnostics};
+use crate::{RawXer, mapping::Diagnostics, typed::RowRef};
 
 /// Network rows one project lost in mapping. Counts only: rows hold content.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,14 +24,56 @@ pub struct LostRows {
 #[must_use]
 pub fn lost_network_rows(raw: &RawXer, diagnostics: &Diagnostics) -> BTreeMap<u64, LostRows> {
     let mut lost = BTreeMap::<u64, LostRows>::new();
+    for row in lost_network_row_list(raw, diagnostics) {
+        for project in row.projects {
+            let entry = lost.entry(project).or_default();
+            match row.kind {
+                LostKind::Task => entry.tasks += 1,
+                LostKind::Relationship => entry.relationships += 1,
+            }
+        }
+    }
+    lost
+}
+
+/// Whether a lost network row was a task or a relationship.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LostKind {
+    /// A `TASK` row.
+    Task,
+    /// A `TASKPRED` row.
+    Relationship,
+}
+
+/// One omitted network row, and the projects whose network it belongs to.
+/// Coordinates only: a caller that shows the row reads its cells from the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostRow {
+    /// Where the row is in the file.
+    pub row: RowRef,
+    /// Task or relationship.
+    pub kind: LostKind,
+    /// The internal IDs of the projects that lost it, none if no project
+    /// can be traced.
+    pub projects: Vec<u64>,
+}
+
+/// Every omitted `TASK` and `TASKPRED` row, in file order, with the projects
+/// that lost it. A relationship belongs to both of its ends' projects.
+#[must_use]
+pub fn lost_network_row_list(raw: &RawXer, diagnostics: &Diagnostics) -> Vec<LostRow> {
     let task_projects = task_projects(raw);
+    let mut lost = Vec::new();
     for row in &diagnostics.omitted {
         let table = &raw.tables()[row.table];
         // Older exports leave a relationship's project cells blank, and mapping
         // then goes by which project holds the task.
-        let ends: &[(&str, &str)] = match table.name.as_str() {
-            "TASK" => &[("proj_id", "task_id")],
-            "TASKPRED" => &[("proj_id", "task_id"), ("pred_proj_id", "pred_task_id")],
+        let (kind, ends): (_, &[(&str, &str)]) = match table.name.as_str() {
+            "TASK" => (LostKind::Task, &[("proj_id", "task_id")]),
+            "TASKPRED" => (
+                LostKind::Relationship,
+                &[("proj_id", "task_id"), ("pred_proj_id", "pred_task_id")],
+            ),
             _ => continue,
         };
         let cell = |field: &str| table.rows[row.row].get(table.field_index(field)?);
@@ -44,13 +86,11 @@ pub fn lost_network_rows(raw: &RawXer, diagnostics: &Diagnostics) -> BTreeMap<u6
             })
             .collect();
         projects.dedup();
-        for project in projects {
-            let entry = lost.entry(project).or_default();
-            match table.name.as_str() {
-                "TASK" => entry.tasks += 1,
-                _ => entry.relationships += 1,
-            }
-        }
+        lost.push(LostRow {
+            row: *row,
+            kind,
+            projects,
+        });
     }
     lost
 }
@@ -137,6 +177,29 @@ mod tests {
         assert_eq!(lost[&1].relationships, 2);
         assert_eq!(lost[&2].tasks, 0);
         assert_eq!(lost[&2].relationships, 1);
+    }
+
+    /// TF-012 items 3, 4 and 7: a lag that isn't whole minutes or isn't a
+    /// number leaves its relationship out, and the list names its row; a
+    /// readable lag in the same file keeps its relationship.
+    #[test]
+    fn unreadable_lags_are_listed_row_by_row() {
+        let xer = raw::read(include_bytes!("../../../fixtures/xer/unreadable-lags.xer").as_slice())
+            .unwrap();
+        let (schedules, diagnostics) = to_model(&xer);
+        let table = xer.table_index("TASKPRED").unwrap();
+        let listed = lost_network_row_list(&xer, &diagnostics);
+        let expected: Vec<LostRow> = (1..4)
+            .map(|row| LostRow {
+                row: RowRef { table, row },
+                kind: LostKind::Relationship,
+                projects: vec![1],
+            })
+            .collect();
+        assert_eq!(listed, expected);
+        assert_eq!(schedules[0].relationships.len(), 1);
+        assert_eq!(schedules[0].activities.len(), 5);
+        assert_eq!(diagnostics.skipped_fields["lag_hr_cnt"], 3);
     }
 
     #[test]

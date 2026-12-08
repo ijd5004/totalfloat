@@ -24,7 +24,9 @@ mod xer_fields;
 mod xertools_fixtures;
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
@@ -134,26 +136,51 @@ fn corpus_root(corpus: Option<PathBuf>) -> Result<PathBuf, &'static str> {
         .ok_or("set TOTALFLOAT_CORPUS or pass --corpus <directory>")
 }
 
+/// Find the nearest workspace manifest above the command's working directory.
+fn workspace_root() -> Result<PathBuf, Box<dyn Error>> {
+    let cwd = std::env::current_dir()?;
+    for directory in cwd.ancestors() {
+        let manifest = directory.join("Cargo.toml");
+        let text = match fs::read_to_string(&manifest) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", manifest.display()).into()),
+        };
+        let parsed: toml::Table =
+            toml::from_str(&text).map_err(|error| format!("{}: {error}", manifest.display()))?;
+        if parsed.get("workspace").is_some_and(toml::Value::is_table) {
+            return Ok(directory.to_owned());
+        }
+    }
+    Err(format!(
+        "no Cargo.toml with [workspace] found at or above {}",
+        cwd.display()
+    )
+    .into())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
-        Command::AnonymizeFixture { out } => anonymize_fixture::run(&out)?,
-        Command::XertoolsFixtures { out } => xertools_fixtures::run(&out)?,
+        Command::AnonymizeFixture { out } => anonymize_fixture::run(&workspace_root()?, &out)?,
+        Command::XertoolsFixtures { out } => xertools_fixtures::run(&workspace_root()?, &out)?,
         Command::Validate { action } => validate::run(&action)?,
         Command::Fixtures { action } => fixtures::run(action)?,
         Command::FreshFixture { output } => fresh_fixture::run(&output)?,
-        Command::HistoryCost { activities, edits } => history_cost::run(activities, edits)?,
-        Command::UiBench { activities } => ui_bench::run(activities)?,
+        Command::HistoryCost { activities, edits } => {
+            history_cost::run(&workspace_root()?, activities, edits)?;
+        }
+        Command::UiBench { activities } => ui_bench::run(&workspace_root()?, activities)?,
         Command::Hello => println!("Hello from cargo xtask."),
-        Command::Rules => rules::run()?,
-        Command::Site { mdbook } => site::run(&mdbook)?,
-        Command::Ui { check, licenses } => ui::run(ui::Asked { check, licenses })?,
+        Command::Rules => rules::run(&workspace_root()?)?,
+        Command::Site { mdbook } => site::run(&workspace_root()?, &mdbook)?,
+        Command::Ui { check, licenses } => {
+            ui::run(&workspace_root()?, ui::Asked { check, licenses })?;
+        }
         Command::XerFields { corpus } => {
             xer_fields::run(&corpus_root(corpus)?)?;
         }
         Command::Corpus { corpus, action } => corpus::run(
-            &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join(corpus::MANIFEST),
+            &workspace_root()?.join(corpus::MANIFEST),
             &corpus_root(corpus)?,
             &action,
         )?,
