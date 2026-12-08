@@ -23,8 +23,8 @@ use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
-    attribute, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query,
-    report, risk, schedule, trend, variance,
+    attribute, brief, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio,
+    query, report, risk, schedule, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -490,6 +490,24 @@ struct AttributeParams {
     top: Option<usize>,
     /// Measure up to this many subjects per step (default 500, 0 for all).
     measure: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BriefParams {
+    /// The handle of the current update.
+    current: Option<String>,
+    /// The handle of the previous update.
+    previous: Option<String>,
+    /// The handle of a baseline, or with a store, a baseline's name in it.
+    baseline: Option<String>,
+    /// A history store, optionally STORE@BRANCH, instead of handles: its head
+    /// is the current update and the point `trend` lists before it the previous.
+    store: Option<String>,
+    /// The most items in each list. Default 5; counts are always complete.
+    top: Option<usize>,
+    /// `markdown` or `html` for the brief as a document. Default is JSON.
+    format: Option<page::Format>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1608,6 +1626,67 @@ impl Server {
                     )?
                 };
                 Ok(attribute_document(report, params.format))
+            })
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "One digest of an update against the previous one, small enough to read \
+        whole: the finish and its variance, the attribution steps that moved it, milestone slips, \
+        critical path and float, work due and not done, newly failing checks and flagged changes, \
+        and work starting in the next 21 days. Give current and previous handles, with an optional \
+        baseline handle, or a store. Example: {\"current\": \"s2\", \"previous\": \"s1\"}."
+    )]
+    async fn brief(&self, Parameters(params): Parameters<BriefParams>) -> CallToolResult {
+        let BriefParams {
+            current,
+            previous,
+            baseline,
+            store,
+            top,
+            format,
+        } = params;
+        let top = top.unwrap_or(5);
+        let document = move |report: brief::Report| match format {
+            Some(format) => Written::Document(brief::render(&report, format)),
+            None => Written::Json(report),
+        };
+        if let (Some(store), None, None) = (&store, &current, &previous) {
+            let store = PathBuf::from(store);
+            return written(
+                Self::run(move || {
+                    let baseline = baseline.map(PathBuf::from);
+                    brief::inputs(&store, None, baseline.as_deref(), top).map(document)
+                })
+                .await,
+            );
+        }
+        let (Some(current), Some(previous), None) = (current, previous, store) else {
+            return answer::<brief::Report>(Err(CliError::new(
+                "brief-inputs",
+                "give current and previous handles, or a store",
+                "open both updates and pass their handles, or pass store",
+            )));
+        };
+        let sessions = self.session(&current).and_then(|now| {
+            let was = self.session(&previous)?;
+            let base = baseline.as_deref().map(|b| self.session(b)).transpose()?;
+            Ok((now, was, base))
+        });
+        written(
+            Self::run(move || {
+                let (now, was, base) = sessions?;
+                let report = brief::report(
+                    (&now.path.display().to_string(), &now.loaded),
+                    (&was.path.display().to_string(), &was.loaded),
+                    base.as_ref()
+                        .map(|base| (base.path.display().to_string(), &base.loaded))
+                        .as_ref()
+                        .map(|(label, loaded)| (label.as_str(), *loaded)),
+                    top,
+                );
+                Ok(document(report))
             })
             .await,
         )

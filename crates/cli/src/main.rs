@@ -12,6 +12,7 @@
 mod anonymize;
 mod apply;
 mod attribute;
+mod brief;
 mod build;
 mod calendar;
 mod check;
@@ -362,6 +363,13 @@ enum Command {
         #[command(flatten)]
         args: attribute::Args,
     },
+    /// One digest of an update: the finish and why it moved, milestones,
+    /// the critical path, work due and not done, what's worth a look, and
+    /// what starts next.
+    Brief {
+        #[command(flatten)]
+        args: brief::Args,
+    },
     /// Show finish, milestones, progress and float across stored updates.
     Trend {
         #[command(flatten)]
@@ -703,6 +711,7 @@ fn main() -> ExitCode {
             json,
         ),
         Some(Command::Attribute { args }) => (attribute::run(&args), args.json),
+        Some(Command::Brief { args }) => (brief::run(&args), args.json),
         Some(Command::Trend { args }) => (trend::run(&args), args.json),
         Some(Command::Variance {
             file,

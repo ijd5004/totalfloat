@@ -51,6 +51,7 @@ async fn every_tool_is_listed_with_a_description() {
         [
             "apply_text",
             "attribute",
+            "brief",
             "calendar",
             "check",
             "close",
@@ -618,6 +619,39 @@ async fn trend_reads_stored_results_from_open_handles() {
     assert_eq!(points[1]["finish"], "2026-01-13 17:00");
     assert_eq!(points[1]["critical"], 2);
     assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn brief_digests_two_open_updates() {
+    let client = client().await;
+    let previous = open(&client, LINKED).await;
+    let current = open(&client, LINKED).await;
+    call(&client, "schedule", json!({"handle": current})).await;
+    let (failed, report) = call(
+        &client,
+        "brief",
+        json!({"current": current, "previous": previous, "top": 2}),
+    )
+    .await;
+    assert!(!failed, "{report}");
+    assert_eq!(report["schema"], "totalfloat.brief/1");
+    assert_eq!(report["top"], 2);
+    assert!(report.get("baseline").is_none());
+    let project = &report["projects"][0];
+    assert_eq!(project["finish"]["date"], "2026-01-13 17:00");
+    assert!(project["finish"].get("baseline").is_none());
+    assert_eq!(project["next"]["window_end"], "2026-02-02 08:00");
+    let markdown = document(
+        &client,
+        "brief",
+        json!({"current": current, "previous": previous, "format": "markdown"}),
+    )
+    .await;
+    assert!(markdown.contains("### Why it moved"), "{markdown}");
+    let (failed, error) = call(&client, "brief", json!({"current": current})).await;
+    assert!(failed);
+    assert_eq!(error["error"]["code"], "brief-inputs");
     client.cancel().await.unwrap();
 }
 

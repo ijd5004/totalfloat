@@ -11,7 +11,7 @@ use crate::error::CliError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Progress,
     Calendars,
     Activities,
@@ -34,7 +34,7 @@ impl Kind {
         Self::Other,
     ];
 
-    pub(super) fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Progress => "progress",
             Self::Calendars => "calendars",

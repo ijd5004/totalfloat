@@ -250,6 +250,17 @@ impl Reading {
     }
 }
 
+/// The lowest total float among unfinished work and how many unfinished
+/// activities have negative float, as a `trend` point reports them.
+pub(crate) fn float(schedule: &Schedule) -> (Option<f64>, Option<usize>) {
+    let options = Options {
+        milestones: &[],
+        near_critical: None,
+    };
+    let point = Reading::new("", None, schedule, options).row;
+    (point.lowest_float_hours, point.negative_float)
+}
+
 fn milestones(schedule: &Schedule, codes: &[String]) -> Vec<Milestone> {
     codes
         .iter()

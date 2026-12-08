@@ -6,6 +6,7 @@ mod replay;
 mod set;
 
 pub(crate) use rank::Options;
+pub(crate) use replay::Kind;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -24,7 +25,7 @@ use crate::loaded::Loaded;
 use crate::output::{hours_of, print_line};
 use crate::page::{Format, Page, Row};
 use crate::query::variance_minutes;
-use replay::{Kind, Replay};
+use replay::Replay;
 
 pub(crate) use changesets::report as history;
 pub(crate) use set::report as edit_set;
@@ -71,32 +72,32 @@ pub(crate) struct Report {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct ProjectAttribution {
+pub(crate) struct ProjectAttribution {
     code: String,
-    finish: Endpoint,
+    pub(crate) finish: Endpoint,
     milestones: Vec<Milestone<Endpoint>>,
-    steps: Vec<Step>,
-    not_carried: BTreeSet<NotCarried>,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) not_carried: BTreeSet<NotCarried>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct Endpoint {
+pub(crate) struct Endpoint {
     stored_from: Option<String>,
     stored_to: Option<String>,
-    calculated_from: Option<String>,
-    calculated_to: Option<String>,
+    pub(crate) calculated_from: Option<String>,
+    pub(crate) calculated_to: Option<String>,
     replayed: Option<String>,
     /// Movement from the earlier calculation to the last step.
-    total_hours: Option<f64>,
+    pub(crate) total_hours: Option<f64>,
     /// Movement from the last step to the later calculation.
-    residual_hours: Option<f64>,
+    pub(crate) residual_hours: Option<f64>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct Step {
-    kind: Kind,
-    edits: usize,
-    finish: Change,
+pub(crate) struct Step {
+    pub(crate) kind: Kind,
+    pub(crate) edits: usize,
+    pub(crate) finish: Change,
     milestones: Vec<Milestone<Change>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ranking: Option<rank::Ranking>,
@@ -111,10 +112,10 @@ struct Milestone<T> {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct Change {
-    date: Option<String>,
+pub(crate) struct Change {
+    pub(crate) date: Option<String>,
     /// Working hours since the previous step. Positive is later.
-    moved_hours: Option<f64>,
+    pub(crate) moved_hours: Option<f64>,
 }
 
 /// A fixed working-time basis and the dates reported for it.
@@ -253,6 +254,12 @@ fn track<'a>(
             }
         })
         .collect()
+}
+
+/// The steps for one project pair, unranked and with no milestones, as
+/// `attribute` reports them.
+pub(crate) fn steps(from: &Schedule, to: &Schedule) -> Result<ProjectAttribution, CliError> {
+    compare(from, to, &[], Options::default())
 }
 
 fn compare(
