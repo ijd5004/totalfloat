@@ -12,6 +12,7 @@ TotalFloat calculates schedules with its own engine, following the settings each
 - **Resource-dependent work on several resource calendars.** An activity whose resources use different calendars is refused.
 - **The Actual Dates out-of-sequence mode.** Retained Logic and Progress Override work; a project set to Actual Dates is refused.
 - **Calendars that declare no working week.** Work on them isn't calculated.
+- **Hours that aren't a whole number of minutes.** TotalFloat counts time in whole minutes. A lag or duration the file stores as a fraction of a minute, such as a lag of `2.64` hours, can't be read, and its project isn't calculated. `schedule` and `export` name each row left out, with its activities and the value as written, so you can correct it in the program that made the file and export again ([TF-012](../rules/TF-012-xer-hours-and-whole-minutes.md)).
 - **Level of effort and WBS summary** are calculated as spans, and how some links on them behave is a first version.
 - **Baselines.** An XER export doesn't hold them, so baseline checks say `n/a`.
 - **Multiple float paths** follow TotalFloat's own [rule](../rules/TF-002-multiple-float-paths.md), so their numbers can differ from P6's.

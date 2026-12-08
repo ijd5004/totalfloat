@@ -7,9 +7,10 @@ How TotalFloat turns the decimal hours an XER file stores into the whole minutes
 1. TotalFloat counts time in whole minutes ([ARCHITECTURE.md, Data model](../ARCHITECTURE.md#data-model)). An hours value that is an exact whole number of minutes is that number of minutes.
 2. An hours value with six to 40 decimal places that equals a whole number of minutes divided by 60, rounded to nearest (half away from zero) or cut off toward zero at the value's own number of places, is that number of minutes. The check uses the value's decimal digits and integer arithmetic only, with no tolerance.
 3. Any other hours value is not read. A value the model needs, such as an activity's original duration, leaves its row out of the model, and the import lists every row it left out. A value the model can do without, such as a stored float, is left empty, and the import reports it. In both cases the file keeps the value as written.
-4. An empty `TASKPRED.lag_hr_cnt` cell is a lag of zero. A lag cell that holds text that isn't a number leaves the relationship out, as item 3 says.
+4. An empty `TASKPRED.lag_hr_cnt` cell is a lag of zero. Any other lag that items 1 and 2 don't read, such as a fraction of a minute or text that isn't a number, leaves the relationship out, as item 3 says.
 5. A number of minutes whose hours end in a finite decimal is written as those exact hours. Any other number is written at six decimal places, rounded to nearest with integer arithmetic. Every value written this way reads back as the same number of minutes under items 1 and 2.
 6. Cells an edit doesn't change keep their original spelling, including cut-off values and empty lags.
+7. A project that lost a task or a relationship under item 3 isn't calculated. TotalFloat refuses it and names each row it left out: the table and row, the relationship's ID and its two activities' IDs (or the activity's ID), the field it couldn't read, and that field's value as written. A lag that can't be read is never calculated as zero.
 
 ## Options
 
@@ -19,7 +20,8 @@ None.
 
 - `observed-file`: hours values in the corpus's P6 exports that aren't an exact number of minutes are all a whole number of minutes divided by 60, written at six or more decimal places: most rounded, the rest cut off. In the activity checked against its stored dates, the dates span the same whole number of minutes. Items 1 and 2.
 - `observed-file`: some corpus P6 exports hold relationships with an empty lag cell. Read as a lag of zero, those relationships give the stored early dates of the activities they lead to; left out, they don't. Item 4.
-- `own-choice`: items 3, 5 and 6; the reasoning is under Rationale.
+- `observed-file`: every `TASKPRED.lag_hr_cnt` cell in the corpus's XER files is a whole number of minutes or empty, so no corpus file loses a relationship under item 4. Hours values that aren't whole minutes are written at 6 or 11 to 14 decimal places. Items 2 and 4.
+- `own-choice`: items 3, 5, 6 and 7; the reasoning is under Rationale.
 
 ## Rationale
 
@@ -27,9 +29,13 @@ Minutes divided by 60 rarely terminate in decimal, so a file that stores hours m
 
 An empty lag is how the files write no lag, and reading it that way restores the relationship (item 4). Item 2 accepts six decimal places or more, up to 40, so six is the shortest spelling that reads back, and a file TotalFloat writes always reads back the same (item 5). Values nobody edited keep their spelling, so a file changes only where the planner changed it (item 6).
 
+A lag decides how soon a successor may start or finish. Reading one that can't be read as zero would move its successor earlier by up to the whole lag, and could change the critical path. Those dates would belong to a network the file doesn't hold, and nothing in the results would mark which dates rest on the guess. A warning about it sits among other diagnostics and is easy to miss once the results are exported or compared. So the project is refused (item 7). The refusal names the relationship, its activities and the value, so the person who made the file can correct it there and export again, even when the file can't be shared. Rounding a fraction of a minute to the nearest minute is another reading. The [data model decision](../ARCHITECTURE.md#data-model) counts time in whole minutes and says files that need sub-minute values reopen it, so that reading waits on [#102](https://github.com/ijd5004/totalfloat/issues/102).
+
 ## Tests
 
 - `crates/xer/src/mapping/tests.rs`: `export_precision_recognition_is_exact_at_the_tokens_scale` (items 1 and 2), `strict_minute_conversion_never_rounds_or_invents_required_duration` and `optional_nonminute_float_remains_raw_instead_of_fabricated_minutes` (item 3), `empty_relationship_lag_is_zero_but_malformed_lag_is_omitted` (item 4).
+- `crates/xer/src/network.rs`: `unreadable_lags_are_listed_row_by_row` (items 3, 4 and 7).
+- `crates/cli/tests/cli.rs`: `schedule_names_each_relationship_whose_lag_cant_be_read`, `export_lists_relationships_left_out_on_the_terminal` and `a_refusal_lists_at_most_twenty_rows` (item 7).
 - `crates/xer/src/patch/tests.rs`: `every_minute_formatter_reads_back_including_model_limits` and `nonterminating_lag_is_written_and_reads_back_exactly` (item 5), `precision_and_empty_lag_source_spellings_survive_unrelated_edits` (item 6).
 - `crates/xer/tests/corpus_raw.rs`: `corpus_model_accounts_for_every_raw_row` (item 3).
 
