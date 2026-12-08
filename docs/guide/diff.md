@@ -48,7 +48,9 @@ totalfloat edit update-1.xer --edits update-edits.json -o replayed-update.xer
 
 With several projects, give `--project` the earlier file's numeric project ID from `inspect`. The document carries edits in replay order and a changed data date in its options. Add `--json` for the [report](../schemas/diff-commands-1.schema.json), which contains the [command document](../schemas/command-1.schema.json) and `not_carried`. Without `--json`, the warnings go to standard error. Read the warnings before using the document. An empty document with no data-date change has nothing to replay.
 
-Calendars pair by name and type. The document adds a project calendar that only the later file holds, before any activity that uses it, by copying the calendar whose work week is closest. For each paired or added calendar, it sets the changed days of the work week, adds and removes exceptions, and sets the hours per day, week, month and year. `not_carried` names any calendar the edits can't match: one only in the earlier file, one built on another calendar or the base of one, a global or resource calendar only in the later file, and a changed type, default flag, base calendar or cleared hours count.
+Calendars pair by name and type. The document adds a project calendar that only the later file holds, before any activity that uses it, by copying the calendar whose work week is closest. For each editable paired or added calendar, it sets the changed days of the work week, adds and removes exceptions, and sets the hours per day, week, month and year. `not_carried` names any calendar the edits can't match: one only in the earlier file, a global or resource calendar only in the later file, and a changed type, default flag, base calendar or cleared hours count.
+
+The document edits the base calendar in a chain. Calendars built on it inherit the base's edited exceptions when the file is read. `not_carried` names dependent calendars with changed local overrides or other differences that remain after inheritance.
 
 In MCP, pass `commands: true` to `diff` for the same report. Pass `project` when a handle has several projects.
 
