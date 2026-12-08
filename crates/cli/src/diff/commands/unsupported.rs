@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use totalfloat_model::{Activity, ActivityId, Schedule, WbsId};
+use totalfloat_xer::RawXer;
 
 use super::{NotCarried, Replay, keys, link_lags};
 
@@ -14,8 +15,9 @@ pub(super) fn collect(
     to: &Schedule,
     activities: &BTreeMap<ActivityId, ActivityId>,
     wbs: &BTreeMap<WbsId, WbsId>,
+    sources: Option<(&RawXer, &RawXer)>,
 ) {
-    calendars(replay, to);
+    calendars(replay, to, sources);
     code_definitions(replay, to);
     project(replay, from, to);
     external_links(replay, from, to);
@@ -43,7 +45,7 @@ pub(super) fn collect(
 }
 
 /// Runs after the calendar edits, so it names only what they couldn't carry.
-fn calendars(replay: &mut Replay, to: &Schedule) {
+fn calendars(replay: &mut Replay, to: &Schedule, sources: Option<(&RawXer, &RawXer)>) {
     fn definitions(schedule: &Schedule) -> BTreeMap<&str, Vec<&totalfloat_model::Calendar>> {
         let mut by_name: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for calendar in schedule.calendars.values() {
@@ -71,6 +73,7 @@ fn calendars(replay: &mut Replay, to: &Schedule) {
                         && a.hours_per_period == b.hours_per_period
                         && a.work_week == b.work_week
                         && a.exceptions == b.exceptions
+                        && super::calendars::local_exceptions_equal((a, b), sources)
                 })
         });
         if !equal {
@@ -82,8 +85,11 @@ fn calendars(replay: &mut Replay, to: &Schedule) {
             };
             let reason = match (a, b) {
                 (_, None) => "the calendar is only in the earlier schedule",
-                _ if chained(from, a) || chained(to, b) => {
+                _ if sources.is_none() && (chained(from, a) || chained(to, b)) => {
                     "the calendar is built on another or is the base of one"
+                }
+                (Some(a), Some(b)) if a.iter().chain(b).any(|c| c.base.is_some()) => {
+                    "the dependent calendar differs after inheriting the base edits"
                 }
                 (None, _) => "an edit can add only a project calendar with an unused name",
                 _ => "the edits cannot express this calendar difference",

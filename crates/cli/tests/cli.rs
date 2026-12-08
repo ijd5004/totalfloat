@@ -5900,6 +5900,175 @@ fn diff_commands_carry_a_new_calendar_and_an_exception() {
     assert_ne!(dates(FS_LINK)[0], expected[0]);
 }
 
+fn calendar_chain(path: &Path, base_holiday: bool, crew_holiday: bool) {
+    let mut xer = totalfloat_xer::read(include_bytes!("../../../fixtures/xer/usage.xer")).unwrap();
+    let calendars = xer.table_index("CALENDAR").unwrap();
+    let table = &xer.tables()[calendars];
+    let field = |name| table.field_index(name).unwrap();
+    let mut crew: Vec<_> = (0..table.fields.len())
+        .map(|index| table.rows[0].get(index).unwrap_or("").to_owned())
+        .collect();
+    let payload_column = field("clndr_data");
+    let date: totalfloat_model::Date = "2026-01-12".parse().unwrap();
+    let epoch = "1899-12-30".parse().unwrap();
+    let local = "(0||Exceptions()())";
+    assert!(crew[payload_column].contains(local));
+    let holiday = crew[payload_column].replace(
+        local,
+        &format!("(0||Exceptions()((0||0(d|{})())))", date.days_since(epoch)),
+    );
+    crew[field("clndr_id")] = "11".into();
+    crew[field("clndr_name")] = "Crew calendar".into();
+    crew[field("clndr_type")] = "CA_Rsrc".into();
+    crew[field("base_clndr_id")] = "10".into();
+    crew[field("default_flag")] = "N".into();
+    if crew_holiday {
+        crew[payload_column].clone_from(&holiday);
+    }
+    xer.push_row(calendars, &crew).unwrap();
+    if base_holiday {
+        xer.set_cell(calendars, 0, payload_column, holiday).unwrap();
+    }
+
+    let resources = xer.table_index("RSRC").unwrap();
+    let calendar = xer.tables()[resources].field_index("clndr_id").unwrap();
+    xer.set_cell(resources, 1, calendar, "11").unwrap();
+    let tasks = xer.table_index("TASK").unwrap();
+    let kind = xer.tables()[tasks].field_index("task_type").unwrap();
+    xer.set_cell(tasks, 0, kind, "TT_Rsrc").unwrap();
+    xer.write(std::fs::File::create(path).unwrap()).unwrap();
+}
+
+#[test]
+fn diff_commands_carry_a_base_holiday_through_a_resource_calendar() {
+    let dir = tempfile::tempdir().unwrap();
+    let [
+        before,
+        after,
+        edited,
+        commands,
+        scheduled_before,
+        scheduled_after,
+        scheduled_edited,
+    ] = [
+        "before.xer",
+        "after.xer",
+        "edited.xer",
+        "edits.json",
+        "scheduled-before.xer",
+        "scheduled-after.xer",
+        "scheduled-edited.xer",
+    ]
+    .map(|name| dir.path().join(name));
+    calendar_chain(&before, false, false);
+    calendar_chain(&after, true, false);
+    let [
+        before,
+        after,
+        edited,
+        commands,
+        scheduled_before,
+        scheduled_after,
+        scheduled_edited,
+    ] = [
+        &before,
+        &after,
+        &edited,
+        &commands,
+        &scheduled_before,
+        &scheduled_after,
+        &scheduled_edited,
+    ]
+    .map(|path| path.to_str().unwrap());
+    let (code, json, err) = run(&[
+        "diff",
+        before,
+        after,
+        "--commands",
+        "--json",
+        "-o",
+        commands,
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["not_carried"], serde_json::json!([]));
+    assert_eq!(
+        report["commands"]["edits"],
+        serde_json::json!([{
+            "op": "add_calendar_exception", "calendar": "Synthetic workweek",
+            "date": "2026-01-12", "shifts": []
+        }])
+    );
+    let (code, _, err) = run(&["edit", before, "--edits", commands, "-o", edited]);
+    assert_eq!(code, Some(0), "{err}");
+
+    let dates = |file, output| {
+        let (code, _, err) = run(&["schedule", file, "-o", output]);
+        assert_eq!(code, Some(0), "{err}");
+        let columns = "code,early_start,early_finish,late_start,late_finish";
+        let (code, text, err) = run(&["query", output, "--json", "--columns", columns]);
+        assert_eq!(code, Some(0), "{err}");
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["rows"].clone()
+    };
+    let expected = dates(after, scheduled_after);
+    assert_eq!(dates(edited, scheduled_edited), expected);
+    let original = dates(before, scheduled_before);
+    assert_eq!(expected[0]["code"], "A1");
+    assert_ne!(original[0]["early_finish"], expected[0]["early_finish"]);
+    // This fixture keeps A1's late finish. The full comparison above includes it.
+    assert!(expected[0]["late_finish"].is_string());
+}
+
+#[test]
+fn diff_commands_name_local_calendar_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let before = dir.path().join("before.xer");
+    let after = dir.path().join("after.xer");
+    let edited = dir.path().join("edited.xer");
+    let commands = dir.path().join("edits.json");
+    calendar_chain(&before, true, false);
+    // These target calendars hold the same effective holiday. The second
+    // target still inherits the base holiday, but now also defines it locally.
+    for base_holiday in [false, true] {
+        calendar_chain(&after, base_holiday, true);
+        let (code, json, err) = run(&[
+            "diff",
+            before.to_str().unwrap(),
+            after.to_str().unwrap(),
+            "--commands",
+            "--json",
+        ]);
+        assert_eq!(code, Some(0), "{err}");
+        let report: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let omitted = report["not_carried"].as_array().unwrap();
+        assert_eq!(omitted.len(), 1, "{report}");
+        assert_eq!(omitted[0]["kind"], "calendar");
+        assert_eq!(omitted[0]["name"], "Crew calendar");
+        let edits = &report["commands"]["edits"];
+        if base_holiday {
+            assert_eq!(*edits, serde_json::json!([]));
+        } else {
+            assert_eq!(
+                *edits,
+                serde_json::json!([{
+                    "op": "remove_calendar_exception", "calendar": "Synthetic workweek",
+                    "date": "2026-01-12"
+                }])
+            );
+            std::fs::write(&commands, report["commands"].to_string()).unwrap();
+            let (code, _, err) = run(&[
+                "edit",
+                before.to_str().unwrap(),
+                "--edits",
+                commands.to_str().unwrap(),
+                "-o",
+                edited.to_str().unwrap(),
+            ]);
+            assert_eq!(code, Some(0), "{err}");
+        }
+    }
+}
+
 fn trend_success(args: &[&str]) -> String {
     let (code, out, err) = run(args);
     assert_eq!(code, Some(0), "{out}{err}");
