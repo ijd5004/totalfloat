@@ -3457,6 +3457,139 @@ fn with_a_lost_link(dir: &tempfile::TempDir) -> String {
     file.to_str().unwrap().to_owned()
 }
 
+const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
+
+/// The refusal TF-012 item 7 gives for the fixture's three unreadable lags.
+const UNREADABLE_LAGS_REFUSAL: &str = "project 1 lost 0 tasks and 3 relationships in mapping, so it isn't the network its stored results came from:
+  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes
+  TASKPRED row 3: relationship 3 from A3 to A4 was left out: lag_hr_cnt is `1,5`, which isn't a number of hours
+  TASKPRED row 4: relationship 4 from A4 to A5 was left out: lag_hr_cnt is `8h`, which isn't a number of hours";
+
+/// TF-012 item 7: a project that lost relationships to lags that can't be read
+/// is refused, and the refusal names each one with the value as written.
+#[test]
+fn schedule_names_each_relationship_whose_lag_cant_be_read() {
+    let (code, stdout, _) = run(&["schedule", UNREADABLE_LAGS, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "incomplete-network");
+    assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+    assert!(doc["error"].get("problems").is_none(), "{stdout}");
+}
+
+/// TF-012 item 7, as a person reads it, and from `export`, which refuses the
+/// same way.
+#[test]
+fn export_lists_relationships_left_out_on_the_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.tfs");
+    let (code, _, stderr) = run(&[
+        "export",
+        UNREADABLE_LAGS,
+        "--to",
+        "tfs",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(!out.exists());
+    assert!(
+        stderr.starts_with(&format!(
+            "error[incomplete-network]: {UNREADABLE_LAGS_REFUSAL}\n  hint: correct each row listed"
+        )),
+        "{stderr}"
+    );
+}
+
+/// An edit to a file the refusal covers keeps the refusal's code, message and
+/// rows: callers read a batch's refused edits from `problems`.
+#[test]
+fn an_edit_keeps_the_refusal_and_its_rows() {
+    let (code, stdout, _) = run(&[
+        "edit",
+        UNREADABLE_LAGS,
+        "--duration",
+        "A1=2d",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "incomplete-network", "{stdout}");
+    assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+}
+
+/// The refusal names each value however many other warnings the file has:
+/// mapping keeps details for only its first 1,000 findings.
+#[test]
+fn a_refusal_names_the_value_after_a_thousand_other_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(UNREADABLE_LAGS).unwrap();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    let start = lines.iter().position(|l| *l == "%T\tTASK").unwrap();
+    let fields: Vec<&str> = lines[start + 1].split('\t').collect();
+    let column = |name: &str| fields.iter().position(|f| *f == name).unwrap();
+    let row = lines
+        .iter()
+        .find(|l| l.starts_with("%R\t5\t"))
+        .unwrap()
+        .to_owned();
+    // Activities whose stored float isn't whole minutes: one warning each.
+    let more: Vec<String> = (1000..2100)
+        .map(|id| {
+            let mut cells: Vec<String> = row.split('\t').map(str::to_owned).collect();
+            cells[column("task_id")] = id.to_string();
+            cells[column("task_code")] = format!("B{id}");
+            cells[column("total_float_hr_cnt")] = "0.01".to_owned();
+            cells.join("\t")
+        })
+        .collect();
+    let file = dir.path().join("noisy.xer");
+    std::fs::write(
+        &file,
+        text.replace(row, &format!("{row}\r\n{}", more.join("\r\n"))),
+    )
+    .unwrap();
+    let (code, stdout, _) = run(&["schedule", file.to_str().unwrap(), "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+}
+
+/// The rows a refusal names are capped, and the message says so.
+#[test]
+fn a_refusal_lists_at_most_twenty_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(UNREADABLE_LAGS).unwrap();
+    let row = text
+        .lines()
+        .find(|line| line.starts_with("%R\t4\t5\t4\t"))
+        .unwrap()
+        .to_owned();
+    let more: String = (5..30)
+        .map(|id| row.replacen("%R\t4\t", &format!("%R\t{id}\t"), 1) + "\r\n")
+        .collect();
+    let file = dir.path().join("many.xer");
+    std::fs::write(
+        &file,
+        text.replace(&format!("{row}\r\n"), &format!("{row}\r\n{more}")),
+    )
+    .unwrap();
+    let (code, stdout, _) = run(&["schedule", file.to_str().unwrap(), "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("project 1 lost 0 tasks and 28 relationships in mapping, so it isn't the network its stored results came from; the first 20 are listed:\n"),
+        "{message}"
+    );
+    assert_eq!(
+        message.matches("\n  TASKPRED row ").count(),
+        20,
+        "{message}"
+    );
+}
+
 #[test]
 fn check_refuses_a_project_that_lost_a_link() {
     let dir = tempfile::tempdir().unwrap();

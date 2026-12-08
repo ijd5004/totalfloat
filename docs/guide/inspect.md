@@ -15,7 +15,7 @@ projects (1):
     options: retained-logic; lag calendar predecessor; finish float; critical total-float<=0h
 ```
 
-A project with expenses gets a line adding them up: how many, and their budgeted, actual and remaining cost. A project with project codes gets a line naming each code's value (`codes` in JSON). It goes on to list tables, calendars, activity codes, project codes, resources, roles and diagnostics. Look at `rows left out of the model` in the diagnostics. If it isn't zero, some rows couldn't be read exactly, and the calculated results for those projects may be refused.
+A project with expenses gets a line adding them up: how many, and their budgeted, actual and remaining cost. A project with project codes gets a line naming each code's value (`codes` in JSON). It goes on to list tables, calendars, activity codes, project codes, resources, roles and diagnostics. Look at `rows left out of the model` in the diagnostics. If it isn't zero, some rows couldn't be read exactly, and the calculated results for those projects may be refused. A refused `schedule` or `export` names each task or relationship left out, the field it couldn't read and the value as written.
 
 `calendar` shows what one calendar works. Add `--from` and `--to` to see each day in a range, which tells you whether a date is worked:
 

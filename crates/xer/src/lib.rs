@@ -28,5 +28,5 @@ pub mod typed;
 pub use raw::{RawXer, ReadError, read};
 
 pub use mapping::to_model;
-pub use network::{LostRows, lost_network_rows};
+pub use network::{LostKind, LostRow, LostRows, lost_network_row_list, lost_network_rows};
 pub use patch::{PatchError, patch, patch_all};
