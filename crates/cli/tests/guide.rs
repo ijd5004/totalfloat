@@ -224,6 +224,7 @@ fn every_command_has_a_page() {
         "diff",
         "trend",
         "attribute",
+        "brief",
         "roundtrip",
         "anonymize",
         "history",

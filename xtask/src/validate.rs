@@ -441,7 +441,8 @@ fn mpxj(tools: &Tools, file: &Path) -> Result<Counts, Outcome> {
             missing.display()
         )));
     }
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/validate/MpxjSummary.java");
+    let root = crate::workspace_root().map_err(|error| Outcome::Failed(error.to_string()))?;
+    let source = root.join("xtask/src/validate/MpxjSummary.java");
     let mpxj = tools.path(MPXJ);
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = format!(
