@@ -29,7 +29,9 @@ const RESOURCES: u64 = 200;
 // Diagnostic messages cite rules (TF-008); counts were checked unchanged.
 // Schedules no longer hold financial periods, a risk register or issues;
 // counts were checked unchanged.
-const OUTPUT_DIGEST: u64 = 0x8db9_77af_bedf_8bd1;
+// The report keeps why each omitted row was left out (TF-012 item 7), none
+// here; the counts code is unchanged.
+const OUTPUT_DIGEST: u64 = 0x17aa_e5a4_6537_01d9;
 
 /// FNV-1a over everything written, so the output needn't be held in memory.
 struct Digest(u64);
