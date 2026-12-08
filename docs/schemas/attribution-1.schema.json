@@ -106,7 +106,8 @@
         "durations",
         "constraints",
         "other",
-        "edits"
+        "edits",
+        "changeset"
       ],
       "type": "string"
     },
@@ -244,8 +245,61 @@
       ],
       "type": "object"
     },
+    "Recorded": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "author_kind": {
+          "type": "string"
+        },
+        "import": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectAttribution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "import_refusal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "short_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "short_id",
+        "kind",
+        "author",
+        "author_kind",
+        "reason"
+      ],
+      "type": "object"
+    },
     "Step": {
       "properties": {
+        "changeset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recorded"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "edits": {
           "format": "uint",
           "minimum": 0,

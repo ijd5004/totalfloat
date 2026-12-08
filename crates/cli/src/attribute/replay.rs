@@ -20,6 +20,7 @@ pub(super) enum Kind {
     Constraints,
     Other,
     Edits,
+    Changeset,
 }
 
 impl Kind {
@@ -43,6 +44,7 @@ impl Kind {
             Self::Constraints => "constraints",
             Self::Other => "other",
             Self::Edits => "edits",
+            Self::Changeset => "changeset",
         }
     }
 }

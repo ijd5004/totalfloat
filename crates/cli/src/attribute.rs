@@ -1,5 +1,6 @@
 //! Explain calculated finish movement by replaying the edits between two updates.
 
+mod changesets;
 mod rank;
 mod replay;
 mod set;
@@ -9,12 +10,13 @@ pub(crate) use rank::Options;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Serialize;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_engine::ScheduleResult;
-use totalfloat_model::{Activity, CalendarId, DateTime, Schedule};
+use totalfloat_model::{Activity, ActivityId, CalendarId, DateTime, Schedule};
 
 use crate::diff::commands::{NotCarried, between};
 use crate::error::{CliError, exit};
@@ -24,6 +26,7 @@ use crate::page::{Format, Page, Row};
 use crate::query::variance_minutes;
 use replay::{Kind, Replay};
 
+pub(crate) use changesets::report as history;
 pub(crate) use set::report as edit_set;
 
 const SCHEMA: &str = "totalfloat.attribution/1";
@@ -33,11 +36,14 @@ pub(crate) struct Args {
     /// Earlier XER file or history point (STORE@POINT).
     from: PathBuf,
     /// Later XER file or history point (STORE@POINT).
-    #[arg(required_unless_present = "edits")]
+    #[arg(required_unless_present_any = ["edits", "by_change"])]
     to: Option<PathBuf>,
     /// Measure one batch of edits against the schedule, without recording it.
     #[arg(long, conflicts_with = "to")]
     edits: Option<PathBuf>,
+    /// Measure each recorded changeset from STORE@FROM to STORE@TO or the current head.
+    #[arg(long, conflicts_with_all = ["edits", "rank"])]
+    by_change: bool,
 
     /// Only this project, by its internal ID in the earlier update.
     #[arg(long)]
@@ -94,6 +100,8 @@ struct Step {
     milestones: Vec<Milestone<Change>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ranking: Option<rank::Ranking>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changeset: Option<changesets::Recorded>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -111,7 +119,7 @@ struct Change {
 
 /// A fixed working-time basis and the dates reported for it.
 struct Measurement {
-    calendar: Option<WorkCalendar>,
+    calendar: Option<Arc<WorkCalendar>>,
     stored: (Option<DateTime>, Option<DateTime>),
     calculated: (Option<DateTime>, Option<DateTime>),
     previous: Option<DateTime>,
@@ -119,7 +127,7 @@ struct Measurement {
 
 impl Measurement {
     fn new(
-        calendar: Option<WorkCalendar>,
+        calendar: Option<Arc<WorkCalendar>>,
         stored: (Option<DateTime>, Option<DateTime>),
         calculated: (Option<DateTime>, Option<DateTime>),
     ) -> Self {
@@ -133,7 +141,7 @@ impl Measurement {
 
     fn movement(&self, from: Option<DateTime>, to: Option<DateTime>) -> Option<f64> {
         Some(hours_of(variance_minutes(
-            self.calendar.as_ref()?,
+            self.calendar.as_deref()?,
             to?,
             from?,
         )))
@@ -166,8 +174,10 @@ impl Measurement {
     }
 }
 
-fn calendar(schedule: &Schedule, id: Option<CalendarId>) -> Option<WorkCalendar> {
-    WorkCalendar::new(schedule.calendars.get(&id?)?).ok()
+fn calendar(schedule: &Schedule, id: Option<CalendarId>) -> Option<Arc<WorkCalendar>> {
+    WorkCalendar::new(schedule.calendars.get(&id?)?)
+        .ok()
+        .map(Arc::new)
 }
 
 fn activity_finish(activity: &Activity, result: &ScheduleResult) -> Option<DateTime> {
@@ -191,7 +201,7 @@ fn stored_finish(activity: &Activity) -> Option<DateTime> {
 
 struct Tracked<'a> {
     code: &'a String,
-    replay_code: &'a str,
+    replay_code: Option<&'a str>,
     measure: Measurement,
 }
 
@@ -200,24 +210,36 @@ fn track<'a>(
     (from, to): (&'a Schedule, &'a Schedule),
     (initial, later): (&ScheduleResult, &ScheduleResult),
     pairs: &[(&'a Activity, &'a Activity)],
+    basis: Option<&Basis<'_>>,
 ) -> Vec<Tracked<'a>> {
     milestones
         .iter()
-        .map(|code| {
+        .enumerate()
+        .map(|(index, code)| {
             let pair = pairs
                 .iter()
                 .find(|(a, _)| a.code == *code)
                 .or_else(|| pairs.iter().find(|(_, b)| b.code == *code));
-            let (a, b) = pair.map_or_else(
-                || (from.activity_by_code(code), to.activity_by_code(code)),
-                |(a, b)| (Some(*a), Some(*b)),
-            );
-            let basis = a.map_or_else(
-                || calendar(to, b.map(|activity| activity.calendar)),
-                |activity| calendar(from, Some(activity.calendar)),
-            );
+            let (a, b, calendar) =
+                if let Some(basis) = basis.and_then(|basis| basis.milestones.get(index)) {
+                    (
+                        basis.from.and_then(|id| from.activity(id)),
+                        basis.to.and_then(|id| to.activity(id)),
+                        basis.calendar.clone(),
+                    )
+                } else {
+                    let (a, b) = pair.map_or_else(
+                        || (from.activity_by_code(code), to.activity_by_code(code)),
+                        |(a, b)| (Some(*a), Some(*b)),
+                    );
+                    let basis = a.map_or_else(
+                        || calendar(to, b.map(|activity| activity.calendar)),
+                        |activity| calendar(from, Some(activity.calendar)),
+                    );
+                    (a, b, basis)
+                };
             let measure = Measurement::new(
-                basis,
+                calendar,
                 (a.and_then(stored_finish), b.and_then(stored_finish)),
                 (
                     a.and_then(|a| activity_finish(a, initial)),
@@ -226,7 +248,7 @@ fn track<'a>(
             );
             Tracked {
                 code,
-                replay_code: a.map_or(code.as_str(), |activity| activity.code.as_str()),
+                replay_code: a.or(b).map(|activity| activity.code.as_str()),
                 measure,
             }
         })
@@ -239,12 +261,36 @@ fn compare(
     milestones: &[String],
     options: Options,
 ) -> Result<ProjectAttribution, CliError> {
+    compare_with_basis(from, to, milestones, options, None)
+}
+
+struct Basis<'a> {
+    finish: &'a Option<Arc<WorkCalendar>>,
+    milestones: &'a [MilestoneBasis],
+}
+
+struct MilestoneBasis {
+    calendar: Option<Arc<WorkCalendar>>,
+    from: Option<ActivityId>,
+    to: Option<ActivityId>,
+}
+
+fn compare_with_basis(
+    from: &Schedule,
+    to: &Schedule,
+    milestones: &[String],
+    options: Options,
+    basis: Option<&Basis<'_>>,
+) -> Result<ProjectAttribution, CliError> {
     let initial = replay::calculate(from, "earlier input")?;
     let later = replay::calculate(to, "later input")?;
     let changes = between(from, to);
     let pairs = totalfloat_diff::pairs(from, to);
     let mut finish = Measurement::new(
-        calendar(from, from.project.default_calendar),
+        basis.map_or_else(
+            || calendar(from, from.project.default_calendar),
+            |basis| basis.finish.clone(),
+        ),
         (
             from.project.stored.scheduled_finish,
             to.project.stored.scheduled_finish,
@@ -254,7 +300,7 @@ fn compare(
             later.project.scheduled_finish,
         ),
     );
-    let mut tracked = track(milestones, (from, to), (&initial, &later), &pairs);
+    let mut tracked = track(milestones, (from, to), (&initial, &later), &pairs, basis);
     let data_date = changes
         .commands
         .options
@@ -273,8 +319,9 @@ fn compare(
         let milestones = tracked
             .iter_mut()
             .map(|tracked| {
-                let date = schedule
-                    .activity_by_code(tracked.replay_code)
+                let date = tracked
+                    .replay_code
+                    .and_then(|code| schedule.activity_by_code(code))
                     .and_then(|activity| activity_finish(activity, result));
                 Milestone {
                     code: tracked.code.clone(),
@@ -288,6 +335,7 @@ fn compare(
             finish: finish.step(result.project.scheduled_finish, edits),
             milestones,
             ranking,
+            changeset: None,
         });
     }
     Ok(ProjectAttribution {
@@ -349,7 +397,7 @@ const HEADINGS: [&str; 4] = ["Step", "Date", "Movement", "Edits"];
 
 fn rows<'a>(
     date: &Endpoint,
-    changes: impl Iterator<Item = (Kind, usize, &'a Change)>,
+    changes: impl Iterator<Item = (&'a Step, &'a Change)>,
 ) -> Vec<[String; 4]> {
     let show = |date: &Option<String>| date.as_deref().unwrap_or("—").to_owned();
     let hours =
@@ -366,8 +414,12 @@ fn rows<'a>(
         row("Earlier stored", &date.stored_from, None, None),
         row("Earlier calculated", &date.calculated_from, None, None),
     ];
-    rows.extend(changes.map(|(kind, edits, change)| {
-        row(kind.name(), &change.date, change.moved_hours, Some(edits))
+    rows.extend(changes.map(|(step, change)| {
+        let label = step
+            .changeset
+            .as_ref()
+            .map_or_else(|| step.kind.name().to_owned(), changesets::Recorded::label);
+        row(&label, &change.date, change.moved_hours, Some(step.edits))
     }));
     rows.extend([
         row("Total replayed", &date.replayed, date.total_hours, None),
@@ -387,10 +439,7 @@ fn tables(project: &ProjectAttribution) -> impl Iterator<Item = (String, Vec<[St
         "Project finish".to_owned(),
         rows(
             &project.finish,
-            project
-                .steps
-                .iter()
-                .map(|step| (step.kind, step.edits, &step.finish)),
+            project.steps.iter().map(|step| (step, &step.finish)),
         ),
     ));
     finish.chain(
@@ -402,7 +451,7 @@ fn tables(project: &ProjectAttribution) -> impl Iterator<Item = (String, Vec<[St
                 let changes = project
                     .steps
                     .iter()
-                    .map(move |step| (step.kind, step.edits, &step.milestones[index].date));
+                    .map(move |step| (step, &step.milestones[index].date));
                 (
                     format!("Milestone {}", milestone.code),
                     rows(&milestone.date, changes),
@@ -451,6 +500,29 @@ pub(crate) fn render(report: &Report, format: Format) -> String {
             );
         }
         for step in &project.steps {
+            if let Some(change) = &step.changeset {
+                page.paragraph(change.description());
+                if let Some(import) = &change.import {
+                    page.heading(4, format!("Breakdown for {}", change.label()));
+                    for (heading, rows) in tables(import) {
+                        page.heading(5, heading);
+                        page.table(
+                            HEADINGS.map(str::to_owned).to_vec(),
+                            rows.into_iter()
+                                .map(|row| Row::from(Vec::from(row)))
+                                .collect(),
+                            None,
+                        );
+                    }
+                    for omission in omissions(import) {
+                        page.paragraph(omission);
+                    }
+                }
+                if let Some(refusal) = &change.import_refusal {
+                    page.paragraph(refusal);
+                }
+            }
+
             if let Some(ranking) = &step.ranking {
                 page.paragraph(ranking.summary(step.kind, step.finish.moved_hours));
                 let (headers, rows) = ranking.table(&step.milestones);
@@ -469,6 +541,17 @@ pub(crate) fn render(report: &Report, format: Format) -> String {
     }
 }
 
+fn write_tables(out: &mut String, project: &ProjectAttribution) {
+    for (heading, rows) in tables(project) {
+        let _ = writeln!(out, "  {heading}");
+        let header = std::iter::once(HEADINGS);
+        let cells = rows.iter().map(|row| row.each_ref().map(String::as_str));
+        for [step, date, movement, edits] in header.chain(cells) {
+            let _ = writeln!(out, "    {step:28}  {date:16}  {movement:>10}  {edits:>5}");
+        }
+    }
+}
+
 fn text(report: &Report) -> String {
     let mut out = String::new();
     for warning in warnings(report) {
@@ -476,15 +559,22 @@ fn text(report: &Report) -> String {
     }
     for project in &report.projects {
         let _ = writeln!(out, "Project {}", project.code);
-        for (heading, rows) in tables(project) {
-            let _ = writeln!(out, "  {heading}");
-            let header = std::iter::once(HEADINGS);
-            let cells = rows.iter().map(|row| row.each_ref().map(String::as_str));
-            for [step, date, movement, edits] in header.chain(cells) {
-                let _ = writeln!(out, "    {step:28}  {date:16}  {movement:>10}  {edits:>5}");
-            }
-        }
+        write_tables(&mut out, project);
         for step in &project.steps {
+            if let Some(change) = &step.changeset {
+                let _ = writeln!(out, "  {}", change.description());
+                if let Some(import) = &change.import {
+                    let _ = writeln!(out, "  Breakdown for {}", change.label());
+                    write_tables(&mut out, import);
+                    for omission in omissions(import) {
+                        let _ = writeln!(out, "    {omission}");
+                    }
+                }
+                if let Some(refusal) = &change.import_refusal {
+                    let _ = writeln!(out, "    {refusal}");
+                }
+            }
+
             if let Some(ranking) = &step.ranking {
                 let _ = writeln!(
                     out,
@@ -507,33 +597,15 @@ fn text(report: &Report) -> String {
 }
 
 pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
-    let from = Loaded::new(crate::location::read(&args.from)?);
-    let report = if let Some(path) = &args.edits {
-        let batch = crate::edit::read_batch(path)?;
-        let options = crate::edit::with_document(
-            crate::edit::Options {
-                project: args.project,
-                ..crate::edit::Options::default()
-            },
-            &batch.options,
-        )?;
-        set::report(
-            &args.from.display().to_string(),
-            &from,
-            (&batch.edits, &batch.sources),
-            options,
+    let report = if args.by_change {
+        changesets::from_paths(
+            &args.from,
+            args.to.as_deref(),
+            args.project,
             &args.milestones,
-            args.ranking,
         )?
-    } else if let Some(to) = &args.to {
-        let to = Loaded::new(crate::location::read(to)?);
-        report(&from, &to, args.project, &args.milestones, args.ranking)?
     } else {
-        return Err(CliError::new(
-            "attribute-inputs",
-            "no later update or edits",
-            "give TO or --edits EDITS",
-        ));
+        from_files(args)?
     };
     let output = if args.json {
         serde_json::to_string_pretty(&report).map_err(|error| {
@@ -550,6 +622,37 @@ pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
     };
     print_line(output.trim_end());
     Ok(exit::OK)
+}
+
+fn from_files(args: &Args) -> Result<Report, CliError> {
+    let from = Loaded::new(crate::location::read(&args.from)?);
+    if let Some(path) = &args.edits {
+        let batch = crate::edit::read_batch(path)?;
+        let options = crate::edit::with_document(
+            crate::edit::Options {
+                project: args.project,
+                ..crate::edit::Options::default()
+            },
+            &batch.options,
+        )?;
+        set::report(
+            &args.from.display().to_string(),
+            &from,
+            (&batch.edits, &batch.sources),
+            options,
+            &args.milestones,
+            args.ranking,
+        )
+    } else if let Some(to) = &args.to {
+        let to = Loaded::new(crate::location::read(to)?);
+        report(&from, &to, args.project, &args.milestones, args.ranking)
+    } else {
+        Err(CliError::new(
+            "attribute-inputs",
+            "no later update or edits",
+            "give TO or --edits EDITS",
+        ))
+    }
 }
 
 #[cfg(test)]

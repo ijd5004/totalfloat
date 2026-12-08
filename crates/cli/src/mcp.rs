@@ -458,9 +458,14 @@ struct VarianceParams {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AttributeParams {
-    /// The handle for the earlier schedule of two updates.
+    /// History store for changeset attribution.
+    store: Option<String>,
+    /// Attribute the first-parent changesets between from and to.
+    #[serde(default)]
+    by_change: bool,
+    /// Earlier schedule handle, or a point in the store with `by_change`.
     from: Option<String>,
-    /// The handle for the later schedule of two updates.
+    /// Later schedule handle, or a store point. Omit for the checked-out head.
     to: Option<String>,
     /// A single open schedule, with edits.
     handle: Option<String>,
@@ -583,6 +588,24 @@ fn written<T: Serialize>(result: Result<Written<T>, CliError>) -> CallToolResult
         Ok(Written::Json(report)) => answer(Ok(report)),
         Ok(Written::Document(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
         Err(error) => answer::<()>(Err(error)),
+    }
+}
+
+fn attribute_history_inputs() -> CliError {
+    CliError::new(
+        "attribute-history-points",
+        "history attribution needs a store and a starting point with by_change",
+        "give store, from, by_change: true, and optionally to",
+    )
+}
+
+fn attribute_document(
+    report: attribute::Report,
+    format: Option<page::Format>,
+) -> Written<attribute::Report> {
+    match format {
+        Some(format) => Written::Document(attribute::render(&report, format)),
+        None => Written::Json(report),
     }
 }
 
@@ -1503,10 +1526,39 @@ impl Server {
     #[tool(
         description = "Calculate the effects on finish and selected milestones. Use from and to \
         for two open updates, or handle and edits to preview one edit set. Edit sets list effects \
-        with each subject withheld and with each subject alone. Positive working hours are later. \
-        JSON by default, or a markdown or html document."
+        with each subject withheld and with each subject alone. Set by_change with a store and \
+        from to measure each recorded changeset. Positive working hours are later. JSON by default, \
+        or a markdown or html document."
     )]
     async fn attribute(&self, Parameters(params): Parameters<AttributeParams>) -> CallToolResult {
+        if params.by_change || params.store.is_some() {
+            return written(
+                Self::run(move || {
+                    let (Some(store), Some(from)) = (params.store, params.from) else {
+                        return Err(attribute_history_inputs());
+                    };
+                    if !params.by_change
+                        || params.handle.is_some()
+                        || params.edits.is_some()
+                        || params.data_date.is_some()
+                        || params.as_planned
+                        || params.rank
+                        || params.top.is_some()
+                        || params.measure.is_some()
+                    {
+                        return Err(attribute_history_inputs());
+                    }
+                    let report = attribute::history(
+                        Path::new(&store),
+                        (&from, params.to.as_deref()),
+                        params.project,
+                        &params.milestones,
+                    )?;
+                    Ok(attribute_document(report, params.format))
+                })
+                .await,
+            );
+        }
         let inputs = match (&params.from, &params.to, &params.handle, &params.edits) {
             (Some(from), Some(to), None, None)
                 if params.data_date.is_none() && !params.as_planned =>
@@ -1555,10 +1607,7 @@ impl Server {
                         ranking,
                     )?
                 };
-                Ok(match params.format {
-                    Some(format) => Written::Document(attribute::render(&report, format)),
-                    None => Written::Json(report),
-                })
+                Ok(attribute_document(report, params.format))
             })
             .await,
         )

@@ -58,3 +58,20 @@ totalfloat attribute plant.xer --edits my-edits.json --milestone A2
 The report has one step with the same before and after dates as `edit --dry-run`. A refused batch gives the edit command's error. Each ranked subject has its withheld effect and its effect when applied alone with any prerequisites. Both measurements use the original schedule's working calendars. The finish and selected milestones can move by different amounts.
 
 To change the ranking limits for an edit set, pass `--rank` with `--top` or `--measure`. Use `--json` or `--markdown` for a structured report. In MCP, pass `handle` and the `edits` array in the same form as the edit tool. The handle stays as it was.
+
+## Measure each recorded change
+
+Choose two points in one history store and add `--by-change`. The command calculates each snapshot on the first-parent line from the earlier point to the later point. Omit the second point to use the checked-out branch's head.
+
+```sh
+totalfloat history init plant.xer -m "Starting schedule"
+totalfloat history baseline plant.tfdb contract
+totalfloat edit plant.tfdb --duration A1=12h -m "Revised activity duration"
+totalfloat attribute plant.tfdb@contract plant.tfdb@main --by-change --milestone A2
+```
+
+Each step gives the changeset's ID, kind, author, author kind and reason. It measures the project and milestone movement from the preceding snapshot. Reverts and merges use the snapshots they recorded. An import also has a progress and revision breakdown, with any residual shown separately. If the replay stops, the report gives the refusal alongside the snapshot's movement.
+
+The report uses one working calendar per project finish or milestone across the range. A missing project or milestone date leaves the movement unavailable. To compare points on different lines of history, run the two-point comparison without `--by-change`.
+
+In MCP, supply `store`, `from` and `by_change: true`. Set `to` to select the ending point or omit it for the current head.

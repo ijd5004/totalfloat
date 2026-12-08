@@ -113,6 +113,7 @@ impl Trials<'_> {
                 })
                 .collect(),
             ranking: Some(ranking),
+            changeset: None,
         };
         ProjectAttribution {
             code: after.project.short_name.clone(),

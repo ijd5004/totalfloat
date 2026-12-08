@@ -27,6 +27,9 @@ Attribution measures how progress and revisions move the calculated finish and s
 12. Rank subjects in the edit set by the withheld effect. Also measure each subject alone. Use the relationship each edit resolves to when grouping, including its inferred type. Apply a subject’s own edits and the earlier edits that create records they need, including prerequisites of those edits. Apply those edits in their original order. The alone effect is that result less the original finish or milestone. Measure it on the same working calendar as the step.
 13. Use the command options, including a data date or progress as planned, in each trial. When withholding an edit that creates a name, also withhold edits that depend on it. A refused trial leaves that effect empty and reports the reason.
 
+14. For a history range, follow the ending changeset's first parents back to the starting changeset. Calculate each snapshot. For every changeset after the start, measure its calculated dates against its first parent's calculated dates. Apply the same measurement basis through the range, using the default calendar from the project’s first snapshot in the range and the activity calendar from the first snapshot holding the milestone. When a date is missing, that movement is unavailable. Keep the same project or activity identity when it returns after a gap.
+15. For an import, also replay the changes between its parent and its snapshot using items 1–6. Measure the breakdown on the range's calendars. The replayed effects plus any residual give the import's movement when the dates are available. If replay fails, report the reason beside the import's calculated movement.
+
 ## Options
 
 Ranking is opt-in for two updates. Edit sets are ranked by default. The default measurement cap is 500 subjects per step. A cap of zero measures all subjects. The default report displays up to 10 ranked subjects per step. The report gives the measurement count and how many subjects the cap left out.
@@ -34,11 +37,11 @@ Ranking is opt-in for two updates. Edit sets are ranked by default. The default 
 ## Sources
 
 - `standard`: [AACE 29R-03](sources.md#aace-29r-03), as described in AACE's public half-step course abstract: isolating reported progress from schedule revisions in item 2.
-- `own-choice`: Items 1–13. TotalFloat defines the ordering, replay, measurement basis, residual, and ranking.
+- `own-choice`: Items 1–15. TotalFloat defines the ordering, replay, measurement basis, residual, and ranking.
 
 ## Rationale
 
-Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible. Withholding one subject measures its effect in the presence of the other subjects. If two parallel paths each slip by two days, restoring either one leaves the other driving the same finish. Each withheld effect is zero and the step still slips by two days. Report the step effect alongside the ranking. The alone effect answers how a subject would change the schedule with just its prerequisites in place.
+Measuring progress first separates changes in the work reported since the earlier update from revisions to the remaining plan. Revisions use a fixed order because the same edits can have different effects in a different order. Replaying the cumulative set in command order preserves dependencies between edits once they are introduced. A fixed measurement calendar gives every step the same working-time basis, even when an edit changes a calendar. The residual keeps the calculated effect of omissions visible. Withholding one subject measures its effect in the presence of the other subjects. If two parallel paths each slip by two days, restoring either one leaves the other driving the same finish. Each withheld effect is zero and the step still slips by two days. Report the step effect alongside the ranking. The alone effect answers how a subject would change the schedule with just its prerequisites in place. History calculates the recorded snapshots so that a revert or merge can be measured without replaying its commands.
 
 ## Tests
 
@@ -58,6 +61,12 @@ Measuring progress first separates changes in the work reported since the earlie
 - `crates/cli/tests/cli.rs`: `attribute_edit_set_restores_transitive_prerequisites`.
 - `crates/cli/tests/cli.rs`: `attribute_edit_set_resolves_relationship_subjects`.
 - `crates/cli/tests/history.rs`: `attribute_edit_set_leaves_the_history_unchanged`.
+
+- `crates/cli/tests/history.rs`: `attribute_history_reports_each_edit_and_undo_in_first_parent_order`.
+- `crates/cli/tests/history.rs`: `attribute_history_includes_an_import_breakdown`.
+- `crates/cli/tests/history.rs`: `attribute_history_refuses_points_on_different_lines`.
+- `crates/cli/tests/history.rs`: `attribute_history_reconnects_a_project_restored_by_undo`.
+- `crates/cli/tests/history.rs`: `attribute_history_keeps_a_renamed_milestone_when_its_old_code_is_reused`.
 
 ## Differences
 
