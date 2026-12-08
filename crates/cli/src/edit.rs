@@ -1475,9 +1475,9 @@ struct Impact {
 
 /// What the edits did to the quality checks.
 #[derive(Debug, Default, Serialize, schemars::JsonSchema)]
-struct CheckChanges {
+pub(crate) struct CheckChanges {
     /// Checks that passed before and fail now.
-    newly_failing: Vec<CheckChange>,
+    pub(crate) newly_failing: Vec<CheckChange>,
     /// Checks already failing that gained offenders.
     more_offenders: Vec<CheckChange>,
     /// Checks that failed before and pass now.
@@ -1485,10 +1485,10 @@ struct CheckChanges {
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
-struct CheckChange {
-    id: &'static str,
-    name: &'static str,
-    measure: String,
+pub(crate) struct CheckChange {
+    pub(crate) id: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) measure: String,
     /// Offenders the edits added, as far as `check` lists them.
     added: Vec<String>,
 }
@@ -1509,7 +1509,7 @@ fn change(check: &Check, was: &Check) -> CheckChange {
 
 /// How the checks moved from one assessment to the next. Checks are compared by
 /// ID, and one that wasn't measurable before counts as having passed.
-fn check_changes(was: &[Check], now: &[Check]) -> CheckChanges {
+pub(crate) fn check_changes(was: &[Check], now: &[Check]) -> CheckChanges {
     let mut changes = CheckChanges::default();
     for check in now {
         let Some(before) = was.iter().find(|c| c.id == check.id) else {

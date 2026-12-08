@@ -36,6 +36,12 @@ The agent uses `open` twice, then `diff`. `counts` is complete, and each list ke
 
 The agent uses `open` twice and calls [`attribute`](attribute.md) with the earlier handle as `from`, the later handle as `to`, and `["M100"]` as `milestones`. Use the report's working hours and dates in the explanation. If a step fails, report the step and refusal.
 
+## What needs my attention this month?
+
+> Open `/data/update-5.xer` and `/data/update-6.xer`. What needs my attention this month? Use the brief, quote its figures, and say which items you would look at first and why.
+
+The agent uses `open` twice and calls [`brief`](brief.md) with the later handle as `current` and the earlier one as `previous`. The brief is small enough to read whole. Every date, hour and count in the answer should come from it. For more on one section, the agent can follow up with `attribute` and `rank`, `diff`, or `query`.
+
 ## What does this set of changes do?
 
 > Open `/data/current.xer` and preview these edits: extend A100 by two days, shorten A200 by one day, and link A200 to M100. Give the movement for the whole set, then the effects with each subject withheld and with each subject alone. Include the finish and M100.
