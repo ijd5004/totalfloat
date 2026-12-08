@@ -201,6 +201,11 @@ fn without_a_baseline_the_variance_is_absent_and_the_text_says_so() {
         finish["baseline"]["variance_hours"],
         finish["variance_hours"]
     );
+    let capped = json(&["brief", now, "--previous", was, "--top", "0", "--json"]);
+    let project = &capped["projects"][0];
+    assert_eq!(project["why"]["steps"], serde_json::json!([]));
+    assert_eq!(project["due"]["late_finishes"], serde_json::json!([]));
+    assert_eq!(project["due"]["finishes"], 1);
     let markdown = run(&["brief", now, "--previous", was, "--markdown"]);
     assert!(markdown.contains("### Due and not done"), "{markdown}");
 }

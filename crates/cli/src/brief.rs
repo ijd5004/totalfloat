@@ -266,6 +266,7 @@ fn why((previous, current): (&Schedule, &Schedule), top: usize) -> Why {
                 .steps
                 .into_iter()
                 .filter(|step| step.edits > 0)
+                .take(top)
                 .map(|step| WhyStep {
                     kind: step.kind,
                     edits: step.edits,
@@ -510,36 +511,44 @@ pub(crate) fn report(
 }
 
 /// The point `trend` lists before the head of `store`, as `STORE@CHANGESET`,
-/// with its label.
+/// with its label. Projects whose series give different points are refused,
+/// since one brief compares one pair of snapshots.
 fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliError> {
     let options = crate::trend::Options {
         milestones: &[],
         near_critical: None,
     };
     let series = crate::trend::history(path, (None, None), options)?;
-    series
-        .projects
-        .iter()
-        .find_map(|project| {
-            let [.., previous, _] = project.points.as_slice() else {
-                return None;
-            };
-            let changeset = previous.changeset.as_deref()?;
-            Some((
-                previous.source.clone(),
-                PathBuf::from(format!("{}@{changeset}", store.display())),
-            ))
-        })
-        .ok_or_else(|| {
-            CliError::new(
-                "no-previous-update",
-                format!(
-                    "{} has no point with an earlier data date than its head",
-                    path.display()
-                ),
-                "record an earlier update in the store, or give --previous",
-            )
-        })
+    let mut points = series.projects.iter().filter_map(|project| {
+        let [.., previous, _] = project.points.as_slice() else {
+            return None;
+        };
+        Some((previous.source.as_str(), previous.changeset.as_deref()?))
+    });
+    let Some((source, changeset)) = points.next() else {
+        return Err(CliError::new(
+            "no-previous-update",
+            format!(
+                "{} has no point with an earlier data date than its head",
+                path.display()
+            ),
+            "record an earlier update in the store, or give --previous",
+        ));
+    };
+    if points.any(|(_, other)| other != changeset) {
+        return Err(CliError::new(
+            "previous-differs",
+            format!(
+                "the projects in {} have their previous data dates at different points",
+                path.display()
+            ),
+            "give --previous STORE@POINT",
+        ));
+    }
+    Ok((
+        source.to_owned(),
+        PathBuf::from(format!("{}@{changeset}", store.display())),
+    ))
 }
 
 fn read(path: &Path) -> Result<Loaded, CliError> {
