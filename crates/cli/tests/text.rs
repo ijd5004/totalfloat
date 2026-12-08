@@ -605,6 +605,11 @@ fn every_fixture_round_trips_through_text() {
     files.sort();
     let (mut exact, mut built) = (0, 0);
     for file in &files {
+        // Its lags can't be read, so export refuses it by design (TF-012
+        // item 7); `cli.rs` tests that refusal.
+        if file.ends_with("unreadable-lags.xer") {
+            continue;
+        }
         let file = file.to_str().unwrap();
         let (_, inspect) = json_of(&["inspect", file, "--json"]);
         for project in inspect["projects"].as_array().unwrap() {
