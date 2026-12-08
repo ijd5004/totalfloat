@@ -161,11 +161,10 @@ fn median(mut times: Vec<Duration>) -> Duration {
 ///
 /// When building, generating or a timed run fails, or when recording adds
 /// more than the guard allows.
-pub(crate) fn run(activities: u64, edits: usize) -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+pub(crate) fn run(root: &Path, activities: u64, edits: usize) -> Result<(), Box<dyn Error>> {
     let built = Command::new("cargo")
         .args(["build", "--release", "-q", "-p", "totalfloat-cli"])
-        .current_dir(&root)
+        .current_dir(root)
         .status()?;
     if !built.success() {
         return Err("the release build failed".into());
