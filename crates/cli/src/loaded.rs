@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 
 use totalfloat_model::{ActivityId, ActivityType, Schedule};
 use totalfloat_xer::{
-    LostKind, LostRow, RawXer, lost_network_row_list, lost_network_rows,
+    LostKind, LostRow, RawXer, lost_network_row_list,
     mapping::{DiagnosticKind, Diagnostics},
     to_model,
     typed::Decimal,
 };
 
-use crate::error::{CliError, Problem};
+use crate::error::CliError;
 
 /// The most rows an `incomplete-network` refusal names.
 const LISTED: usize = 20;
@@ -60,20 +60,27 @@ pub fn refuse_incomplete(
     (raw, diagnostics): (&RawXer, &Diagnostics),
     schedule: &Schedule,
 ) -> Result<(), CliError> {
-    let hint = "each row listed was left out of the model; correct it where the file was made and export the file again, or use other projects alone";
     let id = schedule.project.id.0;
     let rows = lost_network_row_list(raw, diagnostics);
     // A refusal names the rows behind it, so a file nobody can share can still
-    // be fixed (TF-012, docs/rules/TF-012-xer-hours-and-whole-minutes.md).
-    let refuse = |message: String, lost: Vec<&LostRow>| {
+    // be fixed (TF-012, docs/rules/TF-012-xer-hours-and-whole-minutes.md). They
+    // go in the message: callers that show only the message show them too,
+    // and `problems` stays for the edits of a batch.
+    let refuse = |message: String, lost: &[&LostRow]| {
         let listed = if lost.len() > LISTED {
             format!("; the first {LISTED} are listed")
         } else {
             String::new()
         };
-        let mut error = CliError::new("incomplete-network", format!("{message}{listed}"), hint);
-        error.problems = describe(raw, diagnostics, &lost);
-        Err(error)
+        let lines: String = describe(raw, diagnostics, lost)
+            .iter()
+            .map(|line| format!("\n  {line}"))
+            .collect();
+        Err(CliError::new(
+            "incomplete-network",
+            format!("{message}{listed}:{lines}"),
+            "correct each row listed where the file was made and export the file again, or use other projects alone",
+        ))
     };
     // A row whose own project cell can't be read may belong to any project.
     let unowned: Vec<&LostRow> = rows
@@ -93,23 +100,26 @@ pub fn refuse_incomplete(
                 "{} tasks or relationships belong to no known project",
                 unowned.len()
             ),
-            unowned,
+            &unowned,
         );
     }
-    if let Some(counts) = lost_network_rows(raw, diagnostics).get(&id) {
+    let lost: Vec<&LostRow> = rows.iter().filter(|r| r.projects.contains(&id)).collect();
+    if !lost.is_empty() {
+        let tasks = lost.iter().filter(|r| r.kind == LostKind::Task).count();
         return refuse(
             format!(
-                "project {id} lost {} tasks and {} relationships in mapping, so it isn't the network its stored results came from",
-                counts.tasks, counts.relationships
+                "project {id} lost {tasks} tasks and {} relationships in mapping, so it isn't the network its stored results came from",
+                lost.len() - tasks
             ),
-            rows.iter().filter(|r| r.projects.contains(&id)).collect(),
+            &lost,
         );
     }
     if lost_assignment((raw, diagnostics), schedule) {
-        return refuse(
+        return Err(CliError::new(
+            "incomplete-network",
             format!("project {id} lost an assignment on resource-dependent work"),
-            Vec::new(),
-        );
+            "`inspect` reports rows left out of the model; other projects can be used alone",
+        ));
     }
     Ok(())
 }
@@ -129,15 +139,15 @@ fn lost_assignment((raw, diagnostics): (&RawXer, &Diagnostics), schedule: &Sched
     })
 }
 
-/// One problem for each of the first [`LISTED`] lost rows: which row, what
-/// it was, and the field and value that kept it out.
-fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<Problem> {
+/// One line for each of the first [`LISTED`] lost rows: which row, what it
+/// was, and the field and value that kept it out.
+fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<String> {
     let codes = task_codes(raw);
     let activity = |task: Option<&str>| match task {
         Some(task) => codes
             .get(task)
             .map_or_else(|| format!("task_id {task}"), |code| (*code).to_owned()),
-        None => "an unknown activity".to_owned(),
+        None => "an activity with no task_id".to_owned(),
     };
     lost.iter()
         .take(LISTED)
@@ -148,68 +158,55 @@ fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<P
                     .field_index(field)
                     .and_then(|column| table.rows[lost.row.row].get(column))
             };
+            let id = |field: &str| cell(field).filter(|c| !c.is_empty());
             let what = match lost.kind {
-                LostKind::Task => format!("activity {}", activity(cell("task_id"))),
+                LostKind::Task => format!("activity {}", activity(id("task_id"))),
                 LostKind::Relationship => format!(
                     "relationship {} from {} to {}",
-                    cell("task_pred_id").unwrap_or("with no task_pred_id"),
-                    activity(cell("pred_task_id")),
-                    activity(cell("task_id")),
+                    id("task_pred_id").unwrap_or("with no task_pred_id"),
+                    activity(id("pred_task_id")),
+                    activity(id("task_id")),
                 ),
             };
-            let finding = diagnostics.omissions.get(&lost.row);
-            let (why, hint) = match finding {
-                Some(d) if d.kind == DiagnosticKind::SkippedRow => {
-                    reason(&d.field, cell(&d.field).unwrap_or(""))
-                }
-                Some(d) => (d.message.clone(), FIX.to_owned()),
-                None => ("it can't be read".to_owned(), FIX.to_owned()),
+            let why = match diagnostics.omissions.get(&lost.row) {
+                Some(d) if d.kind == DiagnosticKind::SkippedRow => reason(&d.field, cell(&d.field)),
+                Some(d) => d.message.clone(),
+                None => "it can't be read".to_owned(),
             };
-            Problem {
-                edit: None,
-                source: format!("{} row {}", table.name, lost.row.row + 1),
-                code: "row-left-out",
-                message: format!("{what} was left out: {why}"),
-                hint,
-                depends_on: None,
-                line: None,
-                column: None,
-            }
+            format!(
+                "{} row {}: {what} was left out: {why}",
+                table.name,
+                lost.row.row + 1
+            )
         })
         .collect()
 }
 
-const FIX: &str = "correct the row where the file was made and export it again";
-
 /// Why a required value kept its row out, quoting the value as the file has
-/// it, and what to do. Hours must be whole minutes (TF-012).
-fn reason(field: &str, value: &str) -> (String, String) {
+/// it. Hours must be whole minutes (TF-012).
+fn reason(field: &str, value: Option<&str>) -> String {
+    let Some(value) = value else {
+        return format!("it has no {field} value");
+    };
+    if value.is_empty() {
+        return format!("{field} is empty");
+    }
     let shown: String = value.chars().take(40).collect();
     let shown = if shown.len() < value.len() {
         format!("{shown}…")
     } else {
         shown
     };
-    if value.is_empty() {
-        return (format!("{field} is empty"), FIX.to_owned());
-    }
     if !field.ends_with("_hr_cnt") {
-        return (
-            format!("{field} is `{shown}`, which can't be read"),
-            FIX.to_owned(),
-        );
+        return format!("{field} is `{shown}`, which can't be read");
     }
-    let why = match value.parse::<Decimal>() {
+    match value.parse::<Decimal>() {
         Ok(hours) if hours.is_whole_minutes() => {
             format!("{field} is `{shown}` hours, which is too large")
         }
         Ok(_) => format!("{field} is `{shown}` hours, which isn't a whole number of minutes"),
         Err(_) => format!("{field} is `{shown}`, which isn't a number of hours"),
-    };
-    (
-        why,
-        "TotalFloat reads hours that are a whole number of minutes; correct the value where the file was made and export it again".to_owned(),
-    )
+    }
 }
 
 /// Each `TASK` row's activity ID (`task_code`), by its `task_id` cell.
@@ -222,10 +219,11 @@ fn task_codes(raw: &RawXer) -> BTreeMap<&str, &str> {
             continue;
         };
         for row in &table.rows {
+            // Mapping keeps the first row of a repeated task_id.
             if let (Some(task), Some(code)) = (row.get(task), row.get(code))
                 && !code.is_empty()
             {
-                codes.insert(task, code);
+                codes.entry(task).or_insert(code);
             }
         }
     }
