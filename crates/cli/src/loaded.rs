@@ -222,10 +222,10 @@ fn task_codes(raw: &RawXer) -> BTreeMap<&str, &str> {
             continue;
         };
         for row in &table.rows {
-            if let (Some(task), Some(code)) = (row.get(task), row.get(code)) {
-                if !code.is_empty() {
-                    codes.insert(task, code);
-                }
+            if let (Some(task), Some(code)) = (row.get(task), row.get(code))
+                && !code.is_empty()
+            {
+                codes.insert(task, code);
             }
         }
     }
