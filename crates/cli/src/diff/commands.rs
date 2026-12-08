@@ -16,6 +16,8 @@ use totalfloat_model::{
     Constraint, Minutes, RelationshipType, Schedule, WbsId,
 };
 
+use totalfloat_xer::RawXer;
+
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::output::{create_new_text, print_line, refuse_existing};
@@ -62,7 +64,7 @@ pub(crate) fn report(
         })?;
     from.refuse_incomplete(first)?;
     to.refuse_incomplete(last)?;
-    let mut report = between(first, last);
+    let mut report = between_with_sources(first, last, Some((&from.raw, &to.raw)));
     report.commands.options.project = project;
     Ok(report)
 }
@@ -167,7 +169,16 @@ impl Replay {
     }
 }
 
+/// Model-only replay for attribution. Base-chain edits need the source rows.
 pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
+    between_with_sources(from, to, None)
+}
+
+fn between_with_sources(
+    from: &Schedule,
+    to: &Schedule,
+    sources: Option<(&RawXer, &RawXer)>,
+) -> CommandReport {
     let mut replay = Replay::new(from);
     let mut options = CommandOptions::default();
     if from.project.data_date != to.project.data_date {
@@ -215,7 +226,12 @@ pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
             replay.omit("activity", &a.code, "duplicate Activity ID");
         }
     }
-    replay.calendar_edits(to);
+    replay.calendar_edits(to, sources.is_some());
+    if let Some((raw, _)) = sources
+        && !replay.reinherit_calendars(from, raw)
+    {
+        return between(from, to);
+    }
     let wbs = replay.wbs(to);
     let calendars = replay.calendars(to);
     replay.code_dictionary(to);
@@ -231,7 +247,7 @@ pub(crate) fn between(from: &Schedule, to: &Schedule) -> CommandReport {
         }
     }
     replay.links(&before_links, &after_links, false);
-    unsupported::collect(&mut replay, from, to, &by_later_id, &wbs);
+    unsupported::collect(&mut replay, from, to, &by_later_id, &wbs, sources);
     CommandReport {
         schema: SCHEMA,
         commands: Commands::new(replay.edits, options),
