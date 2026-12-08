@@ -92,6 +92,7 @@ describe("the client parses each golden example", () => {
     ["history-log-1", (api) => api.log()],
     ["changeset-1", (api) => api.show("main")],
     ["history-diff-1", (api) => api.diff()],
+    ["attribution-1", (api) => api.attribute({ from: "main" })],
     ["history-proposals-1", (api) => api.proposals()],
     ["history-branches-1", async (api) => (await api.branches()).answer],
     ["history-baselines-1", async (api) => (await api.baselines()).answer],

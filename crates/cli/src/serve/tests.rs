@@ -734,6 +734,74 @@ mod against_mcp {
         assert_eq!(refused["error"]["code"], "bad-limit");
     }
 
+    /// `/api/1/history/attribute` answers as `totalfloat attribute` does for
+    /// the same two points, with and without ranking.
+    #[tokio::test]
+    async fn attribute_answers_as_the_attribute_command_does() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let first = call(&store, "GET", "/api/1/summary", None).await.1["head"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for (edit, message) in [
+            (
+                json!({"op": "set_duration", "activity": "A1", "original": "24h"}),
+                "Steel late",
+            ),
+            (
+                json!({"op": "set_duration", "activity": "A2", "original": "16h"}),
+                "Crane late",
+            ),
+        ] {
+            let head = call(&store, "GET", "/api/1/summary", None).await.1["head"].clone();
+            let body = json!({"edits": [edit], "head": head, "message": message});
+            let (status, answer) = call(&store, "POST", "/api/1/edit", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        let last = call(&store, "GET", "/api/1/summary", None).await.1["head"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let point = |at: &str| {
+            let path = std::path::PathBuf::from(format!("{}@{at}", store.display()));
+            crate::loaded::Loaded::new(crate::location::read(&path).unwrap())
+        };
+        for (query, rank, top) in [("", false, None), ("&rank=true&top=3", true, Some(3))] {
+            let path = format!("/api/1/history/attribute?from={first}{query}");
+            let (status, served) = call(&store, "GET", &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {served}");
+            let options = crate::attribute::Options {
+                rank,
+                top,
+                measure: None,
+            };
+            let report =
+                crate::attribute::report(&point(&first), &point(&last), None, &[], options)
+                    .unwrap();
+            assert_eq!(served, serde_json::to_value(&report).unwrap(), "{path}");
+            assert_eq!(served["schema"], "totalfloat.attribution/1");
+        }
+        let milestones = format!("/api/1/history/attribute?from={first}&to={last}&milestone=A2");
+        let (_, served) = call(&store, "GET", &milestones, None).await;
+        assert_eq!(
+            served["projects"][0]["milestones"][0]["code"], "A2",
+            "{served}"
+        );
+        for (path, code) in [
+            ("/api/1/history/attribute", "missing-argument"),
+            ("/api/1/history/attribute?from=main&rank=yes", "bad-query"),
+            (
+                "/api/1/history/attribute?from=main&rank=true&top=x",
+                "bad-limit",
+            ),
+        ] {
+            let (status, refused) = call(&store, "GET", path, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {refused}");
+            assert_eq!(refused["error"]["code"], code, "{path}");
+        }
+    }
+
     #[tokio::test]
     async fn usage_answers_as_query_usage_does() {
         let directory = tempfile::tempdir().unwrap();
@@ -1435,6 +1503,15 @@ mod golden {
         ] {
             out.insert(name, ok(store, "GET", path, None).await);
         }
+        // From the oldest point, so attribution covers every change, ranked.
+        let oldest = out["history-log-1"]["changesets"]
+            .as_array()
+            .and_then(|changes| changes.last())
+            .and_then(|change| change["id"].as_str())
+            .unwrap()
+            .to_owned();
+        let path = format!("/api/1/history/attribute?from={oldest}&rank=true&top=3");
+        out.insert("attribution-1", ok(store, "GET", &path, None).await);
         let risk = json!({"inputs": {"default": {"min": -10, "max": 25}}, "iterations": 200});
         out.insert(
             "risk-analysis-1",

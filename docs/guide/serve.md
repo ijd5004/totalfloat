@@ -55,6 +55,7 @@ Press `?` for every key the app has, grouped as the Menu is. Ctrl is Cmd on a Ma
 | Alt+Shift+E | The project picker |
 | Ctrl+P, Alt+Shift+X | Print, export as XER |
 | Alt+R | Reload the schedule |
+| Alt+W, Alt+K | In the History view's Compare: show or hide why the finish moved; rank the changes in every step |
 
 ## The window
 
@@ -159,6 +160,8 @@ Click a change, or its dot, to see what it did and the finish it gave. Then you 
 - **Revert**: take that change out, with a reason. This records a new change; nothing is deleted from the history. Only a change on the branch shown's own line can be taken out.
 
 Baselines are listed below the changes, each with Compare, Export and Delete. **Compare** at the bottom takes any two points (branches, baselines or changes) and shows how the finish moved and which activities and links changed. Click an activity to select it. Tick **Show Before and After in the grid** to see each changed activity's old and new values beside it in the grid.
+
+Under a comparison, **Why the finish moved** (Alt+W) shows how progress and each kind of revision moved the calculated finish between the two points, as [`attribute`](attribute.md) reports it. Each step has a row with its effect in days, or in hours when you show hours, and a bar from the finish before the step to the finish after it. Read top to bottom, the bars run from the earlier finish to the later one. A red bar moved the finish later and a green one earlier. Open a step to rank the changes inside it: each one lists its effect on the finish when it's withheld, and clicking one selects its activity (a link selects its successor). Ranked effects can overlap, so they needn't add up to the step's effect. Alt+K ranks every step at once. When the later point's own calculation differs from the replayed steps, a last row shows the residual, and the differences the steps couldn't carry are listed below.
 
 The branch in the title bar is a menu: pick another branch to switch to it, or create one from what's shown and switch to it. If `serve` was given a branch (`plant.tfdb@main`), the page stays on that branch; serve the store itself to follow switches.
 
@@ -290,6 +293,7 @@ Changes are made one at a time. After each one the schedule is calculated again,
 |---|---|
 | `POST /api/1/edit` | Records a batch of edits: `{"edits": [...], "head": "...", "message": "why"}`, plus `dry_run`, `skip_failed`, `propose`, `check`, `project`, `data_date` and `as_planned` as in `edit`. The body is `totalfloat.edit-request/1` ([schema](../schemas/edit-request-1.schema.json)), and its edits are `totalfloat.command/1` ([schema](../schemas/command-1.schema.json)). The answer is `edit --json`'s report (`totalfloat.edit/1`, [schema](../schemas/edit-1.schema.json)). |
 | `GET /api/1/history/log`, `/history/show/POINT`, `/history/diff?from=&to=`, `/history/proposals` | Read the history, as `history log`, `show`, `diff` and `proposals` do |
+| `GET /api/1/history/attribute?from=POINT&to=POINT` | How progress and each kind of revision moved the finish between two points, as `attribute` reports it (`totalfloat.attribution/1`, [schema](../schemas/attribution-1.schema.json)). `to` is the head shown when left out. `rank=true` ranks the changes in each step, and `top` says how many to list. `milestone` takes Activity IDs separated by commas |
 | `POST /api/1/history/revert`, `/history/branch`, `/history/baseline`, `/history/merge`, `/history/accept`, `/history/reject` | Change it, with the same arguments as the MCP tools of the same names, without `store`; `reason` is yours to give or not, and `head` guards as in an edit |
 | `GET /api/1/history/export?at=POINT` | Downloads the XER at a point, the same bytes `history export` writes |
 | `GET /api/1/filters`, `GET`, `PUT` and `DELETE /api/1/filters/NAME` | Lists, reads, saves and deletes named filters (`totalfloat.filter/1`, [schema](../schemas/filter-1.schema.json)): `{"schema": "totalfloat.filter/1", "built": {"code": "Phase=DESIGN"}}`, with at least one of `query`'s filters, in `built` or in `any`, its "any of" groups: `"any": [{"critical": "true"}, {"float_max": "8"}]`. The list and a deletion are `totalfloat.filters/1` ([schema](../schemas/filters-1.schema.json)). Files and names work as layouts' do. |

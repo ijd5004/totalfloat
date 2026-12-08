@@ -15,6 +15,7 @@ import type {
   Explanation,
   Fields,
   HistoryDiff,
+  Attribution,
   HistoryLog,
   Layout,
   Layouts,
@@ -271,6 +272,15 @@ export class Api {
   /** What changed between two points; at most `limit` of each kind per project (25 if not given, every one for 0). */
   diff(query: { from?: string; to?: string; limit?: number } = {}): Promise<HistoryDiff> {
     return this.get("/api/1/history/diff", query);
+  }
+  /**
+   * How progress and each kind of revision moved the finish between two
+   * points; `to` is the head shown if not given. `rank` measures the changes
+   * inside each step, which takes longer. `milestone` is Activity IDs
+   * separated by commas.
+   */
+  attribute(query: { from: string; to?: string; rank?: boolean; top?: number; milestone?: string }): Promise<Attribution> {
+    return this.get("/api/1/history/attribute", query);
   }
   proposals(): Promise<Proposals> {
     return this.get("/api/1/history/proposals");

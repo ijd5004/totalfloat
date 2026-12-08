@@ -1,0 +1,137 @@
+{
+  "projects": [
+    {
+      "code": "rel-fs-positive",
+      "finish": {
+        "calculated_from": "2026-01-13 17:00",
+        "calculated_to": "2026-01-15 09:00",
+        "replayed": "2026-01-15 09:00",
+        "residual_hours": 0.0,
+        "stored_from": null,
+        "stored_to": "2026-01-15 09:00",
+        "total_hours": 9.0
+      },
+      "milestones": [],
+      "not_carried": [],
+      "steps": [
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-13 17:00",
+            "moved_hours": 0.0
+          },
+          "kind": "progress",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-13 17:00",
+            "moved_hours": 0.0
+          },
+          "kind": "calendars",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-13 17:00",
+            "moved_hours": 0.0
+          },
+          "kind": "activities",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-13 17:00",
+            "moved_hours": 0.0
+          },
+          "kind": "logic",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 1,
+          "finish": {
+            "date": "2026-01-15 09:00",
+            "moved_hours": 9.0
+          },
+          "kind": "durations",
+          "milestones": [],
+          "ranking": {
+            "measured": 1,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [
+              {
+                "finish_hours": 9.0,
+                "milestones": [],
+                "subject": {
+                  "activity": "A2",
+                  "kind": "activity"
+                }
+              }
+            ],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-15 09:00",
+            "moved_hours": 0.0
+          },
+          "kind": "constraints",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        },
+        {
+          "edits": 0,
+          "finish": {
+            "date": "2026-01-15 09:00",
+            "moved_hours": 0.0
+          },
+          "kind": "other",
+          "milestones": [],
+          "ranking": {
+            "measured": 0,
+            "note": "Withheld effects can overlap and need not add up to the step's movement.",
+            "shown": [],
+            "unmeasured": 0
+          }
+        }
+      ]
+    }
+  ],
+  "schema": "totalfloat.attribution/1",
+  "unmatched_from": [],
+  "unmatched_to": []
+}

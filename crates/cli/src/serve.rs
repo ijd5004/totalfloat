@@ -134,6 +134,7 @@ pub fn api(app: Arc<App>) -> Router {
         .route("/api/1/history/log", get(write::log))
         .route("/api/1/history/show/{*at}", get(write::show))
         .route("/api/1/history/diff", get(write::diff))
+        .route("/api/1/history/attribute", get(write::attribute))
         .route("/api/1/history/proposals", get(write::proposals))
         .route("/api/1/history/export", get(write::export))
         .route("/api/1/history/revert", post(write::revert))
