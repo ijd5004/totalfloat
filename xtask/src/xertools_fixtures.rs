@@ -12,9 +12,8 @@ fn bytes(xer: &RawXer) -> Result<Vec<u8>, Box<dyn Error>> {
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn cases() -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
-    let source = include_bytes!("../../fixtures/xer/fresh-writer.xer");
-    let raw = raw::read(source.as_slice())?;
+fn cases(source: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
+    let raw = raw::read(source)?;
     let base = to_model(&raw).0.remove(0);
     let mut manifest = format!(
         "# Patch validation fixtures\n\nAuthored synthetic inputs, Apache-2.0, with no stored results.\nSource: `fixtures/xer/fresh-writer.xer`, SHA-256 `{}`. Every patch starts independently from that authored source.\n\n| File | Operation | SHA-256 | Results |\n|---|---|---|---|\n",
@@ -146,8 +145,9 @@ fn edit(model: &mut m::Schedule, name: &str) -> Result<&'static str, Box<dyn Err
         _ => Err("unknown validation case".into()),
     }
 }
-pub(crate) fn run(out: &Path) -> Result<(), Box<dyn Error>> {
-    let files = cases()?;
+pub(crate) fn run(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
+    let source = std::fs::read(root.join("fixtures/xer/fresh-writer.xer"))?;
+    let files = cases(&source)?;
     crate::generated::write(out, files)?;
     println!(
         "generated baseline and seven synthetic patch cases; application validation not run by this command"
@@ -157,16 +157,19 @@ pub(crate) fn run(out: &Path) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SOURCE: &[u8] = include_bytes!("../../fixtures/xer/fresh-writer.xer");
+
     #[test]
     fn committed_cases_regenerate_exactly() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/xer/validation/patches");
-        for (name, bytes) in cases().unwrap() {
+        for (name, bytes) in cases(SOURCE).unwrap() {
             assert_eq!(std::fs::read(root.join(&name)).unwrap(), bytes, "{name}");
         }
     }
     #[test]
     fn deletion_removes_all_task_references() {
-        let cases = cases().unwrap();
+        let cases = cases(SOURCE).unwrap();
         let raw = raw::read(cases["delete.xer"].clone()).unwrap();
         for table in raw.tables() {
             for field in ["task_id", "pred_task_id"] {

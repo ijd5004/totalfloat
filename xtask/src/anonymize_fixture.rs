@@ -22,8 +22,8 @@ fn bytes(xer: &RawXer) -> Result<Vec<u8>, Box<dyn Error>> {
     xer.write(&mut bytes)?;
     Ok(bytes)
 }
-fn generate() -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
-    let mut source = raw::read(include_bytes!("../../fixtures/xer/fresh-writer.xer").as_slice())?;
+fn generate(source: Vec<u8>) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
+    let mut source = raw::read(source)?;
     row(
         &mut source,
         "MEMOTYPE",
@@ -107,8 +107,9 @@ fn generate() -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
         ("MANIFEST.md".to_owned(), manifest.into_bytes()),
     ]))
 }
-pub(crate) fn run(out: &Path) -> Result<(), Box<dyn Error>> {
-    let files = generate()?;
+pub(crate) fn run(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
+    let source = std::fs::read(root.join("fixtures/xer/fresh-writer.xer"))?;
+    let files = generate(source)?;
     crate::generated::write(out, files)?;
     println!(
         "generated authored source and anonymized output; XER Tools validation not run by this command"
@@ -122,7 +123,8 @@ mod tests {
     fn supplemental_application_fixtures_regenerate_exactly() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../fixtures/xer/validation/anonymize-metadata");
-        for (name, bytes) in generate().unwrap() {
+        let source = include_bytes!("../../fixtures/xer/fresh-writer.xer");
+        for (name, bytes) in generate(source.to_vec()).unwrap() {
             assert_eq!(std::fs::read(root.join(&name)).unwrap(), bytes, "{name}");
         }
     }
