@@ -72,13 +72,10 @@ pub fn refuse_incomplete(
         } else {
             String::new()
         };
-        let lines: String = describe(raw, diagnostics, lost)
-            .iter()
-            .map(|line| format!("\n  {line}"))
-            .collect();
+        let lines = describe(raw, diagnostics, lost).join("\n  ");
         Err(CliError::new(
             "incomplete-network",
-            format!("{message}{listed}:{lines}"),
+            format!("{message}{listed}:\n  {lines}"),
             "correct each row listed where the file was made and export the file again, or use other projects alone",
         ))
     };
