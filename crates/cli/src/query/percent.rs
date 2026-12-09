@@ -4,9 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, PercentCompleteType, ResourceType, Schedule,
-};
+use totalfloat_model::{Activity, ActivityId, ActivityStatus, PercentCompleteType, Schedule};
 
 /// The columns this module fills.
 pub(super) const COLUMNS: [&str; 16] = [
@@ -70,12 +68,7 @@ pub(super) fn totals(schedules: &[&Schedule]) -> BTreeMap<ActivityId, Totals> {
             let a = &assignment.amounts;
             let held = out.entry(assignment.activity).or_default();
             held.assigned = true;
-            // A role alone has no resource type, so its units aren't counted.
-            let timed = assignment
-                .resource
-                .and_then(|r| schedule.resources.get(&r))
-                .is_some_and(|r| r.kind != ResourceType::Material);
-            if timed {
+            if schedule.counts_units(assignment) {
                 held.budgeted_units += a.budgeted_units.unwrap_or(0.0);
                 held.actual_units +=
                     a.actual_units.unwrap_or(0.0) + a.actual_overtime_units.unwrap_or(0.0);
@@ -113,11 +106,11 @@ fn duration_percent(a: &Activity) -> f64 {
 /// measure, so it's empty rather than a misleading zero, unless finished.
 fn units_percent(a: &Activity, totals: Option<&Totals>) -> Option<f64> {
     let held = totals.filter(|t| t.assigned)?;
-    let at_completion = held.actual_units + held.remaining_units;
-    if at_completion <= 0.0 {
-        return (a.status == ActivityStatus::Completed).then_some(100.0);
-    }
-    Some((held.actual_units / at_completion * 100.0).clamp(0.0, 100.0))
+    totalfloat_model::units_percent(
+        held.actual_units,
+        held.actual_units + held.remaining_units,
+        a.status == ActivityStatus::Completed,
+    )
 }
 
 const fn type_label(kind: PercentCompleteType) -> &'static str {

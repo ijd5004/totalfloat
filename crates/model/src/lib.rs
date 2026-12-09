@@ -49,7 +49,7 @@ pub use resource::{
     Amounts, Assignment, CURVE_POINTS, Resource, ResourceCurve, ResourceRate, ResourceRole, Role,
     RoleRate, SpreadSegment, TypedSpread, rate_in_force,
 };
-pub use schedule::{Diagnostic, EntityRef, Schedule};
+pub use schedule::{Diagnostic, EntityRef, Schedule, units_percent};
 pub use time::{
     Date, DateTime, MINUTES_PER_DAY, MINUTES_PER_HOUR, Minutes, ParseTimeError, TimeOfDay, Weekday,
 };

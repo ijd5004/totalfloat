@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, Amounts, DurationType, Minutes, PriceSource, RateType,
-    ResourceId, ResourceType, RoleId, Schedule,
+    ResourceId, RoleId, Schedule,
 };
 
 /// Six decimals for units and rates, and four for costs, as P6 stores them.
@@ -157,40 +157,10 @@ fn moved(was: &Amounts, now: &Amounts) -> String {
     said.join(", ")
 }
 
-/// Whether an assignment's units count toward units percent complete: those of
-/// a labor or nonlabor resource, which are hours. A material's units are in its
-/// own unit, and a role alone has no resource type (docs/rules/TF-004-units-percent-complete.md).
-pub(crate) fn counts_hours(schedule: &Schedule, resource: Option<ResourceId>) -> bool {
-    resource
-        .and_then(|r| schedule.resources.get(&r))
-        .is_some_and(|r| r.kind != ResourceType::Material)
-}
-
-/// Units percent complete: the actual units of the assignments that count,
-/// over their actual and remaining units. With no units to measure, finished
-/// work is 100 and other work `None`.
+/// Units percent complete, by the rule the model holds
+/// ([`Schedule::units_percent`]).
 pub(crate) fn units_percent(schedule: &Schedule, id: ActivityId) -> Option<f64> {
-    let (done, all) = schedule
-        .assignments
-        .values()
-        .filter(|a| a.activity == id && counts_hours(schedule, a.resource))
-        .fold((0.0, 0.0), |(done, all), a| {
-            let actual = a.amounts.actual_units.unwrap_or(0.0)
-                + a.amounts.actual_overtime_units.unwrap_or(0.0);
-            (
-                done + actual,
-                all + actual + a.amounts.remaining_units.unwrap_or(0.0),
-            )
-        });
-    let finished = schedule
-        .activities
-        .get(&id)
-        .is_some_and(|a| a.status == ActivityStatus::Completed);
-    if all > 0.0 {
-        Some((done / all * 100.0).clamp(0.0, 100.0))
-    } else {
-        finished.then_some(100.0)
-    }
+    schedule.units_percent(id)
 }
 
 /// The lowest units percent a progress edit can give an activity, to the
@@ -201,7 +171,7 @@ pub(crate) fn lowest_percent(schedule: &Schedule, id: ActivityId) -> Option<f64>
     schedule
         .assignments
         .values()
-        .filter(|a| a.activity == id && counts_hours(schedule, a.resource))
+        .filter(|a| a.activity == id && schedule.counts_units(a))
         .filter_map(|a| {
             let overtime = a.amounts.actual_overtime_units.unwrap_or(0.0);
             let total = a.amounts.actual_units.unwrap_or(0.0)
@@ -270,7 +240,7 @@ pub(crate) fn follow_units_percent(
     let counted: Vec<_> = schedule
         .assignments
         .values()
-        .filter(|a| a.activity == id && counts_hours(schedule, a.resource))
+        .filter(|a| a.activity == id && schedule.counts_units(a))
         .map(|a| (a.id, a.resource, a.role))
         .collect();
     let mut said = Vec::new();
@@ -373,7 +343,7 @@ pub(crate) fn follow_durations(
     let names: Vec<_> = schedule
         .assignments
         .values()
-        .filter(|a| a.activity == id && !(skip_counted && counts_hours(schedule, a.resource)))
+        .filter(|a| a.activity == id && !(skip_counted && schedule.counts_units(a)))
         .map(|a| (a.id, a.resource, a.role))
         .collect();
     for (assignment, resource, role) in names {

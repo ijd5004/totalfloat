@@ -2391,11 +2391,7 @@ fn assignment_warnings(schedule: &Schedule, edit: &Edit) -> Vec<String> {
                 .assignments
                 .values()
                 .filter(|a| a.activity == activity.id)
-                .all(|a| {
-                    a.resource
-                        .and_then(|r| schedule.resources.get(&r))
-                        .is_some_and(|r| r.kind != totalfloat_model::ResourceType::Material)
-                })
+                .all(|a| schedule.counts_units(a))
     };
     activities_named(edit)
         .into_iter()
