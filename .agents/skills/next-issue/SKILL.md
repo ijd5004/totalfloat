@@ -1,6 +1,6 @@
 ---
 name: next-issue
-description: Pick up the next agent-ready TotalFloat issue and carry it end to end (branch, implement, test, PR, CI, merge, update the status notes). Use when asked to work the next issue, continue the build, or run a build session, attended or unattended. Accepts an optional number N to work up to N issues in sequence.
+description: Pick up the next agent-ready TotalFloat issue and carry it end to end (branch, implement, test, record on the issue, PR, CI, merge). Use when asked to work the next issue, continue the build, or run a build session, attended or unattended. Accepts an optional number N to work up to N issues in sequence.
 ---
 
 # Work the next issue
