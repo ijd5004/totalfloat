@@ -178,6 +178,32 @@ describe("editing", () => {
     expect(editor.state().notice?.text).toBe("Took out abc1234567 (A1: original duration 40h -> 5d) as ffffffffff.");
   });
 
+  it("names what it undoes in the units shown, by the rows the change left, with any activity it added", async () => {
+    showUnits("days");
+    const added = { ...report("abc1234567"), applied: ["A10 added, 16h long, with no links yet"] };
+    const { api } = server(
+      () => json(added),
+      () =>
+        json({
+          schema: "totalfloat.history-revert/1",
+          reverted: `abc1234567${"0".repeat(54)}`,
+          recorded: { id: "f".repeat(64), short_id: "ffffffffff", branch: "main" },
+          replayed: [],
+          impact: null,
+        }),
+    );
+    const storage = new Map<string, string>([["totalfloat.preview-edits", "off"]]);
+    const store = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v) } as unknown as Storage;
+    const editor = new Editing(api, store);
+    editor.show({ rows: sample({ hours_per_day: [8, 8, 8] }), head: "h1", writable: true });
+    // A10 is only in the rows read once the change is recorded.
+    const after = sample({ code: ["A1", "A2", "A10"], hours_per_day: [8, 8, 8] });
+    editor.reloadWith(() => Promise.resolve({ rows: after, head: "h2", writable: true }));
+    await editor.commit([{ id: 1, column: "name", text: "Pour" }]);
+    await editor.undo();
+    expect(editor.state().notice?.text).toBe("Took out abc1234567 (A10 added, 2d long, with no links yet) as ffffffffff.");
+  });
+
   it("sends cells committed while a request is out once it's done, with what's pending", async () => {
     let answer: (response: Response) => void = () => {};
     const asked: Record<string, unknown>[] = [];

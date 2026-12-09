@@ -502,11 +502,12 @@ export class Editing {
     try {
       const { answer, head } = await this.api.edit(this.request(pending));
       const recorded = answer.recorded;
-      // In the units shown, as the undo names it later.
-      const what = answer.applied.map((line) => appliedText(line, this.page.rows, null)).join("; ") || "edits";
-      const made = recorded ? [...this.current.made, { id: recorded.id, short: recorded.short_id, what }] : this.current.made;
       // Keep the typed values showing until the fresh rows are.
       await this.reload(head);
+      // In the units shown, as the undo names it later, by the fresh rows,
+      // which hold any activity the edits added.
+      const what = answer.applied.map((line) => appliedText(line, this.page.rows, null)).join("; ") || "edits";
+      const made = recorded ? [...this.current.made, { id: recorded.id, short: recorded.short_id, what }] : this.current.made;
       this.idle({
         pending: null,
         values: NONE,
