@@ -280,6 +280,45 @@ fn a_start_to_start_link_with_a_negative_lag() {
     );
 }
 
+/// TF-043, item 7: with nothing to wait for, leveled dates are the early
+/// dates, a finish a link holds at a later moment of the same work position
+/// included.
+#[test]
+fn undelayed_work_keeps_its_early_dates() {
+    let mut s = project();
+    s.calendars
+        .insert(FIVE_DAY, calendar(1, "Five-day", &[1, 2, 3, 4, 5], (8, 17)));
+    s.calendars.insert(
+        SEVEN_DAY,
+        calendar(2, "Every hour", &[0, 1, 2, 3, 4, 5, 6], (0, 24)),
+    );
+    s.project.data_date = Some(at("2026-01-09 16:00"));
+    task(&mut s, 1, 1);
+    task(&mut s, 2, 1).calendar = SEVEN_DAY;
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::FinishOnOrAfter,
+        date: Some(at("2026-01-12 08:00")),
+    });
+    task(&mut s, 3, 1);
+    link(&mut s, 1, 1, 3, RelationshipType::FinishToFinish, 0);
+    link(&mut s, 2, 2, 3, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    // C finishes at Friday 17:00's work position, at Monday 08:00 as B does.
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-09 16:00", "2026-01-12 08:00")
+    );
+    for a in r.activities.values() {
+        assert_eq!(
+            (a.leveled_start, a.leveled_finish),
+            (a.values.early_start, a.values.early_finish)
+        );
+    }
+}
+
 /// TF-043, item 13: an activity that fits at no working minute refuses the
 /// project, naming a resource and a day it doesn't fit on at the last
 /// minute searched.

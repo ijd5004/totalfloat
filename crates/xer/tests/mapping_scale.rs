@@ -31,7 +31,9 @@ const RESOURCES: u64 = 200;
 // counts were checked unchanged.
 // The report keeps why each omitted row was left out (TF-012 item 7), none
 // here; the counts code is unchanged.
-const OUTPUT_DIGEST: u64 = 0x17aa_e5a4_6537_01d9;
+// Schedule options gained `leveling` (TF-043), which no file sets, so every
+// project's options print `leveling: Off`.
+const OUTPUT_DIGEST: u64 = 0x0995_301b_c52a_f9ef;
 
 /// FNV-1a over everything written, so the output needn't be held in memory.
 struct Digest(u64);

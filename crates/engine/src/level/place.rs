@@ -352,7 +352,17 @@ fn place(
             let Some(start) = mover.search((found.start, end), &profile, pool)? else {
                 return Err(refusal(a.id, &mover, end, &profile, pool)?);
             };
+            // Undelayed, it keeps a finish the forward pass put later on
+            // the clock at the same work position, as a finish link or
+            // constraint can.
             let finish = mover.finish(start)?;
+            let finish = if found.finish > finish
+                && calendar.work_between(finish, found.finish).get() == 0
+            {
+                found.finish
+            } else {
+                finish
+            };
             Dates {
                 start,
                 finish,
