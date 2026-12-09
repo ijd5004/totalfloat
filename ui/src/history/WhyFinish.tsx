@@ -199,6 +199,11 @@ export function WhyFinish({
     const bars = barsOf(attribution).filter(worthShowing);
     const at = finishesOf(attribution);
     const [fromDate, toDate] = moveText(finish.calculated_from, finish.calculated_to);
+    // From the earlier calculated finish to the later one: the steps, then the residual.
+    const moved =
+      finish.total_hours === null || finish.total_hours === undefined || finish.residual_hours === null || finish.residual_hours === undefined
+        ? null
+        : finish.total_hours + finish.residual_hours;
     let note: string | undefined;
     return (
       <div key={code} className="why-project">
@@ -228,8 +233,14 @@ export function WhyFinish({
         <ol className="why-steps" aria-label={`Steps for ${code}`}>
           <li className="why-step why-finish-row">
             <div className="why-row">
-              <span className="why-label">Finish</span>
-              <span className={`why-effect why-${wayOf(finish.total_hours)}`}>{movedWords(finish.total_hours, perDay)}</span>
+              <span className="why-label">
+                Finish
+                <span className="visually-hidden">
+                  {" "}
+                  {fromDate || "unknown"} to {toDate || "unknown"}
+                </span>
+              </span>
+              <span className={`why-effect why-${wayOf(moved)}`}>{movedWords(moved, perDay)}</span>
               <span />
               <span className="why-track" aria-hidden="true">
                 {at.from !== null && at.to !== null && (

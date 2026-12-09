@@ -81,7 +81,7 @@ describe("why the finish moved", () => {
     const rows = within(steps).getAllByRole("listitem");
     // Steps with no edits and no movement are left out.
     expect(rows.map((row) => row.querySelector(".why-label")?.textContent)).toEqual([
-      "Finish",
+      "Finish 13 Jan 26 to 16 Jan 26",
       "Progress",
       "Logic",
       "Durations",
@@ -90,7 +90,9 @@ describe("why the finish moved", () => {
     const effect = (k: number) => rows[k]?.querySelector(".why-effect")?.textContent;
     const edits = (k: number) => rows[k]?.querySelector(".why-edits")?.textContent;
     // Hours, as the sample rows don't say how long a day is.
-    expect(effect(0)).toBe("16 h later");
+    // The finish moved by the steps and the residual together, between the dates a screen reader hears.
+    expect(effect(0)).toBe("24 h later");
+    expect(rows[0]?.querySelector(".visually-hidden")).toBeTruthy();
     expect([effect(1), edits(1)]).toEqual(["8 h later", "2 edits"]);
     expect([effect(2), edits(2)]).toEqual(["8 h earlier", "1 edit"]);
     // The finish runs between its two diamonds.
