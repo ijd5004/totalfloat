@@ -5,13 +5,26 @@ use std::fmt;
 
 use crate::{
     Activity, ActivityCode, ActivityCodeId, ActivityCodeType, ActivityCodeTypeId, ActivityId,
-    Assignment, AssignmentId, Calendar, CalendarId, CalendarType, CodeScope, CostAccount,
-    CostAccountId, Expense, ExpenseCategory, ExpenseCategoryId, ExpenseId, NotebookTopic,
-    NotebookTopicId, Obs, ObsId, Project, ProjectCode, ProjectCodeId, ProjectCodeType,
-    ProjectCodeTypeId, ProjectId, Relationship, RelationshipId, Resource, ResourceCurve,
-    ResourceCurveId, ResourceId, Role, RoleId, UdfDataType, UdfSubject, UdfType, UdfTypeId,
-    UdfValue, Wbs, WbsId, Weekday, WorkInterval,
+    ActivityStatus, Assignment, AssignmentId, Calendar, CalendarId, CalendarType, CodeScope,
+    CostAccount, CostAccountId, Expense, ExpenseCategory, ExpenseCategoryId, ExpenseId,
+    NotebookTopic, NotebookTopicId, Obs, ObsId, Project, ProjectCode, ProjectCodeId,
+    ProjectCodeType, ProjectCodeTypeId, ProjectId, Relationship, RelationshipId, Resource,
+    ResourceCurve, ResourceCurveId, ResourceId, ResourceType, Role, RoleId, UdfDataType,
+    UdfSubject, UdfType, UdfTypeId, UdfValue, Wbs, WbsId, Weekday, WorkInterval,
 };
+
+/// Units percent complete from counted units: `actual` units, overtime
+/// included, over `at_completion`, actual plus remaining, from 0 to 100. With
+/// no units to measure, finished work is 100 and other work `None`
+/// (docs/rules/TF-004-units-percent-complete.md, item 2).
+#[must_use]
+pub fn units_percent(actual: f64, at_completion: f64, finished: bool) -> Option<f64> {
+    if at_completion > 0.0 {
+        Some((actual / at_completion * 100.0).clamp(0.0, 100.0))
+    } else {
+        finished.then_some(100.0)
+    }
+}
 
 /// One project and everything it references.
 ///
@@ -137,6 +150,42 @@ impl Schedule {
     pub fn is_external(&self, relationship: &Relationship) -> bool {
         relationship.predecessor_project != self.project.id
             || relationship.successor_project != self.project.id
+    }
+
+    /// Whether an assignment's units count toward units percent complete:
+    /// those of a labor or nonlabor resource, which are hours. A material's
+    /// units are in its own unit, and a role alone has no resource type
+    /// (docs/rules/TF-004-units-percent-complete.md, item 1).
+    #[must_use]
+    pub fn counts_units(&self, assignment: &Assignment) -> bool {
+        assignment
+            .resource
+            .and_then(|r| self.resources.get(&r))
+            .is_some_and(|r| r.kind != ResourceType::Material)
+    }
+
+    /// An activity's units percent complete, from the assignments whose units
+    /// count ([`Schedule::counts_units`]), by [`units_percent`]
+    /// (docs/rules/TF-004-units-percent-complete.md, item 2).
+    #[must_use]
+    pub fn units_percent(&self, id: ActivityId) -> Option<f64> {
+        let (actual, at_completion) = self
+            .assignments
+            .values()
+            .filter(|a| a.activity == id && self.counts_units(a))
+            .fold((0.0, 0.0), |(done, all), a| {
+                let actual = a.amounts.actual_units.unwrap_or(0.0)
+                    + a.amounts.actual_overtime_units.unwrap_or(0.0);
+                (
+                    done + actual,
+                    all + actual + a.amounts.remaining_units.unwrap_or(0.0),
+                )
+            });
+        let finished = self
+            .activities
+            .get(&id)
+            .is_some_and(|a| a.status == ActivityStatus::Completed);
+        units_percent(actual, at_completion, finished)
     }
 
     /// Integrity problems: references to entities that aren't in the

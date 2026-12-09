@@ -645,16 +645,18 @@ impl<'a> Patcher<'a> {
                 .values()
                 .filter(|a| !deleted.contains(&a.activity))
             {
-                // A role alone has no resource type, so it isn't counted.
-                let resource = a.resource.and_then(|r| s.resources.get(&r));
-                let columns = match resource.map(|r| r.kind) {
-                    Some(m::ResourceType::Labor) => {
-                        ["target_work_qty", "act_work_qty", "remain_work_qty"]
-                    }
-                    Some(m::ResourceType::Nonlabor) => {
-                        ["target_equip_qty", "act_equip_qty", "remain_equip_qty"]
-                    }
-                    _ => continue,
+                if !s.counts_units(a) {
+                    continue;
+                }
+                // Counted units are labor or nonlabor, each with its own columns.
+                let labor = a
+                    .resource
+                    .and_then(|r| s.resources.get(&r))
+                    .is_some_and(|r| r.kind == m::ResourceType::Labor);
+                let columns = if labor {
+                    ["target_work_qty", "act_work_qty", "remain_work_qty"]
+                } else {
+                    ["target_equip_qty", "act_equip_qty", "remain_equip_qty"]
                 };
                 let actual = a.amounts.actual_units.unwrap_or(0.0)
                     + a.amounts.actual_overtime_units.unwrap_or(0.0);
