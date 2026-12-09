@@ -654,7 +654,8 @@ fn last(path: &str, root: &str) -> String {
 }
 
 /// How an edit names the node at `path`: by its code, or by its `wbs_id`
-/// where another node has the code too, as edits find nodes.
+/// where another node has the code too and no node has the ID as a code, as
+/// edits find nodes.
 fn node_named(schedule: &Schedule, root: &str, path: &str) -> String {
     let code = last(path, root);
     let lower = code.to_lowercase();
@@ -665,8 +666,12 @@ fn node_named(schedule: &Schedule, root: &str, path: &str) -> String {
     if same.clone().count() < 2 {
         return code;
     }
+    // An ID another node has as its code would find that one: the code
+    // stays, which edits refuse as naming two nodes.
     same.find(|w| path_of(schedule, root, w).as_deref() == Some(path))
-        .map_or(code, |w| w.id.0.to_string())
+        .map(|w| w.id.0.to_string())
+        .filter(|id| !schedule.wbs.values().any(|w| w.code.to_lowercase() == *id))
+        .unwrap_or(code)
 }
 
 /// A node's path as the text writes it, or `None` if it doesn't reach the
