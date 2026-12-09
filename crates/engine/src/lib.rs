@@ -46,7 +46,23 @@ pub use spread::{
     spread,
 };
 
-use totalfloat_model::{RelationshipId, Schedule, ScheduleOptions};
+use totalfloat_model::{Activity, CalendarId, RelationshipId, Schedule, ScheduleOptions};
+
+/// The calendar `activity`'s dates run on: its own, or, for a
+/// resource-dependent activity, its resources' calendar (TF-028,
+/// `docs/rules/TF-028-resource-dependent-activities.md`).
+///
+/// # Errors
+///
+/// [`EngineError::InvalidInput`] for an assignment to a resource the schedule
+/// doesn't hold, and [`EngineError::Unsupported`] for a resource-dependent
+/// activity whose resources are on different calendars.
+pub fn activity_calendar(
+    schedule: &Schedule,
+    activity: &Activity,
+) -> Result<CalendarId, EngineError> {
+    cpm::calendar_of(schedule, activity)
+}
 
 /// Why a schedule couldn't be calculated.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -28,6 +28,7 @@ expression: stdout
 | Long lags | pass | 0.0%, limit 0% | 0 of 1 |
 | Start-to-finish relationships | pass | 0.0%, limit 0% | 0 of 1 |
 | Float lost to a calendar gap | pass | 0.0%, limit 5% | 0 of 2 |
+| Work on days its resources don't work | n/a | nothing to check | 0 of 0 |
 
 ### Logic
 

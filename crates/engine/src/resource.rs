@@ -5,7 +5,7 @@ use totalfloat_model::{Activity, ActivityId, ActivityType, CalendarId, Schedule}
 
 /// The calendar one activity of `schedule` runs on, for an activity read from
 /// another project.
-pub(super) fn calendar_of(
+pub(crate) fn calendar_of(
     schedule: &Schedule,
     activity: &Activity,
 ) -> Result<CalendarId, EngineError> {

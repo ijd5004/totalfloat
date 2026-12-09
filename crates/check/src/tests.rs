@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Assignment, AssignmentId, Calendar,
     CalendarId, CalendarType, Constraint, ConstraintType, DateTime, HoursPerPeriod, Minutes,
-    Project, ProjectId, Relationship, RelationshipId, RelationshipType, ResourceId, Schedule,
-    TimeOfDay, WbsId, WorkInterval, WorkWeek,
+    Project, ProjectId, Relationship, RelationshipId, RelationshipType, Resource, ResourceId,
+    ResourceType, RoleId, Schedule, TimeOfDay, WbsId, WorkInterval, WorkWeek,
 };
 
 use super::{Outcome, Thresholds, assess};
@@ -119,7 +119,7 @@ fn activity(s: &mut Schedule, n: u64) -> &mut Activity {
 fn a_clean_chain_passes_everything_it_can_measure() {
     let assessment = assess(&chain(60), &[], &Thresholds::default());
     assert_eq!(assessment.failed(), 0, "{:#?}", assessment.checks);
-    assert_eq!(assessment.checks.len(), 20);
+    assert_eq!(assessment.checks.len(), 21);
 }
 
 #[test]
@@ -515,4 +515,102 @@ fn a_count_exactly_at_its_limit_passes() {
     over.push("A7".to_owned());
     let check = super::share(("id", "name"), over, 100, 7.0);
     assert_eq!(check.outcome, Outcome::Fail);
+}
+
+/// One activity, A1, on a seven-day calendar from Friday 2026-01-09 to
+/// Monday 2026-01-12, with resource R1 on `calendar`.
+fn crew(calendar: Option<CalendarId>) -> Schedule {
+    let mut s = chain(1);
+    let mut seven = s.calendars[&CalendarId(1)].clone();
+    seven.id = CalendarId(2);
+    seven.name = "Seven-day".to_owned();
+    let shift = seven.work_week.0[1].clone();
+    seven.work_week = WorkWeek(std::array::from_fn(|_| shift.clone()));
+    s.calendars.insert(CalendarId(2), seven);
+    s.resources.insert(
+        ResourceId(1),
+        Resource {
+            id: ResourceId(1),
+            short_name: "R1".to_owned(),
+            name: "Crew".to_owned(),
+            kind: ResourceType::Labor,
+            calendar,
+            parent: None,
+            default_units_per_hour: None,
+            rates: Vec::new(),
+            default_cost_follows_units: false,
+            roles: Vec::new(),
+            udfs: BTreeMap::new(),
+            source: None,
+        },
+    );
+    let a = activity(&mut s, 1);
+    a.calendar = CalendarId(2);
+    a.stored.remaining_early_start = Some(at("2026-01-09 08:00"));
+    a.stored.remaining_early_finish = Some(at("2026-01-12 16:00"));
+    s
+}
+
+/// TF-043, item 9 (#93): with leveling off, `check` lists work on days its
+/// resources don't work.
+#[test]
+fn work_on_a_resource_s_weekend_is_listed_with_both_calendars() {
+    let s = crew(Some(CalendarId(1)));
+    let check = check(&s, "resource-calendar-days");
+    assert_eq!(check.outcome, Outcome::Fail);
+    assert_eq!((check.offenders, check.population), (1, 1));
+    assert_eq!(
+        check.listed,
+        ["A1 on Seven-day: R1 on Authored from 2026-01-10"]
+    );
+}
+
+#[test]
+fn work_within_the_resource_s_weekdays_passes() {
+    let mut s = crew(Some(CalendarId(1)));
+    let a = activity(&mut s, 1);
+    a.stored.remaining_early_start = Some(at("2026-01-05 08:00"));
+    a.stored.remaining_early_finish = Some(at("2026-01-07 16:00"));
+    let check = check(&s, "resource-calendar-days");
+    assert_eq!(check.outcome, Outcome::Pass);
+    assert_eq!((check.offenders, check.population), (0, 1));
+}
+
+#[test]
+fn a_resource_with_no_calendar_uses_the_project_default() {
+    let s = crew(None);
+    let check = check(&s, "resource-calendar-days");
+    assert_eq!(
+        check.listed,
+        ["A1 on Seven-day: R1 on Authored from 2026-01-10"]
+    );
+}
+
+#[test]
+fn an_assignment_to_a_role_alone_isn_t_counted() {
+    let mut s = crew(Some(CalendarId(1)));
+    let assignment = s.assignments.get_mut(&AssignmentId(1)).unwrap();
+    assignment.resource = None;
+    assignment.role = Some(RoleId(1));
+    let check = check(&s, "resource-calendar-days");
+    assert_eq!(check.outcome, Outcome::NotApplicable);
+    assert_eq!((check.offenders, check.population), (0, 0));
+}
+
+#[test]
+fn a_holiday_on_the_resource_s_calendar_is_listed() {
+    let mut s = crew(Some(CalendarId(3)));
+    let mut holiday = s.calendars[&CalendarId(1)].clone();
+    holiday.id = CalendarId(3);
+    holiday.name = "Crew".to_owned();
+    holiday
+        .exceptions
+        .insert("2026-01-07".parse().unwrap(), Vec::new());
+    s.calendars.insert(CalendarId(3), holiday);
+    let a = activity(&mut s, 1);
+    a.calendar = CalendarId(1);
+    a.stored.remaining_early_start = Some(at("2026-01-05 08:00"));
+    a.stored.remaining_early_finish = Some(at("2026-01-09 16:00"));
+    let check = check(&s, "resource-calendar-days");
+    assert_eq!(check.listed, ["A1 on Authored: R1 on Crew from 2026-01-07"]);
 }
