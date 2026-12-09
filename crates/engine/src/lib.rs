@@ -160,6 +160,10 @@ pub fn schedule(
 /// them open together: [`schedule_open_together`] with every project in
 /// `projects` open.
 ///
+/// With leveling on, the open projects are leveled as one network
+/// (`docs/rules/TF-043-resource-leveling.md`, item 19), so `projects` should
+/// hold only the projects opened together.
+///
 /// # Errors
 ///
 /// As [`schedule`], and also rejects a relationship whose other end isn't loaded.
@@ -186,6 +190,11 @@ pub fn schedule_with_projects(
 ///
 /// [`schedule_with_projects`] takes it as the latest early finish stored on the
 /// other projects' activities.
+///
+/// With leveling on, every project in `projects` counts as opened, and they
+/// are leveled as one network (`docs/rules/TF-043-resource-leveling.md`,
+/// item 19). Leveling is refused when `opened_finish` names other projects
+/// that `projects` doesn't hold, since their demand can't be counted.
 ///
 /// # Errors
 ///

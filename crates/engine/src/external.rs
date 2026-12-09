@@ -124,7 +124,12 @@ impl Context<'_> {
     }
 
     /// Progress Override drops a link that recorded progress has broken.
-    fn link_broken(&self, edge: &Relationship, pred: &Activity, succ: &Activity) -> bool {
+    pub(super) fn link_broken(
+        &self,
+        edge: &Relationship,
+        pred: &Activity,
+        succ: &Activity,
+    ) -> bool {
         self.options.out_of_sequence == OutOfSequenceMode::ProgressOverride
             && progress_impl::out_of_sequence(edge.kind, pred, succ)
     }
@@ -145,6 +150,23 @@ impl Context<'_> {
             "linked activity in another project has no stored dates",
         ))?;
         Ok((date, field))
+    }
+
+    /// Under leveling, the leveled date of an activity placed in another
+    /// project opened with this one, on the side a link reads, unless that
+    /// side has happened (TF-043, item 19).
+    fn leveled_other(&self, pred: &Activity, finish: bool) -> Option<(DateTime, DateField)> {
+        let happened = if finish {
+            pred.actual_finish.is_some()
+        } else {
+            pred.actual_start.is_some()
+        };
+        let &(start, end) = self.level.as_ref()?.others.get(&pred.id)?;
+        match (happened, finish) {
+            (true, _) => None,
+            (false, true) => Some((end, DateField::LeveledFinish)),
+            (false, false) => Some((start, DateField::LeveledStart)),
+        }
     }
 
     /// The date on the other end of a link out of this project. Started work
@@ -186,7 +208,10 @@ impl Context<'_> {
             if self.link_broken(edge, pred, a) {
                 continue;
             }
-            let (date, from_date) = Self::other_early(pred, ends(edge.kind).0)?;
+            let (date, from_date) = match self.leveled_other(pred, ends(edge.kind).0) {
+                Some(leveled) => leveled,
+                None => Self::other_early(pred, ends(edge.kind).0)?,
+            };
             let bound = self.lag_calendar(edge)?.add_work(date, edge.lag)?;
             let lag_calendar = self.options.lag_calendar;
             let cause = relationship(edge, edge.lag, true, from_date, lag_calendar);

@@ -5,15 +5,15 @@
 
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Links, Rows } from "../api";
+import type { Links, Rows, Summary } from "../api";
 import { selectedIn } from "../inspector/selected";
-import { hours } from "../grid/columns";
+import { lagDay, spanLabel } from "../inspector/spans";
 import type { View } from "../view";
 import { BOX, box, networkOf, rowIndex } from "./layout";
 
 const DEPTHS = [1, 2, 3] as const;
 
-export function NetworkPanel({ view, links, onClose }: { view: View; links: Links | null; onClose: () => void }) {
+export function NetworkPanel({ view, links, summary = null, onClose }: { view: View; links: Links | null; summary?: Summary | null; onClose: () => void }) {
   const [depth, setDepth] = useState<number>(2);
   const [selected, setSelected] = useState<{ id: number; rows: Rows } | null>(() => {
     const now = view.current();
@@ -99,7 +99,9 @@ export function NetworkPanel({ view, links, onClose }: { view: View; links: Link
                 </marker>
               </defs>
               {net.edges.map((edge) => {
-                const lag = edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${hours(edge.lagHours)}h`;
+                // In days of the link's lag calendar, as the inspector shows it, or in hours.
+                const lag =
+                  edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${spanLabel(edge.lagHours, lagDay(selected.rows, edge.from, edge.to, summary))}`;
                 return (
                   <g key={edge.link} className={edge.driving ? "network-link driving" : "network-link"}>
                     <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} markerEnd={edge.driving ? "url(#network-arrow-driving)" : "url(#network-arrow)"} />

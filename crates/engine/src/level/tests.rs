@@ -5,7 +5,9 @@
 
 use super::capacity::{Pool, Profile, demand, leveling_calendar, resource_calendars, uses};
 use super::fixture::*;
-use crate::{CalendarWarning, EngineError, Held, ScheduleResult, schedule};
+use crate::{
+    CalendarWarning, DateField, DateProvenance, EngineError, Held, ScheduleResult, schedule,
+};
 use proptest::prelude::*;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
@@ -478,23 +480,8 @@ fn a_leveling_calendar_with_no_working_time_is_refused() {
     );
 }
 
-/// TF-043: leveling several projects isn't implemented yet.
-#[test]
-fn leveling_several_projects_is_refused() {
-    let s = project();
-    let mut options = s.project.options.clone();
-    let other = project_with_id(2);
-    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
-        options.leveling = leveling;
-        assert!(matches!(
-            crate::schedule_with_projects(&s, &options, &[s.clone(), other.clone()]),
-            Err(EngineError::Unsupported(_))
-        ));
-    }
-}
-
-/// TF-043: leveling one of several projects open together is refused until
-/// it levels them as one network, even when only their finish is given.
+/// TF-043, item 19: a project opened with others that aren't loaded, known
+/// only by their finish, is refused: their demand can't be counted.
 #[test]
 fn leveling_with_other_projects_open_is_refused() {
     let mut s = project();
@@ -813,6 +800,470 @@ fn the_overload_report_s_order() {
             (1, day("2026-01-06"), vec![4, 5]),
             (2, day("2026-01-05"), vec![1, 3]),
         ]
+    );
+}
+
+/// What set a leveled date, and the explanation's lines.
+fn why(
+    s: &Schedule,
+    r: &ScheduleResult,
+    id: u64,
+    field: DateField,
+) -> (DateProvenance, Vec<String>) {
+    let cause = r.activities[&ActivityId(id)].provenance[&field].clone();
+    let explanation = crate::explain(s, r, ActivityId(id), field).unwrap();
+    (cause, explanation.lines())
+}
+
+/// TF-043, item 18: a leveled start set by a relationship records it, read
+/// from its predecessor's leveled finish, and the chain walks back through
+/// leveled dates.
+#[test]
+fn a_leveled_start_from_a_relationship() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    task(&mut s, 3, 8);
+    link(&mut s, 1, 2, 3, RelationshipType::FinishToStart, 0);
+    // A4 makes A1 the more critical, so it goes first.
+    task(&mut s, 4, 16);
+    link(&mut s, 2, 1, 4, RelationshipType::FinishToStart, 0);
+    let r = level(&s).unwrap();
+    let (cause, lines) = why(&s, &r, 3, DateField::LeveledStart);
+    assert!(matches!(
+        cause.driver(),
+        DateProvenance::Relationship {
+            from: ActivityId(2),
+            from_date: DateField::LeveledFinish,
+            ..
+        }
+    ));
+    assert_eq!(
+        lines,
+        [
+            "A3 leveled start 2026-01-07 08:00: FS from A2 leveled finish, moved from 2026-01-06 \
+             16:00 to working time on calendar 1",
+            "A2 leveled finish 2026-01-06 16:00: its leveled start and its duration",
+            "A2 leveled start 2026-01-06 08:00: waited for resource R1: a minute earlier it had \
+             no room on 2026-01-05, used by A1",
+        ]
+    );
+}
+
+/// TF-043, item 18: a start counted back from a finish link keeps the link
+/// as the finish's cause, so the chain reaches what drove it.
+#[test]
+fn a_finish_driven_start_keeps_its_driver() {
+    let mut s = project();
+    task(&mut s, 1, 8);
+    task(&mut s, 2, 4);
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-05 12:00", "2026-01-05 16:00")
+    );
+    let chain: Vec<_> = r
+        .driving_chain(ActivityId(2), DateField::LeveledStart)
+        .into_iter()
+        .map(|link| (link.activity.0, link.field))
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (2, DateField::LeveledStart),
+            (2, DateField::LeveledFinish),
+            (1, DateField::LeveledFinish),
+            (1, DateField::LeveledStart),
+        ]
+    );
+    assert_eq!(
+        r.activities[&ActivityId(1)].provenance[&DateField::LeveledStart],
+        DateProvenance::DataDate
+    );
+}
+
+/// TF-043, items 7 and 18: an as-late-as-possible activity held at its
+/// plain start explains it from the plain dates it was moved by.
+#[test]
+fn an_as_late_as_possible_floor_reads_plain_dates() {
+    let mut s = project();
+    // A1 slides to A2's early start, which A3 sets.
+    task(&mut s, 1, 4).primary_constraint = Some(Constraint {
+        kind: ConstraintType::AsLateAsPossible,
+        date: None,
+    });
+    task(&mut s, 2, 8);
+    task(&mut s, 3, 16);
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToStart, 0);
+    link(&mut s, 2, 3, 2, RelationshipType::FinishToStart, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-06 12:00", "2026-01-06 16:00")
+    );
+    let chain: Vec<_> = r
+        .driving_chain(ActivityId(1), DateField::LeveledStart)
+        .into_iter()
+        .map(|link| (link.activity.0, link.field))
+        .collect();
+    assert!(chain.contains(&(2, DateField::EarlyStart)), "{chain:?}");
+    let explanation = crate::explain(&s, &r, ActivityId(1), DateField::LeveledStart).unwrap();
+    assert!(
+        !matches!(explanation.origin(), Some(DateProvenance::Duration { .. })),
+        "{:?}",
+        explanation.lines()
+    );
+}
+
+/// TF-043, items 9 and 18: a start moved off the resource's day off puts
+/// the move down to the resource's calendar.
+#[test]
+fn a_move_off_a_resource_s_day_off_names_its_calendar() {
+    let mut s = project();
+    s.project.planned_start = Some(at("2026-01-10 08:00"));
+    s.project.data_date = s.project.planned_start;
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    s.activities.get_mut(&ActivityId(1)).unwrap().calendar = SEVEN_DAY;
+    let r = level(&s).unwrap();
+    assert_eq!(leveled(&r, 1).0, at("2026-01-12 08:00"));
+    assert_eq!(
+        r.activities[&ActivityId(1)].provenance[&DateField::LeveledStart],
+        DateProvenance::CalendarAdjustment {
+            unadjusted: at("2026-01-10 08:00"),
+            calendar: FIVE_DAY,
+            cause: Box::new(DateProvenance::DataDate),
+        }
+    );
+}
+
+/// TF-043, item 18: a leveled start held by one activity on the resource.
+#[test]
+fn a_leveled_start_held_by_one_activity() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    let r = level(&s).unwrap();
+    let (cause, lines) = why(&s, &r, 2, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::ResourceLimit {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+            using: vec![ActivityId(1)],
+        }
+    );
+    assert_eq!(cause.origin_code(), "resource-limit");
+    assert_eq!(
+        lines,
+        [
+            "A2 leveled start 2026-01-06 08:00: waited for resource R1: a minute earlier it had no \
+          room on 2026-01-05, used by A1"
+        ]
+    );
+    // A1 starts where its earliest start puts it.
+    let (cause, lines) = why(&s, &r, 1, DateField::LeveledStart);
+    assert_eq!(cause, DateProvenance::DataDate);
+    assert_eq!(lines, ["A1 leveled start 2026-01-05 08:00: data date"]);
+}
+
+/// TF-043, item 18: a leveled start held by two activities lists both.
+#[test]
+fn a_leveled_start_held_by_two_activities() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(2.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    crewed(&mut s, 3, 8, 2.0);
+    let r = level(&s).unwrap();
+    let (cause, lines) = why(&s, &r, 3, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::ResourceLimit {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+            using: vec![ActivityId(1), ActivityId(2)],
+        }
+    );
+    assert!(lines[0].ends_with("used by A1 and A2"), "{lines:?}");
+}
+
+/// TF-043, item 18: where two resources have no room the same day, the
+/// lowest resource ID is recorded.
+#[test]
+fn two_resources_without_room_record_the_lowest_id() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    resource(&mut s, 2, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    task(&mut s, 2, 8);
+    assign(&mut s, 2, 2, Some(2), 8.0);
+    task(&mut s, 3, 8);
+    assign(&mut s, 3, 3, Some(1), 8.0);
+    assign(&mut s, 4, 3, Some(2), 8.0);
+    let r = level(&s).unwrap();
+    let (cause, _) = why(&s, &r, 3, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::ResourceLimit {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+            using: vec![ActivityId(1)],
+        }
+    );
+}
+
+/// TF-043, items 14 and 18: under time-limited leveling, a start placed at
+/// its late start over the limit says so.
+#[test]
+fn a_time_limited_start_at_the_late_start() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    let r = level_by(&s, Leveling::TimeLimited).unwrap();
+    let (cause, lines) = why(&s, &r, 2, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::LateStartReached {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+        }
+    );
+    assert_eq!(cause.origin_code(), "late-start-reached");
+    assert_eq!(
+        lines,
+        [
+            "A2 leveled start 2026-01-05 08:00: fit at no working minute up to its late start: \
+         resource R1 is over its limit on 2026-01-05"
+        ]
+    );
+}
+
+/// TF-043, items 9, 16 and 18: a leveled finish moved out by a resource
+/// calendar records its duration on the leveling calendar, and `explain`
+/// gives its calendar warning.
+#[test]
+fn a_leveled_finish_moved_out_by_a_resource_calendar() {
+    let mut s = project();
+    s.project.planned_start = Some(at("2026-01-09 08:00"));
+    s.project.data_date = s.project.planned_start;
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 24, 1.0);
+    s.activities.get_mut(&ActivityId(1)).unwrap().calendar = SEVEN_DAY;
+    let r = level(&s).unwrap();
+    let (cause, lines) = why(&s, &r, 1, DateField::LeveledFinish);
+    assert_eq!(
+        cause,
+        DateProvenance::Duration {
+            from_date: DateField::LeveledStart
+        }
+    );
+    assert_eq!(
+        lines,
+        [
+            "A1 leveled finish 2026-01-13 16:00: its leveled start and its duration",
+            "A1 leveled start 2026-01-09 08:00: data date",
+            "calendar warning: A1 skips 2026-01-10, a day its calendar Seven-day works and \
+             resource R1's calendar Five-day doesn't",
+        ]
+    );
+    // The plain dates' explanations give no warning.
+    let plain = crate::explain(&s, &r, ActivityId(1), DateField::EarlyFinish).unwrap();
+    assert_eq!(plain.warnings.len(), 0);
+}
+
+/// Writes `s`'s plain CPM results into its activities, as scheduling
+/// projects together does, so a link from another project can read them.
+fn store(s: &mut Schedule) {
+    let r = schedule(s, &s.project.options).unwrap();
+    for (id, a) in &mut s.activities {
+        a.stored = r.activities[id].values.clone();
+    }
+}
+
+/// Links `pred` in project `from` to `succ` in `s`.
+fn cross_link(s: &mut Schedule, id: u64, (from, pred): (u64, u64), succ: u64) {
+    link(s, id, pred, succ, RelationshipType::FinishToStart, 0);
+    s.relationships
+        .get_mut(&totalfloat_model::RelationshipId(id))
+        .unwrap()
+        .predecessor_project = totalfloat_model::ProjectId(from);
+}
+
+/// Levels `s` opened with `projects`.
+fn level_with(s: &Schedule, projects: &[Schedule]) -> ScheduleResult {
+    let mut options = s.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    crate::schedule_with_projects(s, &options, projects).unwrap()
+}
+
+/// Project 1 with A1 on resource R1, and project 2 with A101 on it.
+fn two_projects() -> (Schedule, Schedule) {
+    let mut p1 = project();
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut p1, 1, 8, 1.0);
+    let mut p2 = project_with_id(2);
+    resource(&mut p2, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut p2, 101, 8);
+    assign(&mut p2, 101, 101, Some(1), 8.0);
+    (p1, p2)
+}
+
+/// TF-043, item 19: two projects opened together share a resource, and work
+/// in one waits for work in the other.
+#[test]
+fn two_projects_share_a_resource() {
+    let (mut p1, mut p2) = two_projects();
+    store(&mut p1);
+    store(&mut p2);
+    let all = [p1.clone(), p2.clone()];
+    let r1 = level_with(&p1, &all);
+    let r2 = level_with(&p2, &all);
+    assert_eq!(
+        leveled(&r1, 1),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
+    assert_eq!(
+        leveled(&r2, 101),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+    // Each project's leveled finish comes from its own work.
+    assert_eq!(r1.project.leveled_finish, Some(at("2026-01-05 16:00")));
+    assert_eq!(r2.project.leveled_finish, Some(at("2026-01-06 16:00")));
+    let (cause, _) = why(&p2, &r2, 101, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::ResourceLimit {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+            using: vec![ActivityId(1)],
+        }
+    );
+}
+
+/// TF-043, item 19: a link between projects carries a resource delay
+/// upstream through to the other project.
+#[test]
+fn a_link_between_projects_carries_a_delay() {
+    let mut p1 = project();
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut p1, 1, 8, 1.0);
+    crewed(&mut p1, 2, 8, 1.0);
+    store(&mut p1);
+    let mut p2 = project_with_id(2);
+    task(&mut p2, 101, 8);
+    cross_link(&mut p2, 1, (1, 2), 101);
+    store_with(&mut p2, &[p1.clone()]);
+    let all = [p1.clone(), p2.clone()];
+    let r1 = level_with(&p1, &all);
+    let r2 = level_with(&p2, &all);
+    assert_eq!(
+        leveled(&r1, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+    assert_eq!(
+        r2.activities[&ActivityId(101)].values.early_start,
+        Some(at("2026-01-06 08:00"))
+    );
+    assert_eq!(
+        leveled(&r2, 101),
+        dates("2026-01-07 08:00", "2026-01-07 16:00")
+    );
+    let (cause, _) = why(&p2, &r2, 101, DateField::LeveledStart);
+    assert!(matches!(
+        cause.driver(),
+        DateProvenance::Relationship {
+            from: ActivityId(2),
+            from_date: DateField::LeveledFinish,
+            ..
+        }
+    ));
+}
+
+/// [`store`] for a project linked to others.
+fn store_with(s: &mut Schedule, others: &[Schedule]) {
+    let r = crate::schedule_with_projects(s, &s.project.options, others).unwrap();
+    for (id, a) in &mut s.activities {
+        a.stored = r.activities[id].values.clone();
+    }
+}
+
+/// TF-043, item 19: demand from a project that isn't opened isn't counted.
+#[test]
+fn demand_from_a_project_that_isnt_opened_isnt_counted() {
+    let (mut p1, mut p2) = two_projects();
+    store(&mut p1);
+    store(&mut p2);
+    // Project 3 uses R1 all Monday, but isn't opened.
+    let mut p3 = project_with_id(3);
+    resource(&mut p3, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut p3, 201, 8);
+    assign(&mut p3, 201, 201, Some(1), 8.0);
+    let opened = [p1.clone(), p2.clone()];
+    let r2 = level_with(&p2, &opened);
+    assert_eq!(leveled(&r2, 101).0, at("2026-01-06 08:00"));
+    let r1 = level_with(&p1, &opened);
+    assert_eq!(leveled(&r1, 1).0, at("2026-01-05 08:00"));
+}
+
+/// TF-043, item 19: the result is the same whichever project is listed
+/// first, and each project keeps its own data date.
+#[test]
+fn the_order_projects_are_listed_in_doesnt_matter() {
+    let (mut p1, mut p2) = two_projects();
+    // Project 2's data date is Tuesday.
+    p2.project.planned_start = Some(at("2026-01-06 08:00"));
+    p2.project.data_date = p2.project.planned_start;
+    crewed(&mut p1, 2, 8, 1.0);
+    store(&mut p1);
+    store(&mut p2);
+    let forward = [p1.clone(), p2.clone()];
+    let backward = [p2.clone(), p1.clone()];
+    for s in [&p1, &p2] {
+        assert_eq!(level_with(s, &forward), level_with(s, &backward));
+    }
+    // A1 and A2 have the earliest late start, Monday, and go first; A101
+    // can't start before its project's Tuesday data date, and waits for A2.
+    let r1 = level_with(&p1, &forward);
+    let r2 = level_with(&p2, &forward);
+    assert_eq!(leveled(&r1, 1).0, at("2026-01-05 08:00"));
+    assert_eq!(leveled(&r1, 2).0, at("2026-01-06 08:00"));
+    assert_eq!(leveled(&r2, 101).0, at("2026-01-07 08:00"));
+    assert_eq!(
+        r2.activities[&ActivityId(101)].values.early_start,
+        Some(at("2026-01-06 08:00"))
+    );
+}
+
+/// TF-043, item 19: a loop of links between projects opened together is
+/// refused, naming the loop.
+#[test]
+fn a_loop_between_projects_is_refused() {
+    let (mut p1, mut p2) = two_projects();
+    cross_link(&mut p2, 1, (1, 1), 101);
+    cross_link(&mut p1, 2, (2, 101), 1);
+    // Stored dates, as a file holds them, stand in for each other end.
+    for s in [&mut p1, &mut p2] {
+        for a in s.activities.values_mut() {
+            a.stored.early_start = Some(at("2026-01-05 08:00"));
+            a.stored.early_finish = Some(at("2026-01-05 16:00"));
+        }
+    }
+    let all = [p1.clone(), p2.clone()];
+    let mut options = p1.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    assert!(crate::schedule_with_projects(&p1, &p1.project.options, &all).is_ok());
+    assert_eq!(
+        crate::schedule_with_projects(&p1, &options, &all),
+        Err(EngineError::Cycle(vec![
+            ActivityId(101),
+            ActivityId(1),
+            ActivityId(101)
+        ]))
     );
 }
 

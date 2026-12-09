@@ -127,7 +127,7 @@ The **Network** view (Alt+Shift+W) shows every activity the grid shows. Activiti
 
 ## A portfolio
 
-`totalfloat serve plan.portfolio.toml` serves a portfolio file ([Keep projects in an EPS](portfolio.md)): its first schedule is shown, and the project picker (click the project's name, or Alt+Shift+E) shows the EPS, each node's and project's figures, and a capacity chart by resource. Click a project to show its schedule. A portfolio's schedules are shown read-only. `GET /api/1/portfolio` gives `portfolio show` as JSON with each file calculated as the grid shows it, `GET /api/1/portfolio/capacity?by=month` gives `portfolio capacity`, and `POST /api/1/portfolio/open` with `{"file": "plant.xer"}` shows another of its files.
+`totalfloat serve plan.portfolio.toml` serves a portfolio file ([Keep projects in an EPS](portfolio.md)): its first schedule is shown, and the project picker (click the project's name, or Alt+Shift+E) shows the EPS, each node's and project's figures, and a capacity chart by resource. Click a project to show its schedule. A portfolio's schedules are shown read-only. `GET /api/1/portfolio` gives `portfolio show` as JSON with each file calculated as the grid shows it, `GET /api/1/portfolio/capacity?by=month` gives `portfolio capacity` with each file calculated the same way, and `POST /api/1/portfolio/open` with `{"file": "plant.xer"}` shows another of its files.
 
 ## Resource usage
 
@@ -158,7 +158,7 @@ On a history store, the **History** view (Alt+H) lists the changes on every bran
 
 A graph beside the list draws the store. Each branch is a line in its own colour, with its name on the change at its head; the checked-out branch takes the first lane, and the others follow by name. Each change is a dot on its branch's line. A branch's line starts at the change it was made from, and a merge is a line joining the branch merged in to the branch it was merged into. A baseline is a label on the change it was taken at. With **Show proposals, waiting and decided** ticked, proposals are hollow dots off their branch, joined to it by a dashed line. The changes of a branch deleted after it was merged keep a grey line with no name.
 
-Click a change, or its dot, to see what it did and the finish it gave. Then you can:
+Click a change, or its dot, to see what it did and the finish it gave. Durations and lags in what it did are in days of each activity's calendar, or in hours when you show hours, as they are in Review, the status bar after Ctrl+Z, and the network views. `totalfloat edit` on the command line gives them in hours. Then you can:
 
 - **Compare with now**: what changed from that point to the branch as it is;
 - **Branch from here** or **Baseline from here**, with a name;
@@ -171,7 +171,7 @@ Under a comparison, **Why the finish moved** (Alt+W) shows how progress and each
 
 The branch in the title bar is a menu: pick another branch to switch to it, or create one from what's shown and switch to it. If `serve` was given a branch (`plant.tfdb@main`), the page stays on that branch; serve the store itself to follow switches.
 
-**Merge** beside another branch brings its edits into the branch shown. It first previews what the merge would change on the branch shown, from a dry run of the merge, so work done on the branch shown since the other was made isn't listed as undone. When the branch shown has no changes of its own, merging moves it to the other's head, and the preview shows how the two heads differ. **Merge** then replays the other branch's edits and records a merge change, with an optional message. If both branches changed the same thing differently, the preview lists each clash with both values and the changes that set them, clicking one selects its activity, and there's nothing to merge until one side changes.
+**Merge** beside another branch brings its edits into the branch shown. It first previews what the merge would change on the branch shown, from a dry run of the merge, so work done on the branch shown since the other was made isn't listed as undone. When the branch shown has no changes of its own, merging moves it to the other's head, and the preview shows how the two heads differ. **Merge** then replays the other branch's edits and records a merge change, with an optional message. Left empty, the message is what the box shows, such as "Merge what-if". If both branches changed the same thing differently, the preview lists each clash with both values and the changes that set them, clicking one selects its activity, and there's nothing to merge until one side changes.
 
 ## Printing
 

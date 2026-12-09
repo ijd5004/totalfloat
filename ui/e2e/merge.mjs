@@ -1,7 +1,8 @@
 // Merging a branch from the app, in a real browser, through playwright-cli,
 // against a store made from a synthetic fixture:
 //   - a clean merge, onto a main that moved on after the branch was made,
-//     previews only the branch's edit and records a merge changeset on main;
+//     previews only the branch's edit and records a merge changeset on main,
+//     with the message the empty box shows, "Merge what-if";
 //   - a merge where both branches changed the same duration lists the clash,
 //     with both values, before anything is merged, and leaves both branches
 //     as they were.
@@ -154,6 +155,7 @@ try {
   click(".merge-dialog button.primary");
   check("the merge is recorded", waitFor(`${NOTICE}.startsWith("Merged what-if into main as ")`), evaluate(NOTICE));
   check("as a merge changeset on main", log().length === before + 1 && /\bmerge\b/.test(log()[0]), log()[0]);
+  check("with the message the empty box showed", / merge {2}Merge what-if$/.test(log()[0] ?? ""), log()[0]);
   check(
     "and the grid shows both sides",
     waitFor(`${cellIs("A3", "Original (d)")} === "5" && ${cellIs("A1", "Activity name")} === "Mobilise" && ${cellIs("A5", "Original (d)")} === "1"`),

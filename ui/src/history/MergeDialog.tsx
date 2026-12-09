@@ -161,10 +161,11 @@ export function MergeDialog({
     setBusy(true);
     setOutcome(null);
     try {
-      const reason = message.trim();
+      // An empty box records what it showed: `Merge <branch>`.
+      const reason = message.trim() || `Merge ${from}`;
       const { answer } = await api.merge({
         branch: from,
-        ...(reason ? { reason } : {}),
+        reason,
         // Guarded by the head the preview shown was made at.
         ...(made?.head ? { head: made.head } : {}),
       });

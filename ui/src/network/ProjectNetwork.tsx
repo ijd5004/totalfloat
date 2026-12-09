@@ -6,9 +6,9 @@
 
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Links, Rows } from "../api";
+import type { Links, Rows, Summary } from "../api";
 import { selectedIn } from "../inspector/selected";
-import { hours } from "../grid/columns";
+import { lagDay, spanLabel } from "../inspector/spans";
 import type { Arranged } from "../grid/model";
 import type { View } from "../view";
 import { BOX, box } from "./layout";
@@ -42,10 +42,13 @@ function selectedBy(view: View): number | null {
 export function ProjectNetwork({
   view,
   links,
+  summary = null,
   onNeighbourhood,
 }: {
   view: View;
   links: Links | null;
+  /** For each project's lag calendar, which counts a lag's days. */
+  summary?: Summary | null;
   /** Opens the side panel's network around the selection instead. */
   onNeighbourhood: () => void;
 }) {
@@ -187,7 +190,9 @@ export function ProjectNetwork({
                 </marker>
               </defs>
               {near.edges.map((edge) => {
-                const lag = edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${hours(edge.lagHours)}h`;
+                // In days of the link's lag calendar, as the inspector shows it, or in hours.
+                const lag =
+                  edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${spanLabel(edge.lagHours, lagDay(shown.rows, edge.from, edge.to, summary))}`;
                 // Labels of several links into one box would print over each other: those say it on hover.
                 const alone = (shape?.incoming.get(edge.to) ?? 0) <= 1;
                 return (

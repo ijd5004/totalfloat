@@ -146,6 +146,17 @@ pub fn read_keeping(path: &Path) -> Result<Portfolio, CliError> {
     read_with(path, true, false)
 }
 
+/// [`read_calculated`], keeping the schedules as calculated, so capacity
+/// spreads demand over the dates the roll-ups show. A file or project the
+/// engine can't calculate keeps the schedules it stores.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_calculated_keeping(path: &Path) -> Result<Portfolio, CliError> {
+    read_with(path, true, true)
+}
+
 fn read_with(path: &Path, keep: bool, calculate: bool) -> Result<Portfolio, CliError> {
     let text = std::fs::read_to_string(path).map_err(|e| {
         CliError::new(
@@ -194,11 +205,18 @@ fn read_with(path: &Path, keep: bool, calculate: bool) -> Result<Portfolio, CliE
     }
     let nodes = tree(&file.eps, &ids, &text, &mut problems);
     let base = path.parent().unwrap_or(Path::new(""));
-    let (projects, loaded) = place(&file.project, (base, &ids, calculate), &text, &mut problems);
+    let (projects, loaded, mut calculations) =
+        place(&file.project, (base, &ids, calculate), &text, &mut problems);
     let files = if keep {
         loaded
             .into_iter()
-            .filter_map(|(id, read)| Some((id, read.ok()?)))
+            .filter_map(|(id, read)| {
+                let mut read = read.ok()?;
+                if let Some(Some((calculated, _))) = calculations.remove(&id) {
+                    calculated_into(&mut read.schedules, calculated);
+                }
+                Some((id, read))
+            })
             .collect()
     } else {
         BTreeMap::new()
@@ -218,15 +236,33 @@ fn read_with(path: &Path, keep: bool, calculate: bool) -> Result<Portfolio, CliE
 /// critical, or `None` where it couldn't calculate them.
 type Calculation = Option<(Vec<Schedule>, BTreeSet<ActivityId>)>;
 
-/// Each project entry's projects, read from their files and checked, and
-/// the files read, by [`identity`]. With `calculate`, each file is
-/// calculated once and its projects' figures are the engine's.
+/// Each project of `schedules` the engine calculated, replaced by its
+/// calculation; the rest stay as stored.
+fn calculated_into(schedules: &mut [Schedule], calculated: Vec<Schedule>) {
+    for done in calculated {
+        if let Some(at) = schedules
+            .iter_mut()
+            .find(|s| s.project.id == done.project.id)
+        {
+            *at = done;
+        }
+    }
+}
+
+/// Each project entry's projects, read from their files and checked, the
+/// files read, and their calculations, by [`identity`]. With `calculate`,
+/// each file is calculated once and its projects' figures are the engine's.
+#[allow(clippy::type_complexity, reason = "a private triple")]
 fn place(
     entries: &[EntryIn],
     (base, ids, calculate): (&Path, &BTreeMap<String, &NodeIn>, bool),
     text: &str,
     problems: &mut Vec<String>,
-) -> (Vec<Placed>, BTreeMap<String, Result<Loaded, CliError>>) {
+) -> (
+    Vec<Placed>,
+    BTreeMap<String, Result<Loaded, CliError>>,
+    BTreeMap<String, Calculation>,
+) {
     let at = |span: std::ops::Range<usize>| line_of(text, span.start);
     let mut loaded: BTreeMap<String, Result<Loaded, CliError>> = BTreeMap::new();
     let mut calculations: BTreeMap<String, Calculation> = BTreeMap::new();
@@ -326,7 +362,7 @@ fn place(
             });
         }
     }
-    (projects, loaded)
+    (projects, loaded, calculations)
 }
 
 /// One file however its path is written: the canonical path, keeping a

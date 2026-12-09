@@ -1,8 +1,8 @@
 //! Why each computed date is what it is.
 
 use totalfloat_model::{
-    ActivityId, CalendarId, ConstraintType, DateTime, LagCalendar, Minutes, RelationshipId,
-    RelationshipType,
+    ActivityId, CalendarId, ConstraintType, Date, DateTime, LagCalendar, Minutes, RelationshipId,
+    RelationshipType, ResourceId,
 };
 
 /// A date the engine computes for an activity.
@@ -28,6 +28,12 @@ pub enum DateField {
     ActualStart,
     /// XER: `TASK.act_end_date`. An input, kept so a chain can end on it.
     ActualFinish,
+    /// The start leveling gives the activity (TF-043, item 17). Not stored
+    /// in files.
+    LeveledStart,
+    /// The finish leveling gives the activity (TF-043, item 17). Not stored
+    /// in files.
+    LeveledFinish,
 }
 
 /// What controlled a computed date.
@@ -98,6 +104,28 @@ pub enum DateProvenance {
     LoeSpan,
     /// The span of a WBS summary activity's members.
     WbsSummarySpan,
+    /// Leveling delayed the start for room on a resource (TF-043, item 18):
+    /// started at the working minute before its leveled start, the activity
+    /// had no room on `resource` on `day`, the first day of its work without
+    /// room, and the lowest resource ID on it.
+    ResourceLimit {
+        /// The resource.
+        resource: ResourceId,
+        /// The day.
+        day: Date,
+        /// The activities using the resource that day, in ID order.
+        using: Vec<ActivityId>,
+    },
+    /// Under time-limited leveling, the activity fit at no working minute up
+    /// to its late start and went over a limit (TF-043, items 14 and 18): at
+    /// its start, `resource` is over its limit on `day`, the first such day,
+    /// and the lowest resource ID on it.
+    LateStartReached {
+        /// The resource.
+        resource: ResourceId,
+        /// The day.
+        day: Date,
+    },
     /// `cause` gave a time the calendar doesn't work, so the date moved.
     CalendarAdjustment {
         /// The time before moving to working time.
@@ -130,6 +158,8 @@ impl DateProvenance {
             Self::Duration { .. } => "duration",
             Self::LoeSpan => "level-of-effort-span",
             Self::WbsSummarySpan => "wbs-summary-span",
+            Self::ResourceLimit { .. } => "resource-limit",
+            Self::LateStartReached { .. } => "late-start-reached",
             Self::CalendarAdjustment { .. } => "calendar-adjustment",
         }
     }

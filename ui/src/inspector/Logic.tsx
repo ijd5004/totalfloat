@@ -175,6 +175,9 @@ function AddLink({
   };
   const onEnter = (event: React.KeyboardEvent) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    // Ctrl+Enter (Cmd+Enter on a Mac) is the app's Apply edits: it applies
+    // the edits waiting and adds nothing, so what's typed stays to add after.
+    if (event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     add();
   };

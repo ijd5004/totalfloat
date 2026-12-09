@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use totalfloat_engine::{EngineError, ScheduleResult, schedule};
+use totalfloat_engine::{
+    DateField, DateProvenance, EngineError, ScheduleResult, schedule, schedule_with_projects,
+};
 use totalfloat_model::{ActivityStatus, ActivityType, ConstraintType, Leveling, Schedule};
 
 /// Whether some assigned resource has a maximum units per hour.
@@ -70,6 +72,79 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
         result.project.leveled_finish >= plain.project.network_finish,
         "file {index}: leveling finished the project before its CPM finish"
     );
+    // Every leveled date records what set it (TF-043, item 18); a sample
+    // is explained, since a long project's chains are long.
+    for &id in result.activities.keys().take(EXPLAINED) {
+        for field in [DateField::LeveledStart, DateField::LeveledFinish] {
+            let explained = totalfloat_engine::explain(project, result, id, field);
+            // A chain ends at what started it, never inside an activity.
+            assert!(
+                explained.is_ok_and(|e| !e.steps.is_empty()
+                    && !matches!(e.origin(), Some(DateProvenance::Duration { .. }))),
+                "file {index}: a leveled date with no explanation, or one that loops"
+            );
+        }
+    }
+}
+
+/// Activities explained per leveled project.
+const EXPLAINED: usize = 200;
+
+/// Projects leveled and refused, by leveling value and reason.
+type Tally<'t> = (
+    &'t mut BTreeMap<String, usize>,
+    &'t mut BTreeMap<String, usize>,
+);
+
+/// A file's lowest-ID project with resource limits, leveled with every
+/// project in the file opened together (TF-043, item 19): leveled, or
+/// refused with a named reason.
+fn together(index: usize, projects: &[Schedule], (leveled, refused): Tally<'_>) {
+    let Some(project) = projects
+        .iter()
+        .filter(|p| has_limits(p))
+        .min_by_key(|p| p.project.id)
+    else {
+        return;
+    };
+    let options = project.project.options.clone();
+    let Ok(plain) = schedule_with_projects(project, &options, projects) else {
+        return;
+    };
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        let mut options = options.clone();
+        options.leveling = leveling;
+        let began = Instant::now();
+        match schedule_with_projects(project, &options, projects) {
+            Ok(result) => {
+                check(index, project, &plain, &result);
+                *leveled.entry(format!("together {leveling:?}")).or_default() += 1;
+                eprintln!(
+                    "file {index}: {leveling:?} leveled {} projects together in {:.1?}",
+                    projects.len(),
+                    began.elapsed()
+                );
+            }
+            Err(error) => {
+                assert!(
+                    !(leveling == Leveling::TimeLimited
+                        && matches!(error, EngineError::NoRoom { .. })),
+                    "file {index}: time-limited leveling together refused for room"
+                );
+                assert!(
+                    !matches!(error, EngineError::InvalidInput(_)),
+                    "file {index}: leveling together failed without a named reason: {error}"
+                );
+                eprintln!(
+                    "file {index}: {leveling:?} refused together: {}",
+                    reason(&error)
+                );
+                *refused
+                    .entry(format!("together {leveling:?}: {}", reason(&error)))
+                    .or_default() += 1;
+            }
+        }
+    }
 }
 
 #[test]
@@ -93,7 +168,11 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
         let Ok(raw) = totalfloat_xer::raw::read(std::fs::read(file).unwrap()) else {
             continue;
         };
-        for project in totalfloat_xer::to_model(&raw).0 {
+        let projects = totalfloat_xer::to_model(&raw).0;
+        if projects.len() > 1 {
+            together(index, &projects, (&mut leveled, &mut refused));
+        }
+        for project in projects {
             if !has_limits(&project) {
                 continue;
             }

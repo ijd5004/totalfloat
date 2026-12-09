@@ -105,6 +105,27 @@ describe("adding a link in the inspector", () => {
     await settle();
   });
 
+  it("leaves Ctrl+Enter and Cmd+Enter to Apply edits, adding nothing and saying nothing", async () => {
+    const { sent } = on("A2");
+    const field = screen.getByRole("combobox", { name: /^Add successor/ });
+    field.focus();
+    // Empty: not prevented, so the app's Apply edits takes it, and no error shows.
+    expect(fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field.closest(".inspector-add")?.classList.contains("refused")).toBe(false);
+    // With an activity typed: still only Apply edits; it stays typed, to add with Enter.
+    fireEvent.change(field, { target: { value: "A4" } });
+    expect(fireEvent.keyDown(field, { key: "Enter", metaKey: true })).toBe(true);
+    const lag = screen.getByRole("textbox", { name: "Lag of the new successor's link" });
+    expect(fireEvent.keyDown(lag, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(sent).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((field as HTMLInputElement).value).toBe("A4");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(sent.at(-1)?.map((c) => c.edit)).toEqual([{ op: "add_link", predecessor: "A2", successor: "A4", link_type: "FS" }]);
+    await settle();
+  });
+
   it("takes the type and lag after Tab, and adds a successor", async () => {
     const { last } = on("A2");
     const field = screen.getByRole("combobox", { name: /^Add successor/ });

@@ -482,7 +482,7 @@ export function HistoryPanel({
     );
   }
 
-  const did = shown && shown.id === chosen ? didWords(shown) : null;
+  const did = shown && shown.id === chosen ? didWords(shown, rows, summary) : null;
   return (
     <section className="history" aria-label="History">
       <header className="explain-head">
