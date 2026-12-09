@@ -132,6 +132,7 @@ impl Edit {
             }
             Self::AddWbs { parent: wbs, .. }
             | Self::RenameWbs { wbs, .. }
+            | Self::DeleteWbs { wbs }
             | Self::SetWbs { wbs, .. }
             | Self::AddNote { wbs: Some(wbs), .. }
             | Self::SetNote { wbs: Some(wbs), .. }

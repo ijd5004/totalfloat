@@ -186,6 +186,12 @@ pub enum Edit {
         /// The new parent's code or ID.
         parent: String,
     },
+    /// Delete an empty WBS node: one with no activities and no nodes under it.
+    /// Its notes and UDF values go with it.
+    DeleteWbs {
+        /// The node's code or ID.
+        wbs: String,
+    },
     /// Move an activity to another WBS node.
     SetWbs {
         /// The Activity ID.
@@ -1078,6 +1084,7 @@ pub fn activities_named(edit: &Edit) -> Vec<&str> {
         | Edit::AddWbs { .. }
         | Edit::RenameWbs { .. }
         | Edit::MoveWbs { .. }
+        | Edit::DeleteWbs { .. }
         | Edit::AddCodeType { .. }
         | Edit::AddCodeValue { .. }
         | Edit::AddObs { .. }
@@ -1769,9 +1776,10 @@ fn route<'a>(
 pub fn wbs_named(edit: &Edit) -> Option<&str> {
     match edit {
         Edit::AddWbs { parent, .. } => Some(parent),
-        Edit::RenameWbs { wbs, .. } | Edit::MoveWbs { wbs, .. } | Edit::SetWbsObs { wbs, .. } => {
-            Some(wbs)
-        }
+        Edit::RenameWbs { wbs, .. }
+        | Edit::MoveWbs { wbs, .. }
+        | Edit::DeleteWbs { wbs }
+        | Edit::SetWbsObs { wbs, .. } => Some(wbs),
         Edit::AddNote { wbs, .. }
         | Edit::SetNote { wbs, .. }
         | Edit::DeleteNote { wbs, .. }
@@ -2000,6 +2008,41 @@ fn move_wbs(schedule: &mut Schedule, wanted: &str, parent: &str) -> Result<Strin
     node.parent = Some(parent);
     node.sequence = sequence;
     Ok(format!("WBS {wanted} moved"))
+}
+
+fn delete_wbs(schedule: &mut Schedule, wanted: &str) -> Result<String, EditError> {
+    let id = find_wbs(schedule, wanted)?;
+    if schedule.wbs[&id].is_project_node {
+        return refuse(
+            "project-node",
+            format!("{wanted} is the project's own node"),
+            "a project always has its own node; delete the nodes under it instead",
+        );
+    }
+    let activities = schedule.activities.values().filter(|a| a.wbs == id).count();
+    let nodes = schedule
+        .wbs
+        .values()
+        .filter(|w| w.parent == Some(id))
+        .count();
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let held: Vec<String> = [
+        (activities > 0).then(|| count(activities, "activity", "activities")),
+        (nodes > 0).then(|| count(nodes, "WBS node", "WBS nodes")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !held.is_empty() {
+        return refuse(
+            "wbs-not-empty",
+            format!("{wanted} still holds {}", held.join(" and ")),
+            "move or delete its activities and the nodes under it first, so nothing is deleted with it",
+        );
+    }
+    schedule.wbs.remove(&id);
+    Ok(format!("WBS {wanted} deleted"))
 }
 
 fn set_wbs(schedule: &mut Schedule, code: &str, wanted: &str) -> Result<String, EditError> {
@@ -4563,6 +4606,7 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
             rename_wbs(schedule, wbs, code.as_deref(), name.as_deref())
         }
         Edit::MoveWbs { wbs, parent } => move_wbs(schedule, wbs, parent),
+        Edit::DeleteWbs { wbs } => delete_wbs(schedule, wbs),
         Edit::SetWbs { activity, wbs } => set_wbs(schedule, activity, wbs),
         Edit::AddResource {
             resource,

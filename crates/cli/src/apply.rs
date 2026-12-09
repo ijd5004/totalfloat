@@ -114,22 +114,6 @@ pub fn from_text(
             .collect();
         return Err(error);
     }
-    if choice == Choice::Delete && diff.missing.iter().any(|m| m.kind == "wbs") {
-        let paths: Vec<&str> = diff
-            .missing
-            .iter()
-            .filter(|m| m.kind == "wbs")
-            .map(|m| m.name.as_str())
-            .collect();
-        return Err(CliError::new(
-            "unsupported-change",
-            format!(
-                "{file} leaves out WBS {}, and the edit commands can't delete WBS nodes yet",
-                paths.join(", ")
-            ),
-            "put them back in the text, or use --keep-missing",
-        ));
-    }
     let sources = diff
         .edits
         .iter()

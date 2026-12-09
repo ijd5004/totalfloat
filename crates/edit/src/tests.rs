@@ -1373,6 +1373,64 @@ fn wbs_refusals() {
     refused(&s, add_node("A=B", "ROOT"), "invalid-wbs-code");
 }
 
+fn delete_node(wbs: &str) -> serde_json::Value {
+    serde_json::json!({"op": "delete_wbs", "wbs": wbs})
+}
+
+/// TF-034 item 11: an empty node goes, and nothing else changes.
+#[test]
+fn an_empty_wbs_node_is_deleted() {
+    let mut s = chain();
+    run(&mut s, add_node("CIV", "ROOT")).unwrap();
+    let before = s.clone();
+    run(&mut s, add_node("TEMP", "CIV")).unwrap();
+    assert_eq!(
+        run(&mut s, delete_node("TEMP")).unwrap(),
+        "WBS TEMP deleted"
+    );
+    assert_eq!(s, before);
+    // By its ID too, once its node under it and its activity have gone.
+    run(&mut s, add_node("SITE", "CIV")).unwrap();
+    run(
+        &mut s,
+        serde_json::json!({"op": "set_wbs", "activity": "A2", "wbs": "CIV"}),
+    )
+    .unwrap();
+    run(&mut s, delete_node("SITE")).unwrap();
+    run(
+        &mut s,
+        serde_json::json!({"op": "set_wbs", "activity": "A2", "wbs": "ROOT"}),
+    )
+    .unwrap();
+    run(&mut s, delete_node("100")).unwrap();
+    assert!(!s.wbs.contains_key(&WbsId(100)));
+    assert_eq!(s.validate(), []);
+}
+
+/// TF-034 item 11: the project's node, and a node holding activities or
+/// nodes, stay, and the refusal counts what it holds.
+#[test]
+fn a_wbs_node_that_holds_anything_isn_t_deleted() {
+    let mut s = chain();
+    refused(&s, delete_node("ROOT"), "project-node");
+    refused(&s, delete_node("NOPE"), "no-such-wbs");
+    run(&mut s, add_node("CIV", "ROOT")).unwrap();
+    run(&mut s, add_node("SITE", "CIV")).unwrap();
+    for code in ["A1", "A2"] {
+        let work = serde_json::json!({"op": "set_wbs", "activity": code, "wbs": "CIV"});
+        run(&mut s, work).unwrap();
+    }
+    refused(&s, delete_node("CIV"), "wbs-not-empty");
+    let error = apply(&mut s.clone(), &edit(delete_node("CIV")), &mut ids()).unwrap_err();
+    assert_eq!(error.message, "CIV still holds 2 activities and 1 WBS node");
+    assert!(error.hint.contains("move or delete"), "{}", error.hint);
+    run(&mut s, delete_node("SITE")).unwrap();
+    let error = apply(&mut s.clone(), &edit(delete_node("CIV")), &mut ids()).unwrap_err();
+    assert_eq!(error.message, "CIV still holds 2 activities");
+    let root = apply(&mut s.clone(), &edit(delete_node("ROOT")), &mut ids()).unwrap_err();
+    assert!(root.hint.contains("nodes under it"), "{}", root.hint);
+}
+
 #[test]
 fn a_repeated_code_is_refused_with_the_ids_to_use() {
     let mut s = chain();

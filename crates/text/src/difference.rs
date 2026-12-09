@@ -39,7 +39,7 @@ pub enum Leaving {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     /// The commands, each with the line it came from, in a safe order: adds,
-    /// then changes, then link removals, then deletions.
+    /// then changes, then link removals, then deletions, WBS nodes last.
     pub edits: Vec<Placed>,
     /// What the text leaves out.
     pub missing: Vec<Missing>,
@@ -177,6 +177,8 @@ struct Phases {
     links: Vec<Placed>,
     unlinked: Vec<Placed>,
     deleted: Vec<Placed>,
+    /// WBS nodes deleted, deepest first, once their activities have gone.
+    wbs_deleted: Vec<Placed>,
 }
 
 fn place(edit: Edit, at: At) -> Placed {
@@ -228,7 +230,7 @@ pub fn difference(
     fields(schedule, &want, &mut phases);
     resources(schedule, &want, &mut c, &mut phases);
     roles(schedule, &want, &mut c, &mut phases);
-    wbs(root, &cur, &want, &mut phases, &mut diff);
+    wbs(root, (&cur, &want), &mut phases, &mut diff, leaving);
     let models: BTreeMap<&str, &Model> = schedule
         .activities
         .values()
@@ -258,6 +260,7 @@ pub fn difference(
         phases.links,
         phases.unlinked,
         phases.deleted,
+        phases.wbs_deleted,
     ]
     .concat();
     diff
@@ -648,7 +651,13 @@ fn parent_of(path: &str) -> &str {
     path.rsplit_once('.').map_or(path, |(parent, _)| parent)
 }
 
-fn wbs(root: &str, cur: &Index<'_>, want: &Index<'_>, phases: &mut Phases, diff: &mut Difference) {
+fn wbs(
+    root: &str,
+    (cur, want): (&Index<'_>, &Index<'_>),
+    phases: &mut Phases,
+    diff: &mut Difference,
+    leaving: Leaving,
+) {
     let cur_paths: BTreeMap<&str, &str> = cur.wbs.iter().map(|(p, n, _)| (*p, *n)).collect();
     let want_paths: BTreeSet<&str> = want.wbs.iter().map(|(p, _, _)| *p).collect();
     let mut by_code: BTreeMap<String, Vec<&str>> = BTreeMap::new();
@@ -729,12 +738,26 @@ fn wbs(root: &str, cur: &Index<'_>, want: &Index<'_>, phases: &mut Phases, diff:
             at,
         ));
     }
+    let mut gone = Vec::new();
     for (path, _, _) in &cur.wbs {
         if !want_paths.contains(path) && !moved.contains(*path) {
             diff.missing.push(Missing {
                 kind: "wbs",
                 name: (*path).to_owned(),
             });
+            gone.push(*path);
+        }
+    }
+    if leaving == Leaving::Delete {
+        // A node goes once the nodes under it have.
+        gone.sort_by_key(|path| std::cmp::Reverse(path.split('.').count()));
+        for path in gone {
+            phases.wbs_deleted.push(place(
+                Edit::DeleteWbs {
+                    wbs: last(path, root),
+                },
+                At::default(),
+            ));
         }
     }
 }

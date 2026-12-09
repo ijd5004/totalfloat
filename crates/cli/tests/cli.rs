@@ -1897,6 +1897,73 @@ fn a_renamed_wbs_node_changes_one_row() {
     assert_eq!(different, 1);
 }
 
+/// TF-034 item 11: `--delete-wbs` takes an empty node's row away, and refuses the project's node and one
+/// with activities, saying how many.
+#[test]
+fn delete_wbs() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first.xer");
+    let second = directory.path().join("second.xer");
+    let (_, stdout, _) = run(&[
+        "query",
+        FS_LINK,
+        "--columns",
+        "wbs",
+        "--limit",
+        "1",
+        "--json",
+    ]);
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let root = doc["rows"][0]["wbs"].as_str().unwrap().to_owned();
+    let node = format!("CIV;Civil Works;{root}");
+    let (code, _, stderr) = run(&[
+        "edit",
+        FS_LINK,
+        "--add-wbs",
+        &node,
+        "-o",
+        first.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = run(&[
+        "edit",
+        first.to_str().unwrap(),
+        "--delete-wbs",
+        "CIV",
+        "-o",
+        second.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let written = format!("Wrote {}", second.display());
+    insta::assert_snapshot!(
+        "delete_wbs_human",
+        stdout.replace(&written, "Wrote second.xer")
+    );
+    // Only the node's row goes.
+    let (before, after) = (
+        std::fs::read_to_string(&first).unwrap(),
+        std::fs::read_to_string(&second).unwrap(),
+    );
+    let gone: Vec<&str> = before.lines().filter(|l| !after.contains(l)).collect();
+    assert_eq!(gone.len(), 1, "{gone:?}");
+    assert!(gone[0].contains("\tCIV\tCivil Works\t"), "{gone:?}");
+    assert_eq!(before.lines().count(), after.lines().count() + 1);
+    // The project's node, and one holding an activity: `--delete-wbs` runs
+    // after the other edits, so A2 has moved in.
+    let (code, _, stderr) = run(&[
+        "edit",
+        first.to_str().unwrap(),
+        "--delete-wbs",
+        &root,
+        "--delete-wbs",
+        "CIV",
+        "--wbs",
+        "A2=CIV",
+    ]);
+    assert_eq!(code, Some(1));
+    insta::assert_snapshot!("delete_wbs_refusals", stderr.replace(&root, "ROOT"));
+}
+
 #[test]
 fn a_wbs_node_can_be_built_on_in_the_same_call() {
     let directory = tempfile::tempdir().unwrap();

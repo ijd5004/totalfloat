@@ -14,13 +14,15 @@
 //!   them: rows in any table whose `task_id` matches, relationships whose
 //!   predecessor matches, and UDF values of the removed activities and
 //!   assignments. Deleted relationships are removed.
+//! - **Deleted** WBS nodes, which must be empty, are removed with their notes
+//!   and UDF values.
 //!
 //! Values are written the way P6 writes them: dates as `YYYY-MM-DD HH:MM`,
 //! durations, lags and float as decimal hours, flags as `Y`/`N`. Nonterminating
 //! hours use six decimal places, recognized exactly on read-back (TF-012).
 //! Unchanged source spellings are preserved. A calendar's working time is
 //! written to `clndr_data`, only for a calendar that changed. Edits to anything
-//! this writer doesn't handle yet (deleting WBS nodes, other calendar fields, resources,
+//! this writer doesn't handle yet (other calendar fields, resources,
 //! changes to an assignment, code types, UDFs, schedule options) are reported as
 //! [`PatchError::Unsupported`], never ignored.
 
@@ -204,6 +206,7 @@ fn removes_rows(base: &[Schedule], edited: &Schedule) -> bool {
                         .is_some_and(|is| a.steps.keys().any(|s| !is.steps.contains_key(s)))
                 })
                 || removes_udfs(base, edited)
+                || base.wbs.keys().any(|id| !edited.wbs.contains_key(id))
                 || base.wbs.iter().any(|(id, w)| {
                     edited.wbs.get(id).is_some_and(|is| {
                         w.notes
@@ -786,6 +789,57 @@ impl<'a> Patcher<'a> {
         Ok(())
     }
 
+    /// Queues the rows of deleted WBS nodes: each one's `PROJWBS` row, its
+    /// notes and its UDF values. A node anything still names is refused: an
+    /// activity or node of the edited schedule, or a row of another table the
+    /// model doesn't hold, such as a threshold or an issue.
+    fn deleted_wbs(&mut self, edited: &Schedule, gone: &[&m::Wbs]) -> Result<(), PatchError> {
+        let ids: BTreeSet<u64> = gone.iter().map(|node| node.id.0).collect();
+        let named = |id: m::WbsId| ids.contains(&id.0);
+        if let Some(a) = edited.activities.values().find(|a| named(a.wbs)) {
+            return Err(PatchError::DanglingActivity(a.id));
+        }
+        if edited
+            .wbs
+            .values()
+            .any(|node| node.parent.is_some_and(named))
+        {
+            return Err(PatchError::Unsupported(
+                "deleting a WBS node with nodes under it",
+            ));
+        }
+        let number = |cell: Option<&str>| cell.and_then(|cell| cell.parse::<u64>().ok());
+        // `TASK` rows naming the node are deleted activities', removed with them.
+        let other = self
+            .raw
+            .tables()
+            .iter()
+            .filter(|t| !matches!(t.name.as_str(), "PROJWBS" | "WBSMEMO" | "TASK"))
+            .any(|t| {
+                t.field_index("wbs_id").is_some_and(|column| {
+                    t.rows
+                        .iter()
+                        .any(|row| number(row.get(column)).is_some_and(|id| ids.contains(&id)))
+                })
+            });
+        if other {
+            return Err(PatchError::Unsupported(
+                "deleting a WBS node that rows the patch writer doesn't hold name, such as thresholds or issues",
+            ));
+        }
+        for node in gone {
+            self.remove
+                .insert(row_of(node.source, &format!("WBS {}", node.id))?);
+            for note in node.notes.values() {
+                let entity = format!("{} {}", WBS_NOTES.table, note.id);
+                self.remove.insert(row_of(note.source, &entity)?);
+            }
+        }
+        let removed = BTreeMap::from([("PROJWBS", ids)]);
+        self.remove.extend(udf_rows(self.raw, &removed));
+        Ok(())
+    }
+
     /// New OBS nodes, once each: the OBS is the file's.
     fn new_obs(&mut self, base: &Schedule, edited: &Schedule) -> Result<(), PatchError> {
         for (id, node) in &edited.obs {
@@ -829,6 +883,14 @@ impl<'a> Patcher<'a> {
                 let at = row_of(was.source, &entity)?;
                 self.update(at, "PROJWBS", &entity, &WBS_FIELDS, was, is)?;
             }
+        }
+        let gone: Vec<&m::Wbs> = base
+            .wbs
+            .values()
+            .filter(|node| !edited.wbs.contains_key(&node.id))
+            .collect();
+        if !gone.is_empty() {
+            self.deleted_wbs(edited, &gone)?;
         }
         for (id, node) in &edited.wbs {
             if !base.wbs.contains_key(id) {
@@ -2143,14 +2205,18 @@ fn check_unsupported(
             Err(PatchError::Unsupported(what))
         }
     };
-    // A node's code, name and place can change, and new nodes can come.
+    // A node's code, name and place can change, new nodes can come, and
+    // nodes other than the project's can go.
     let wbs_kept = |was: &m::Wbs, is: &m::Wbs| {
         (was.id, was.project, was.is_project_node) == (is.id, is.project, is.is_project_node)
     };
     same(
-        base.wbs
-            .iter()
-            .all(|(id, was)| edited.wbs.get(id).is_some_and(|is| wbs_kept(was, is))),
+        base.wbs.iter().all(|(id, was)| {
+            edited
+                .wbs
+                .get(id)
+                .map_or(!was.is_project_node, |is| wbs_kept(was, is))
+        }),
         "WBS",
     )?;
     same(

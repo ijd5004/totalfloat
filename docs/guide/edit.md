@@ -54,6 +54,7 @@ totalfloat edit plant.xer --duration A1=15d --check -o plant-checked.xer
 | `--delete A2` | Deletes an activity, with its links and assignments, and says what that leaves open |
 | `--add-wbs "CIV;Civil Works;ROOT"` | Adds a WBS node under a parent |
 | `--rename-wbs "CIV=Site Civil"`, `--move-wbs "CIV=PHASE2"` | Renames a WBS node, or moves it under another |
+| `--delete-wbs CIV` | Deletes an empty WBS node, with its notes and field values. A node that still holds activities or nodes is refused, with how many, so move or delete them first. It runs after the other edits given, so `--delete A9 --delete-wbs CIV` empties the node, then deletes it |
 | `--wbs "A1=CIV"` | Moves an activity to a WBS node |
 | `--udf "A1=Risk=2"`, `--clear-udf "A1=Risk"` | Gives an activity a user-defined field value, or takes it off. The value is checked against the field's type: text on one line, a number, a whole number, a cost, a date as `YYYY-MM-DD HH:MM`, or an indicator, `0` to `4` or `UDF_G0` to `UDF_G4`. JSON `set_udf` and `clear_udf` take `wbs`, `resource`, or `activity` and `resource` for an assignment, in place of `activity`. Code-list fields can't be set yet |
 | `--add-udf-type "Risk;indicator"`, `--add-udf-type "Owner;text;wbs"` | Adds a user-defined field, for activities unless `wbs`, `resource` or `assignment` follows. Types: `text`, `number`, `integer`, `cost`, `start-date`, `finish-date`, `indicator`. Fields belong to the whole file |

@@ -48,6 +48,7 @@ pub fn edit_words(edit: &Value) -> String {
         "add_wbs" => format!("Added WBS {}", text("code")),
         "rename_wbs" => format!("Renamed WBS {}", text("wbs")),
         "move_wbs" => format!("Moved WBS {} under {}", text("wbs"), text("parent")),
+        "delete_wbs" => format!("Deleted WBS {}", text("wbs")),
         "set_wbs_obs" => format!("WBS {} responsible OBS", text("wbs")),
         "add_obs" => format!("Added OBS {}", text("obs")),
         "add_resource" => format!("Added resource {}", text("resource")),
