@@ -44,6 +44,9 @@ struct Context<'a> {
     wbs_index: std::cell::OnceCell<spans_impl::WbsIndex>,
     /// `works_on` for each activity in `graph`, by index.
     calendar_ids: Vec<CalendarId>,
+    /// What the backward pass counts back from without a deadline: this
+    /// project's finish, or the later finish of the projects open with it.
+    finish_cause: DateProvenance,
 }
 impl Context<'_> {
     fn calendar(&self, id: CalendarId) -> Result<&WorkCalendar, EngineError> {
@@ -491,6 +494,7 @@ impl<'a> Context<'a> {
             calendars,
             resource_calendars,
             continuous: WorkCalendar::continuous()?,
+            finish_cause: DateProvenance::ProjectFinish,
         })
     }
     /// Where unstarted work may begin.
@@ -833,7 +837,7 @@ impl<'a> Context<'a> {
             .input
             .project
             .must_finish_by
-            .map_or((finish, DateProvenance::ProjectFinish), |date| {
+            .map_or((finish, self.finish_cause.clone()), |date| {
                 (date, DateProvenance::MustFinishBy)
             });
         let mut best = if self.open_ended(i) {
@@ -846,7 +850,7 @@ impl<'a> Context<'a> {
         } else if self.input.project.must_finish_by.is_some() {
             self.backward(i, bound, true, cause)?
         } else {
-            self.to_project_end(i, bound, DateProvenance::ProjectFinish)?
+            self.to_project_end(i, bound, self.finish_cause.clone())?
         };
         let mut winner = None;
         for &e in &self.graph.outgoing[i] {
@@ -1142,8 +1146,11 @@ pub(crate) fn calculate_reusing(
     } else {
         opened_finish.map_or(finish, |other| other.max(finish))
     };
+    if finish > own_finish {
+        ctx.finish_cause = DateProvenance::OpenedProjectsFinish;
+    }
     if let Some(reuse) = &mut reuse {
-        reuse.finish_is(finish);
+        reuse.finish_is(finish, &ctx.finish_cause);
     }
     ctx.alap_dates(&mut early, finish)?;
     let passes = reuse

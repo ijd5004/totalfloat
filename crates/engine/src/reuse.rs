@@ -14,7 +14,7 @@
 //! unchanged, or nothing is reused. Activities whose dates are moved after
 //! the passes (as late as possible, spans) are always recalculated.
 use super::{Context, Dates, spans_impl::is_span};
-use crate::{ActivityResult, DateField};
+use crate::{ActivityResult, DateField, DateProvenance};
 use std::collections::BTreeMap;
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Calendar, CalendarId, Constraint,
@@ -116,7 +116,8 @@ pub(crate) struct Kept {
     /// Late dates with every link inverted exactly, where worked out, which
     /// the result doesn't hold.
     exact: Option<Vec<Dates>>,
-    finish: DateTime,
+    /// The finish the backward pass counted back from, and what set it.
+    finish: (DateTime, DateProvenance),
     /// Activities whose results this calculation worked out rather than took.
     pub worked_out: usize,
 }
@@ -192,7 +193,7 @@ impl Context<'_> {
             links: links_of(self),
             durations: self.durations.clone(),
             exact,
-            finish,
+            finish: (finish, self.finish_cause.clone()),
             worked_out,
         }
     }
@@ -362,9 +363,9 @@ impl<'k> Reuse<'k> {
             })
     }
 
-    /// Records whether the project finish is the kept one.
-    pub fn finish_is(&mut self, finish: DateTime) {
-        self.same_finish = self.kept.finish == finish;
+    /// Records whether the project finish, and what set it, are the kept ones.
+    pub fn finish_is(&mut self, finish: DateTime, cause: &DateProvenance) {
+        self.same_finish = self.kept.finish.0 == finish && self.kept.finish.1 == *cause;
     }
 
     /// Activity `i`'s kept result.

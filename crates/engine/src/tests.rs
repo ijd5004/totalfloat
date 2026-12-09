@@ -1682,6 +1682,60 @@ fn float_from_the_opened_projects_finish() {
 }
 
 #[test]
+fn a_late_date_from_the_opened_finish_names_it() {
+    // TF-031 item 5: A1 runs 08:00 to 09:00, and project 2 finishes at 12:00.
+    let mut s = network(&[60]);
+    s.project.options.float_from_project_finish = false;
+    let both = [s.clone(), other_project()];
+    let cause = |r: &ScheduleResult| activity(r, 1).provenance[&DateField::LateFinish].clone();
+    let opened = Some(at("2026-01-05 12:00"));
+    let r = schedule_open_together(&s, &s.project.options, &both, opened).unwrap();
+    assert_eq!(cause(&r), DateProvenance::OpenedProjectsFinish);
+    assert_eq!(
+        r.driving_chain(ActivityId(1), DateField::LateFinish).len(),
+        1
+    );
+
+    // An opened finish earlier than this project's own leaves its own.
+    let earlier = Some(at("2026-01-05 08:30"));
+    let r = schedule_open_together(&s, &s.project.options, &both, earlier).unwrap();
+    assert_eq!(cause(&r), DateProvenance::ProjectFinish);
+
+    // With float from each project's own finish, its own finish sets it.
+    s.project.options.float_from_project_finish = true;
+    let r = schedule_open_together(&s, &s.project.options, &both, opened).unwrap();
+    assert_eq!(cause(&r), DateProvenance::ProjectFinish);
+}
+
+#[test]
+fn reusing_a_calculation_follows_a_change_in_what_sets_the_finish() {
+    // A1 runs to 09:00 and A2 to 11:00, project 2's finish: A2 sets the
+    // finish. Shortened to end at 10:00, A2 leaves 11:00 to project 2, and
+    // A1, untouched, counts back from the opened finish.
+    let mut s = network(&[60, 180]);
+    s.project.options.float_from_project_finish = false;
+    let opened = Some(at("2026-01-05 11:00"));
+    let both = [s.clone(), other_project()];
+    let first = schedule_reusing(&s, &s.project.options, (&both, opened), None).unwrap();
+    assert_eq!(
+        activity(&first.result, 1).provenance[&DateField::LateFinish],
+        DateProvenance::ProjectFinish
+    );
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .remaining_duration = Minutes(120);
+    let both = [s.clone(), other_project()];
+    let reused = schedule_reusing(&s, &s.project.options, (&both, opened), Some(&first)).unwrap();
+    let fresh = schedule_open_together(&s, &s.project.options, &both, opened).unwrap();
+    assert_eq!(reused.result, fresh);
+    assert_eq!(
+        activity(&fresh, 1).provenance[&DateField::LateFinish],
+        DateProvenance::OpenedProjectsFinish
+    );
+}
+
+#[test]
 fn an_earlier_opened_project_leaves_the_finish_alone() {
     let mut s = network(&[600]);
     s.project.options.float_from_project_finish = false;

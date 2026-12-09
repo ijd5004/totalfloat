@@ -226,7 +226,7 @@ impl Context<'_> {
             ) {
                 continue;
             }
-            let mut best = self.to_project_end(i, finish, DateProvenance::ProjectFinish)?;
+            let mut best = self.to_project_end(i, finish, self.finish_cause.clone())?;
             for &edge in &self.graph.outgoing[i] {
                 if !self.limits_predecessor(edge) {
                     continue;

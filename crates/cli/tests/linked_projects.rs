@@ -206,6 +206,39 @@ fn the_written_file_holds_the_opened_projects_finish() {
 }
 
 #[test]
+fn explain_names_the_opened_projects_finish() {
+    // Project 2's B1 has no successor, so its late finish counts back from
+    // project 1's later finish.
+    let (dir, file) = variant(&[OPENED]);
+    let output = dir.path().join("out.xer");
+    let (code, _, stderr) = schedule(&file, &["-o", output.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let explain = |json: bool| {
+        let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+            .arg("explain")
+            .arg(&output)
+            .args(["B1", "--field", "late_finish", "--project", "2"])
+            .args(json.then_some("--json"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let text = explain(false);
+    assert!(
+        text.contains(
+            "B1 late finish 2026-01-20 08:00: the latest finish of the projects open together"
+        ),
+        "{text}"
+    );
+    let json: Value = serde_json::from_str(&explain(true)).unwrap();
+    assert_eq!(
+        json["chains"][0]["origin"], "opened-projects-finish",
+        "{json}"
+    );
+}
+
+#[test]
 fn as_late_as_possible_work_doesn_t_hold_the_opened_finish() {
     // Both projects end in as-late-as-possible work whose stored early finish,
     // 2026-03-02 17:00, is left from an older calculation. Read back from the

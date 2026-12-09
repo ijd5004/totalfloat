@@ -130,6 +130,8 @@ export function because(step: ExplainStep, other: (id: number) => string): strin
       return backward ? "Nothing follows it, so it can finish as late as the project does." : `Nothing comes before it, so it starts as soon as it can${moved}.`;
     case "project-finish":
       return "Nothing after it holds it sooner, so the project's finish sets it.";
+    case "opened-projects-finish":
+      return "Nothing after it holds it sooner, so the latest finish of the projects open with it sets it.";
     case "must-finish-by":
       return "The project must finish by then.";
     case "expected-finish":
