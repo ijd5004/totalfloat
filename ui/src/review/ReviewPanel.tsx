@@ -146,7 +146,7 @@ export function ReviewPanel({
     [api, onChanged, say],
   );
 
-  const did = shown ? didWords(shown) : null;
+  const did = shown ? didWords(shown, rows, summary) : null;
   return (
     <section className="history review" aria-label="Review">
       <header className="explain-head">

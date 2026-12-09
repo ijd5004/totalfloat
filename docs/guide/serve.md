@@ -158,7 +158,7 @@ On a history store, the **History** view (Alt+H) lists the changes on every bran
 
 A graph beside the list draws the store. Each branch is a line in its own colour, with its name on the change at its head; the checked-out branch takes the first lane, and the others follow by name. Each change is a dot on its branch's line. A branch's line starts at the change it was made from, and a merge is a line joining the branch merged in to the branch it was merged into. A baseline is a label on the change it was taken at. With **Show proposals, waiting and decided** ticked, proposals are hollow dots off their branch, joined to it by a dashed line. The changes of a branch deleted after it was merged keep a grey line with no name.
 
-Click a change, or its dot, to see what it did and the finish it gave. Then you can:
+Click a change, or its dot, to see what it did and the finish it gave. Durations and lags in what it did are in days of each activity's calendar, or in hours when you show hours, as they are in Review, the status bar after Ctrl+Z, and the network views. `totalfloat edit` on the command line gives them in hours. Then you can:
 
 - **Compare with now**: what changed from that point to the branch as it is;
 - **Branch from here** or **Baseline from here**, with a name;

@@ -1,7 +1,8 @@
 // The history panel's words: who made a change and when, what kind it is,
 // and what a comparison of two points found, in a scheduler's terms.
 
-import type { Baselines, Branches, ChangesetDocument, HistoryDiff, HistoryLog } from "../api";
+import type { Baselines, Branches, ChangesetDocument, HistoryDiff, HistoryLog, Rows, Summary } from "../api";
+import { appliedText } from "../edit/applied";
 import type { Notice } from "../edit/editing";
 import { readable } from "../explain/narrate";
 import { moveText } from "../dates";
@@ -106,10 +107,19 @@ export function pointsOf(branches: readonly Branch[], baselines: readonly Baseli
 /** How a panel tells the person something, in the status bar. */
 export type Say = (text: string, tone?: Notice["tone"], hint?: string) => void;
 
-/** What a changeset did, as its report says it: the edits applied and the finish it gave. */
-export function didWords(shown: ChangesetDocument): { applied: string[]; finishes: string[] } {
+/**
+ * What a changeset did, as its report says it: the edits applied, with their
+ * spans in the units shown by `rows`' calendars, and the finish it gave.
+ */
+export function didWords(
+  shown: ChangesetDocument,
+  rows: Rows | null = null,
+  summary: Summary | null = null,
+): { applied: string[]; finishes: string[] } {
   const report = shown.report as { applied?: unknown; projects?: unknown } | null | undefined;
-  const applied = Array.isArray(report?.applied) ? report.applied.filter((line): line is string => typeof line === "string") : [];
+  const applied = Array.isArray(report?.applied)
+    ? report.applied.filter((line): line is string => typeof line === "string").map((line) => appliedText(line, rows, summary))
+    : [];
   const finishes: string[] = [];
   if (Array.isArray(report?.projects)) {
     for (const project of report.projects as { code?: string; previous_finish?: string | null; scheduled_finish?: string | null }[]) {

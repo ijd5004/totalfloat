@@ -1569,7 +1569,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
                 onChain={setChain}
               />
             ) : panel === "network" ? (
-              <NetworkPanel view={view} links={shown.links} onClose={() => setPanel(null)} />
+              <NetworkPanel view={view} links={shown.links} summary={shown.summary} onClose={() => setPanel(null)} />
             ) : (
               <ReviewPanel
                 api={api}
@@ -1595,6 +1595,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           <ProjectNetwork
             view={view}
             links={shown.links}
+            summary={shown.summary}
             onNeighbourhood={() => {
               setPage("schedule");
               setPanel("network");
