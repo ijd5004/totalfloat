@@ -349,28 +349,7 @@ fn place(
                 data_date,
             };
             let end = search_end(found.start, setup, &last_use, pool)?;
-            let Some(start) = mover.search((found.start, end), &profile, pool)? else {
-                return Err(refusal(a.id, &mover, end, &profile, pool)?);
-            };
-            // Undelayed, it keeps a finish the forward pass put later on
-            // the clock at the same work position, as a finish link or
-            // constraint can.
-            let finish = mover.finish(start)?;
-            let finish = if found.finish > finish
-                && calendar.work_between(finish, found.finish).get() == 0
-            {
-                found.finish
-            } else {
-                finish
-            };
-            Dates {
-                start,
-                finish,
-                start_cause: found.start_cause,
-                finish_cause: DateProvenance::Duration {
-                    from_date: DateField::EarlyStart,
-                },
-            }
+            delay(a.id, &mover, found, end, (&profile, pool))?
         };
         if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
             let span = (leveled.start, leveled.finish.max(leveled.start));
@@ -401,6 +380,38 @@ fn place(
         .map(|(d, &done)| d.filter(|_| done))
         .collect();
     Ok((leveled, earliest))
+}
+
+/// Where an activity leveling may move goes (items 8 and 13): the earliest
+/// working minute on its leveling calendar, from its earliest start `found`
+/// and before `end`, at which it fits.
+fn delay(
+    activity: ActivityId,
+    mover: &Mover<'_>,
+    found: Dates,
+    end: DateTime,
+    (profile, pool): (&Profile, &mut Pool<'_>),
+) -> Result<Dates, EngineError> {
+    let Some(start) = mover.search((found.start, end), profile, pool)? else {
+        return Err(refusal(activity, mover, end, profile, pool)?);
+    };
+    // Undelayed, it keeps a finish the forward pass put later on the clock
+    // at the same work position, as a finish link or constraint can.
+    let finish = mover.finish(start)?;
+    let finish =
+        if found.finish > finish && mover.calendar.work_between(finish, found.finish).get() == 0 {
+            found.finish
+        } else {
+            finish
+        };
+    Ok(Dates {
+        start,
+        finish,
+        start_cause: found.start_cause,
+        finish_cause: DateProvenance::Duration {
+            from_date: DateField::EarlyStart,
+        },
+    })
 }
 
 /// Where the search for an activity's start ends (item 13): seven days of
