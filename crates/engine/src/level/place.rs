@@ -581,7 +581,15 @@ fn on_leveling_calendar(
         level.now = Some(i);
     }
     let found = match floor {
-        Some(floor) => ctx.forward(i, floor.start, false, floor.start_cause.clone()),
+        // A plain start counted back from its finish takes the finish's
+        // cause, so the chain doesn't loop through the activity.
+        Some(floor) => {
+            let cause = match floor.start_cause.driver() {
+                DateProvenance::Duration { .. } => floor.finish_cause.clone(),
+                _ => floor.start_cause.clone(),
+            };
+            ctx.forward(i, floor.start, false, cause)
+        }
         None => ctx.early_at(i, dates, (anchor, cause)),
     };
     if let Some(level) = &mut ctx.level {
@@ -626,18 +634,41 @@ fn delay(
             finish
         };
     let read = mover.calendar.next_work_instant(found.start)?;
-    let start_cause = if over {
+    let duration = DateProvenance::Duration {
+        from_date: DateField::EarlyStart,
+    };
+    // At its earliest start, read on its leveling calendar: that start's own
+    // cause. A start the forward pass counted back from a finish keeps the
+    // finish's cause, where the finish stays; elsewhere the start takes it.
+    let earliest = |found: Dates| {
+        let from_finish = matches!(found.start_cause.driver(), DateProvenance::Duration { .. });
+        if !from_finish {
+            (
+                adjust(found.start_cause, found.start, start, own),
+                duration.clone(),
+            )
+        } else if finish == found.finish {
+            (found.start_cause, found.finish_cause)
+        } else {
+            (
+                adjust(found.finish_cause, found.start, start, own),
+                duration.clone(),
+            )
+        }
+    };
+    let (start_cause, finish_cause) = if over {
         match mover.fits(start, profile, pool)? {
-            Err(misfit) => DateProvenance::LateStartReached {
-                resource: misfit.resource,
-                day: misfit.day,
-            },
-            Ok(()) => adjust(found.start_cause, found.start, start, own),
+            Err(misfit) => (
+                DateProvenance::LateStartReached {
+                    resource: misfit.resource,
+                    day: misfit.day,
+                },
+                duration,
+            ),
+            Ok(()) => earliest(found),
         }
     } else if start == read {
-        // At its earliest start, read on its leveling calendar: that start's
-        // own cause.
-        adjust(found.start_cause, found.start, start, own)
+        earliest(found)
     } else {
         // Started a working minute earlier, the first day of its work
         // without room.
@@ -649,26 +680,27 @@ fn delay(
                 totalfloat_calendar::CalendarError::OutOfRange,
             ))?;
         match mover.fits(before, profile, pool)? {
-            Err(misfit) => DateProvenance::ResourceLimit {
-                resource: misfit.resource,
-                day: misfit.day,
-                using: users
-                    .get(&(misfit.resource, misfit.day))
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .collect(),
-            },
-            Ok(()) => adjust(found.start_cause, found.start, start, own),
+            Err(misfit) => (
+                DateProvenance::ResourceLimit {
+                    resource: misfit.resource,
+                    day: misfit.day,
+                    using: users
+                        .get(&(misfit.resource, misfit.day))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .collect(),
+                },
+                duration,
+            ),
+            Ok(()) => earliest(found),
         }
     };
     let dates = Dates {
         start,
         finish,
         start_cause,
-        finish_cause: DateProvenance::Duration {
-            from_date: DateField::EarlyStart,
-        },
+        finish_cause,
     };
     Ok((dates, over))
 }
@@ -677,7 +709,8 @@ fn delay(
 type Users = BTreeMap<(ResourceId, Date), BTreeSet<ActivityId>>;
 
 /// `cause` with the early dates it reads on this project's activities read
-/// as their leveled dates, as leveling reads them (item 18).
+/// as their leveled dates, as leveling reads them (item 18). An
+/// as-late-as-possible floor keeps the plain dates it reads.
 fn leveled_cause(cause: DateProvenance, local: &impl Fn(ActivityId) -> bool) -> DateProvenance {
     let field = |field: DateField| match field {
         DateField::EarlyStart | DateField::RemainingEarlyStart => DateField::LeveledStart,
@@ -716,9 +749,8 @@ fn leveled_cause(cause: DateProvenance, local: &impl Fn(ActivityId) -> bool) -> 
             calendar,
             cause: Box::new(leveled_cause(*cause, local)),
         },
-        DateProvenance::AsLateAsPossible { cause } => DateProvenance::AsLateAsPossible {
-            cause: Box::new(leveled_cause(*cause, local)),
-        },
+        // Only an as-late-as-possible activity's floor, its plain CPM start,
+        // gives this cause under leveling (TF-017), so it reads plain dates.
         other => other,
     }
 }

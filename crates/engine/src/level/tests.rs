@@ -866,6 +866,72 @@ fn a_leveled_start_from_a_relationship() {
     );
 }
 
+/// TF-043, item 18: a start counted back from a finish link keeps the link
+/// as the finish's cause, so the chain reaches what drove it.
+#[test]
+fn a_finish_driven_start_keeps_its_driver() {
+    let mut s = project();
+    task(&mut s, 1, 8);
+    task(&mut s, 2, 4);
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-05 12:00", "2026-01-05 16:00")
+    );
+    let chain: Vec<_> = r
+        .driving_chain(ActivityId(2), DateField::LeveledStart)
+        .into_iter()
+        .map(|link| (link.activity.0, link.field))
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (2, DateField::LeveledStart),
+            (2, DateField::LeveledFinish),
+            (1, DateField::LeveledFinish),
+            (1, DateField::LeveledStart),
+        ]
+    );
+    assert_eq!(
+        r.activities[&ActivityId(1)].provenance[&DateField::LeveledStart],
+        DateProvenance::DataDate
+    );
+}
+
+/// TF-043, items 7 and 18: an as-late-as-possible activity held at its
+/// plain start explains it from the plain dates it was moved by.
+#[test]
+fn an_as_late_as_possible_floor_reads_plain_dates() {
+    let mut s = project();
+    // A1 slides to A2's early start, which A3 sets.
+    task(&mut s, 1, 4).primary_constraint = Some(Constraint {
+        kind: ConstraintType::AsLateAsPossible,
+        date: None,
+    });
+    task(&mut s, 2, 8);
+    task(&mut s, 3, 16);
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToStart, 0);
+    link(&mut s, 2, 3, 2, RelationshipType::FinishToStart, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-06 12:00", "2026-01-06 16:00")
+    );
+    let chain: Vec<_> = r
+        .driving_chain(ActivityId(1), DateField::LeveledStart)
+        .into_iter()
+        .map(|link| (link.activity.0, link.field))
+        .collect();
+    assert!(chain.contains(&(2, DateField::EarlyStart)), "{chain:?}");
+    let explanation = crate::explain(&s, &r, ActivityId(1), DateField::LeveledStart).unwrap();
+    assert!(
+        !matches!(explanation.origin(), Some(DateProvenance::Duration { .. })),
+        "{:?}",
+        explanation.lines()
+    );
+}
+
 /// TF-043, item 18: a leveled start held by one activity on the resource.
 #[test]
 fn a_leveled_start_held_by_one_activity() {
@@ -1000,7 +1066,7 @@ fn a_leveled_finish_moved_out_by_a_resource_calendar() {
     );
     // The plain dates' explanations give no warning.
     let plain = crate::explain(&s, &r, ActivityId(1), DateField::EarlyFinish).unwrap();
-    assert!(plain.warnings.is_empty());
+    assert_eq!(plain.warnings.len(), 0);
 }
 
 /// One activity of a random network: its hours, whether it uses the
