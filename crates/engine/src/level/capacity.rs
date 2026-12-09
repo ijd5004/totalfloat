@@ -70,6 +70,10 @@ pub fn resource_limit(
     )
 }
 
+/// Units within this much of zero are none: a day an activity puts no units
+/// on a resource needs no room on it.
+pub(crate) const NONE: f64 = 1e-9;
+
 /// A value to hundredths, as limits and demand are compared (TF-043, item 12).
 pub(crate) fn rounded(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
@@ -349,14 +353,14 @@ impl Profile {
     /// Whether `demand` fits (TF-043, item 12): on every day of it, every
     /// resource it uses has room, the demand placed plus its own at most the
     /// day's limit, each rounded to hundredths. A resource with no limit isn't
-    /// checked.
+    /// checked, and neither is a day the activity puts no units on it.
     ///
     /// # Errors
     ///
     /// The first day without room, and on it the lowest resource ID.
     pub fn fits(&self, demand: &Demand, pool: &mut Pool<'_>) -> Result<(), Misfit> {
         for (&(day, resource), units) in demand {
-            if !self.room(resource, day, *units, pool) {
+            if units.abs() > NONE && !self.room(resource, day, *units, pool) {
                 return Err(Misfit { day, resource });
             }
         }

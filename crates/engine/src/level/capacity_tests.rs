@@ -213,6 +213,20 @@ fn demand_and_limit_compare_at_hundredths() {
     );
 }
 
+/// TF-043, item 12: a day the activity puts no units on a resource needs
+/// no room on it, even where work already placed is over the limit.
+#[test]
+fn a_day_with_no_units_needs_no_room() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    let mut pool = pool(&s);
+    let monday = day("2026-01-05");
+    let mut profile = Profile::default();
+    profile.add(&Demand::from([((monday, ResourceId(1)), 9.0)]));
+    let nothing = Demand::from([((monday, ResourceId(1)), 0.0)]);
+    assert_eq!(profile.fits(&nothing, &mut pool), Ok(()));
+}
+
 /// TF-043, item 9: a seven-day activity with a five-day resource works only
 /// weekdays, and none of its demand falls on Saturday or Sunday.
 #[test]
