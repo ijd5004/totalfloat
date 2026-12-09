@@ -185,4 +185,4 @@ Each changeset keeps the whole file it produced, compressed and stored once per 
 - **Pruning.** Every version stays in the store; there's no way yet to drop old files and keep only the commands.
 - **Choosing a side in a merge.** A merge with conflicts is refused, with each conflict listed; change one branch to match, then merge again.
 - **Baselines inside an exported XER.** A baseline is a point in the history; exporting it as a P6 baseline project in the same file isn't supported yet.
-- **A shared server and the app.** A store is a file on your machine. Many people working on one history at once is M8, and the app is M7.
+- **A shared server.** A store is a file on your machine, and many people can't yet work on one history at once.
