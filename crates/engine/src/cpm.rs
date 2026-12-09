@@ -1135,6 +1135,7 @@ pub(crate) fn calculate_reusing(
             data_date: input.project.data_date,
             scheduled_finish: None,
             network_finish: None,
+            leveled_finish: None,
         },
         activities: BTreeMap::new(),
         leveling: (options.leveling != Leveling::Off).then(crate::LevelingReport::default),

@@ -501,6 +501,94 @@ fn finished_work_keeps_its_own_calendar() {
     );
 }
 
+/// TF-043, item 4: a level of effort is measured from the leveled dates of
+/// the work it spans.
+#[test]
+fn a_level_of_effort_spans_a_delayed_activity() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    task(&mut s, 3, 8).activity_type = ActivityType::LevelOfEffort;
+    link(&mut s, 1, 1, 3, RelationshipType::StartToStart, 0);
+    link(&mut s, 2, 2, 3, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        r.activities[&ActivityId(3)].values.early_finish,
+        Some(at("2026-01-05 16:00"))
+    );
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-05 08:00", "2026-01-06 16:00")
+    );
+}
+
+/// TF-043, item 4: a WBS summary is measured over the leveled dates of the
+/// work below it.
+#[test]
+fn a_wbs_summary_spans_delayed_work() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    task(&mut s, 3, 0).activity_type = ActivityType::WbsSummary;
+    let r = level(&s).unwrap();
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-05 08:00", "2026-01-06 16:00")
+    );
+}
+
+/// TF-043, item 7: an as-late-as-possible activity starts no earlier than
+/// its plain CPM start.
+#[test]
+fn an_as_late_as_possible_activity_stays_at_its_plain_start() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut s, 1, 16);
+    crewed(&mut s, 2, 8, 1.0);
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::AsLateAsPossible,
+        date: None,
+    });
+    let r = level(&s).unwrap();
+    assert_eq!(
+        r.activities[&ActivityId(2)].values.early_start,
+        Some(at("2026-01-06 08:00"))
+    );
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+}
+
+/// TF-043, item 17: level float is the plain late finish less the leveled
+/// finish, positive, zero or negative, and the project's leveled finish is
+/// the latest leveled finish.
+#[test]
+fn level_float_and_the_project_s_leveled_finish() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    task(&mut s, 3, 4);
+    let r = level(&s).unwrap();
+    let float = |id| r.activities[&ActivityId(id)].level_float;
+    // A1 keeps Monday; A2 moves to Tuesday, a day past its late finish;
+    // A3 finishes at noon, four hours before its late finish.
+    assert_eq!(float(1), Some(Minutes::ZERO));
+    assert_eq!(float(2), Some(Minutes(-8 * 60)));
+    assert_eq!(float(3), Some(Minutes(4 * 60)));
+    assert_eq!(r.project.leveled_finish, Some(at("2026-01-06 16:00")));
+    assert_eq!(r.project.scheduled_finish, Some(at("2026-01-05 16:00")));
+    let plain = schedule(&s, &s.project.options).unwrap();
+    assert_eq!(plain.project.leveled_finish, None);
+    assert_eq!(plain.activities[&ActivityId(2)].level_float, None);
+}
+
 /// One activity of a random network: its hours, whether it uses the
 /// resource, and links from earlier activities.
 type Spec = (i64, bool, Vec<(usize, u8, i64)>);
