@@ -517,7 +517,10 @@ fn a_level_of_effort_spans_a_delayed_activity() {
         r.activities[&ActivityId(3)].values.early_finish,
         Some(at("2026-01-05 16:00"))
     );
-    assert_eq!(leveled(&r, 3), dates("2026-01-05 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-05 08:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, item 4: a WBS summary is measured over the leveled dates of the
@@ -530,7 +533,10 @@ fn a_wbs_summary_spans_delayed_work() {
     crewed(&mut s, 2, 8, 1.0);
     task(&mut s, 3, 0).activity_type = ActivityType::WbsSummary;
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 3), dates("2026-01-05 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-05 08:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, item 7: an as-late-as-possible activity starts no earlier than
@@ -541,7 +547,10 @@ fn an_as_late_as_possible_activity_stays_at_its_plain_start() {
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
     task(&mut s, 1, 16);
     crewed(&mut s, 2, 8, 1.0);
-    s.activities.get_mut(&ActivityId(2)).unwrap().primary_constraint = Some(Constraint {
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
         kind: ConstraintType::AsLateAsPossible,
         date: None,
     });
@@ -550,7 +559,10 @@ fn an_as_late_as_possible_activity_stays_at_its_plain_start() {
         r.activities[&ActivityId(2)].values.early_start,
         Some(at("2026-01-06 08:00"))
     );
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, item 17: level float is the plain late finish less the leveled
