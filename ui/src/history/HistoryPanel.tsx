@@ -151,7 +151,7 @@ export function HistoryPanel({
   // The points the comparison shown was asked of, as the server names them,
   // and "Why the finish moved" under it: open or not, and how often all its
   // steps were asked open.
-  const [points, setPoints] = useState<Points | null>(null);
+  const [comparedPoints, setComparedPoints] = useState<Points | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
   const [expandAll, setExpandAll] = useState(0);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -354,7 +354,7 @@ export function HistoryPanel({
       setTo(b);
       setDiff(null);
       const point = (ref: string) => (ref === NOW ? now.current : ref);
-      setPoints({ from: point(a), to: point(b) });
+      setComparedPoints({ from: point(a), to: point(b) });
       let answer: HistoryDiff | { message: string; hint: string };
       try {
         // Every item, so the grid's Before and After cover every changed activity.
@@ -767,10 +767,11 @@ export function HistoryPanel({
       {diff && "diff" in diff && (
         <Comparison diff={diff} rows={rows} summary={summary} view={view} say={say} inGrid={inGrid} onInGrid={setInGrid} />
       )}
-      {diff && "diff" in diff && points && (
+      {diff && "diff" in diff && comparedPoints && (
         <WhyFinish
+          key={`${comparedPoints.from}..${comparedPoints.to}`}
           api={api}
-          points={points}
+          points={comparedPoints}
           open={whyOpen}
           onToggle={() => setWhyOpen((open) => !open)}
           expandAll={expandAll}

@@ -12,6 +12,12 @@ import { attribution } from "./whyFixture";
 
 afterEach(cleanup);
 
+/** A value the fixture has, or a failed test. */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("the fixture is missing a value");
+  return value;
+}
+
 const SUMMARY: Summary = {
   schema: "totalfloat.summary/1",
   location: "plant.tfdb",
@@ -92,7 +98,7 @@ describe("why the finish moved", () => {
     expect(rows[3]?.querySelector(".why-bar")?.className).toContain("why-earlier");
     expect((rows[4]?.querySelector(".why-bar") as HTMLElement).style.width).toBe("66.67%");
     // Only steps with edits open.
-    expect(within(rows[1]!).queryByRole("button")).toBeNull();
+    expect(within(must(rows[1])).queryByRole("button")).toBeNull();
   });
 
   it("shows the residual and what wasn't carried", async () => {
@@ -104,8 +110,8 @@ describe("why the finish moved", () => {
       "calendar Night shift: it is only in the earlier file",
     );
     const still = attribution();
-    still.projects[0]!.finish.residual_hours = 0;
-    still.projects[0]!.not_carried = [];
+    must(still.projects[0]).finish.residual_hours = 0;
+    must(still.projects[0]).not_carried = [];
     cleanup();
     const quiet = await section(still);
     await quiet.show(true);

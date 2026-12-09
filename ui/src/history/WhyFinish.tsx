@@ -45,6 +45,10 @@ export function movedWords(hours: number | null | undefined, perDay: number | nu
   return `${spanWords(Math.abs(hours), perDay)} ${hours > 0 ? "later" : "earlier"}`;
 }
 
+/**
+ * The section for one pair of points. Give it a `key` of the pair, so a new
+ * pair starts over.
+ */
 export function WhyFinish({
   api,
   points,
@@ -73,15 +77,6 @@ export function WhyFinish({
   const asked = useRef<string | null>(null);
   const rankAsked = useRef<string | null>(null);
   const key = `${points.from}..${points.to}`;
-
-  // A new pair starts over.
-  useEffect(() => {
-    setReport(null);
-    setRanked(null);
-    setOpened(new Set());
-    asked.current = null;
-    rankAsked.current = null;
-  }, [key]);
 
   useEffect(() => {
     if (!open || asked.current === key) return;

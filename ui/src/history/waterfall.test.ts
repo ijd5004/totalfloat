@@ -3,8 +3,14 @@ import { describe, expect, it } from "vitest";
 import { barsOf, minutesOf, subjectActivity, subjectWords } from "./waterfall";
 import { attribution } from "./whyFixture";
 
+/** A value the fixture has, or a failed test. */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("the fixture is missing a value");
+  return value;
+}
+
 describe("the waterfall", () => {
-  const project = attribution(true).projects[0]!;
+  const project = must(attribution(true).projects[0]);
   const bars = barsOf(project);
 
   it("has a row per step, then the residual", () => {
@@ -26,18 +32,18 @@ describe("the waterfall", () => {
     const day = 1 / 3;
     const near = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
     const [progress, , , logic, durations, , , residual] = bars;
-    near(progress!.x, 0);
-    near(progress!.width, day);
+    near(must(progress).x, 0);
+    near(must(progress).width, day);
     // Logic goes back from 14 Jan to 13 Jan: the bar starts at the earlier date.
-    near(logic!.x, 0);
-    near(logic!.width, day);
-    near(durations!.x, 0);
-    near(durations!.width, 2 * day);
-    near(residual!.x, 2 * day);
-    near(residual!.width, day);
+    near(must(logic).x, 0);
+    near(must(logic).width, day);
+    near(must(durations).x, 0);
+    near(must(durations).width, 2 * day);
+    near(must(residual).x, 2 * day);
+    near(must(residual).width, day);
     // A step that moved nothing is a tick at its date.
-    near(bars[1]!.x, day);
-    near(bars[1]!.width, 0);
+    near(must(bars[1]).x, day);
+    near(must(bars[1]).width, 0);
   });
 
   it("leaves out a residual of zero, and draws no bar without dates", () => {
@@ -45,15 +51,15 @@ describe("the waterfall", () => {
     expect(barsOf(still).map((bar) => bar.kind)).not.toContain("residual");
     const undated = { ...project, finish: { ...project.finish, calculated_from: null }, steps: project.steps.slice(0, 1) };
     const [first] = barsOf({ ...undated, finish: { ...undated.finish, residual_hours: null } });
-    expect(first!.width).toBe(0);
+    expect(must(first).width).toBe(0);
   });
 
   it("reads civil dates and names ranked subjects", () => {
     expect(minutesOf("1970-01-02 00:00")).toBe(1440);
     expect(minutesOf("soon")).toBeNull();
-    const [activity, link] = project.steps[4]!.ranking!.shown;
-    expect(subjectWords(activity!)).toBe("A2");
-    expect(subjectWords(link!)).toBe("A1 → A3 FS");
-    expect(subjectActivity(link!)).toBe("A3");
+    const [activity, link] = must(must(project.steps[4]).ranking).shown;
+    expect(subjectWords(must(activity))).toBe("A2");
+    expect(subjectWords(must(link))).toBe("A1 → A3 FS");
+    expect(subjectActivity(must(link))).toBe("A3");
   });
 });
