@@ -27,6 +27,15 @@ export interface Bar {
   /** Left edge and width, as shares of the scale from 0 to 1. */
   x: number;
   width: number;
+  /** Where the finish was before the step and after it, as shares of the scale. */
+  start: number;
+  end: number;
+}
+
+/** The two finishes compared, as shares of the bars' scale, or null where a date isn't known. */
+export interface Finishes {
+  from: number | null;
+  to: number | null;
 }
 
 /** Minutes since 1970 of a civil date written `YYYY-MM-DD HH:MM`, or null. */
@@ -37,7 +46,9 @@ export function minutesOf(date: string | null | undefined): number | null {
   return Date.UTC(y, mo - 1, d, h, mi) / 60000;
 }
 
-function wayOf(hours: number | null): Way {
+/** Which way a movement went. */
+export function wayOf(hours: number | null | undefined): Way {
+  if (hours === undefined) return "unknown";
   if (hours === null) return "unknown";
   if (hours > 0) return "later";
   if (hours < 0) return "earlier";
@@ -50,7 +61,34 @@ function wayOf(hours: number | null): Way {
  * of those dates to the latest; a row whose dates aren't known has no bar.
  */
 export function barsOf(project: ProjectAttribution): Bar[] {
-  const rows: Omit<Bar, "x" | "width" | "dated">[] = [];
+  const { rows, share } = scaleOf(project);
+  return rows.map((row) => {
+    const a = share(row.before);
+    const b = share(row.after);
+    if (a === null || b === null) return { ...row, dated: false, x: 0, width: 0, start: 0, end: 0 };
+    return { ...row, dated: true, x: Math.min(a, b), width: Math.abs(b - a), start: a, end: b };
+  });
+}
+
+/** Where the two finishes compared fall on the bars' scale. */
+export function finishesOf(project: ProjectAttribution): Finishes {
+  const { share } = scaleOf(project);
+  return { from: share(project.finish.calculated_from), to: share(project.finish.calculated_to) };
+}
+
+/**
+ * Whether a row says anything: a step with edits, or one that moved the
+ * finish. A step with neither is left out, as is a residual of zero.
+ */
+export function worthShowing(bar: Bar): boolean {
+  return (bar.edits ?? 0) > 0 || bar.hours !== 0;
+}
+
+type Row = Omit<Bar, "x" | "width" | "dated" | "start" | "end">;
+
+/** The rows, and a date's share of the scale from the earliest of their dates to the latest. */
+function scaleOf(project: ProjectAttribution): { rows: Row[]; share: (date: string | null | undefined) => number | null } {
+  const rows: Row[] = [];
   let before = project.finish.calculated_from ?? null;
   for (const step of project.steps) {
     const after = step.finish.date ?? null;
@@ -67,13 +105,12 @@ export function barsOf(project: ProjectAttribution): Bar[] {
   const low = known.length ? Math.min(...known) : 0;
   const high = known.length ? Math.max(...known) : 0;
   const span = high - low;
-  return rows.map((row) => {
-    const a = minutesOf(row.before);
-    const b = minutesOf(row.after);
-    if (a === null || b === null) return { ...row, dated: false, x: 0, width: 0 };
-    if (span === 0) return { ...row, dated: true, x: 0, width: 0 };
-    return { ...row, dated: true, x: (Math.min(a, b) - low) / span, width: Math.abs(b - a) / span };
-  });
+  const share = (date: string | null | undefined) => {
+    const m = minutesOf(date);
+    if (m === null) return null;
+    return span === 0 ? 0 : (m - low) / span;
+  };
+  return { rows, share };
 }
 
 /** A ranked subject as words: an activity's ID, or a link as `A → B FS`. */

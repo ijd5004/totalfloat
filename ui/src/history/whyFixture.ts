@@ -47,10 +47,10 @@ export function attribution(ranked = false): Attribution {
         },
         milestones: [],
         steps: [
-          step("progress", 2, "2026-01-14 17:00", 8, ranking ? { ...ranking, shown: [] } : undefined),
+          step("progress", 2, "2026-01-14 17:00", 8, ranking ? { ...ranking, measured: 0, shown: [] } : undefined),
           step("calendars", 0, "2026-01-14 17:00", 0),
           step("activities", 0, "2026-01-14 17:00", 0),
-          step("logic", 1, "2026-01-13 17:00", -8, ranking ? { ...ranking, shown: [] } : undefined),
+          step("logic", 1, "2026-01-13 17:00", -8, ranking ? { ...ranking, measured: 0, shown: [] } : undefined),
           step("durations", 1, "2026-01-15 17:00", 16, ranking),
           step("constraints", 0, "2026-01-15 17:00", 0),
           step("other", 0, "2026-01-15 17:00", 0),

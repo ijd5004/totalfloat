@@ -7,10 +7,22 @@
 import { useEffect, useRef, useState } from "react";
 
 import { type Api, type Attribution, type Rows, type Summary, failure } from "../api";
+import { moveText } from "../dates";
 import { spanWords } from "../grid/columns";
+import { Icon } from "../shell/icons";
 import type { View } from "../view";
 import { indexIn } from "./Comparison";
-import { type Bar, type ProjectAttribution, barsOf, kindWords, subjectActivity, subjectWords } from "./waterfall";
+import {
+  type Bar,
+  type ProjectAttribution,
+  barsOf,
+  finishesOf,
+  kindWords,
+  subjectActivity,
+  subjectWords,
+  wayOf,
+  worthShowing,
+} from "./waterfall";
 import type { Say } from "./words";
 
 /** How many ranked changes each step lists. */
@@ -47,6 +59,14 @@ export function movedWords(hours: number | null | undefined, perDay: number | nu
   if (hours === 0) return "no change";
   return `${spanWords(Math.abs(hours), perDay)} ${hours > 0 ? "later" : "earlier"}`;
 }
+
+const percent = (share: number) => `${(share * 100).toFixed(2)}%`;
+
+/** A bar's place on the track. */
+const across = (x: number, width: number) => ({ left: percent(x), width: percent(width) });
+
+/** A label at a share of the track, kept inside it: flush left at 0, flush right at 1. */
+const placed = (share: number) => ({ left: percent(share), transform: `translateX(-${percent(share)})` });
 
 /**
  * The section for one pair of points. Give it a `key` of the pair, so a new
@@ -153,101 +173,121 @@ export function WhyFinish({
     const code = attribution.code;
     const perDay = dayOf(rows, summary, code);
     const finish = attribution.finish;
+    const bars = barsOf(attribution).filter(worthShowing);
+    const at = finishesOf(attribution);
+    const [fromDate, toDate] = moveText(finish.calculated_from, finish.calculated_to);
+    let note: string | undefined;
     return (
       <div key={code} className="why-project">
         {many && <h5>{code}</h5>}
-        <p className="why-total">
-          Calculated finish {finish.calculated_from ?? "unknown"} to {finish.calculated_to ?? "unknown"}. The steps moved
-          it {movedWords(finish.total_hours, perDay)}.
-        </p>
+        <div className="why-scale" aria-hidden="true">
+          <span className="why-track">
+            {at.from !== null && at.to !== null && Math.abs(at.to - at.from) < 0.3 ? (
+              <span className="why-date" style={placed((at.from + at.to) / 2)}>
+                {fromDate} to {toDate}
+              </span>
+            ) : (
+              <>
+                {at.from !== null && (
+                  <span className="why-date" style={placed(at.from)}>
+                    {fromDate}
+                  </span>
+                )}
+                {at.to !== null && (
+                  <span className="why-date" style={placed(at.to)}>
+                    {toDate}
+                  </span>
+                )}
+              </>
+            )}
+          </span>
+        </div>
         <ol className="why-steps" aria-label={`Steps for ${code}`}>
-          {barsOf(attribution).map((bar) => {
+          <li className="why-step why-finish-row">
+            <div className="why-row">
+              <span className="why-label">Finish</span>
+              <span className={`why-effect why-${wayOf(finish.total_hours)}`}>{movedWords(finish.total_hours, perDay)}</span>
+              <span />
+              <span className="why-track" aria-hidden="true">
+                {at.from !== null && at.to !== null && (
+                  <>
+                    <span className="why-span" style={across(Math.min(at.from, at.to), Math.abs(at.to - at.from))} />
+                    <span className="why-diamond" style={{ left: percent(at.from) }} />
+                    <span className="why-diamond" style={{ left: percent(at.to) }} />
+                  </>
+                )}
+              </span>
+            </div>
+          </li>
+          {bars.map((bar) => {
             const id = `${code}/${bar.kind}`;
             const opens = bar.kind !== "residual" && (bar.edits ?? 0) > 0;
             const isOpen = opens && opened.has(id);
             const ranking = isOpen ? rankedStep(code, bar.kind) : undefined;
+            if (ranking && note === undefined) note = ranking.note;
             const label = kindWords(bar.kind);
+            const cells = (
+              <>
+                <span className="why-label">
+                  {opens && <Icon name="right" size={12} className="why-chevron" />}
+                  {label}
+                </span>
+                <span className={`why-effect why-${bar.way}`}>{movedWords(bar.hours, perDay)}</span>
+                <span className="why-edits">{bar.edits ? (bar.edits === 1 ? "1 edit" : `${bar.edits} edits`) : ""}</span>
+                <span className="why-track" aria-hidden="true">
+                  {bar.dated && (
+                    <>
+                      <span className="why-drop" style={{ left: percent(bar.start) }} />
+                      <span className={`why-bar why-${bar.way}${bar.kind === "residual" ? " why-residual" : ""}`} style={across(bar.x, bar.width)} />
+                    </>
+                  )}
+                </span>
+              </>
+            );
             return (
               <li key={id} className="why-step">
-                <div className="why-row">
-                  {opens ? (
-                    <button type="button" className="why-label" aria-expanded={isOpen} onClick={() => toggleStep(id)}>
-                      {label}
-                    </button>
-                  ) : (
-                    <span className="why-label">{label}</span>
-                  )}
-                  <span className="why-effect">
-                    {movedWords(bar.hours, perDay)}
-                    {bar.edits !== null && <span className="muted">, {bar.edits === 1 ? "1 edit" : `${bar.edits} edits`}</span>}
-                  </span>
-                  <span className="why-track" aria-hidden="true">
-                    {bar.dated && (
-                    <span
-                      className={`why-bar why-${bar.way}`}
-                      style={{ left: `${(bar.x * 100).toFixed(2)}%`, width: `${(bar.width * 100).toFixed(2)}%` }}
-                    />
-                    )}
-                  </span>
-                </div>
+                {opens ? (
+                  <button type="button" className="why-row" aria-expanded={isOpen} onClick={() => toggleStep(id)}>
+                    {cells}
+                  </button>
+                ) : (
+                  <div className="why-row">{cells}</div>
+                )}
                 {isOpen && (
-                  <div className="why-ranked">
+                  <ul className="why-ranked" aria-label={`Ranked changes: ${label}`}>
                     {ranked && "message" in ranked && (
-                      <p className="history-failed" role="alert">
+                      <li className="history-failed" role="alert">
                         {ranked.message} <span className="muted">{ranked.hint}</span>
-                      </p>
+                      </li>
                     )}
-                    {!ranked && <p className="muted">Ranking the changes…</p>}
-                    {ranking && (
-                      <>
-                        <p className="muted">
-                          {ranking.note} Measured {ranking.measured}
-                          {ranking.unmeasured > 0 ? `, ${ranking.unmeasured} more not measured` : ""}.
-                        </p>
-                        {ranking.measured === 0 ? (
-                          <p className="muted">The edits in this step have no activity or link to rank.</p>
-                        ) : (
-                          <ul className="history-changes" aria-label={`Ranked changes: ${label}`}>
-                            {ranking.shown.map((item) => (
-                              <li key={subjectWords(item)}>
-                                <button
-                                  type="button"
-                                  className="history-activity"
-                                  onClick={() => select(code, subjectActivity(item))}
-                                >
-                                  <strong>{subjectWords(item)}</strong>
-                                  <span>Withheld effect: {movedWords(item.finish_hours, perDay)}</span>
-                                  {item.refusal && <span className="muted">{item.refusal}</span>}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
+                    {!ranked && <li className="muted">Ranking the changes…</li>}
+                    {ranking && ranking.measured === 0 && <li className="muted">No activity or link to rank.</li>}
+                    {ranking?.shown.map((item) => (
+                      <li key={subjectWords(item)}>
+                        <button type="button" className="why-change" onClick={() => select(code, subjectActivity(item))}>
+                          <span className="why-label">{subjectWords(item)}</span>
+                          <span className={`why-effect why-${wayOf(item.finish_hours ?? null)}`}>
+                            {movedWords(item.finish_hours, perDay)}
+                          </span>
+                          <span className="why-refusal">{item.refusal}</span>
+                        </button>
+                      </li>
+                    ))}
+                    {ranking && ranking.measured > ranking.shown.length && (
+                      <li className="muted">{ranking.measured - ranking.shown.length} more</li>
                     )}
-                  </div>
+                    {ranking && ranking.unmeasured > 0 && <li className="muted">{ranking.unmeasured} not measured</li>}
+                  </ul>
                 )}
               </li>
             );
           })}
         </ol>
-        {(finish.residual_hours ?? 0) !== 0 && (
-          <p className="why-residual">
-            The later update's own calculation differs from the replayed steps by{" "}
-            {movedWords(finish.residual_hours, perDay)}.
-          </p>
-        )}
+        {note && <p className="why-note">{note}</p>}
         {attribution.not_carried.length > 0 && (
-          <>
-            <p className="muted">Differences the steps couldn't carry:</p>
-            <ul className="why-not-carried" aria-label={`Not carried for ${code}`}>
-              {attribution.not_carried.map((item) => (
-                <li key={`${item.kind}/${item.name}/${item.reason}`}>
-                  {item.kind} {item.name}: {item.reason}
-                </li>
-              ))}
-            </ul>
-          </>
+          <p className="why-not-carried" aria-label={`Not carried for ${code}`}>
+            Not carried: {attribution.not_carried.map((item) => `${item.kind} ${item.name}, ${item.reason}`).join("; ")}
+          </p>
         )}
       </div>
     );
@@ -257,6 +297,7 @@ export function WhyFinish({
     <section className="why-finish" aria-label="Why the finish moved">
       <h4 className="why-heading">
         <button type="button" aria-expanded={open} onClick={onToggle}>
+          <Icon name="right" size={14} className="why-chevron" />
           Why the finish moved
         </button>
       </h4>
