@@ -1272,6 +1272,27 @@ fn a_finished_activity_is_on_no_path() {
     assert_eq!(on_path(&r, 2), Some((1, 1)));
 }
 
+/// A (60) has three successors, each reached by a different link, with
+/// different slack. B waits for X (600) by FS, so A's FS link to B has 540
+/// minutes of slack. Y (300) finishes at 300, so A's FF link to Y has 240. D
+/// waits for X's start plus 400 by SS, so A's FS link to D with 120 lag has
+/// 400 - 120 - 60 = 220. A's free float is the least of them: 220.
+#[test]
+fn free_float_is_the_least_slack_over_several_successors() {
+    let mut s = network(&[60, 600, 60, 300, 60]);
+    edge(&mut s, 1, 1, 3, RelationshipType::FinishToStart, 0);
+    edge(&mut s, 2, 2, 3, RelationshipType::FinishToStart, 0);
+    edge(&mut s, 3, 1, 4, RelationshipType::FinishToFinish, 0);
+    edge(&mut s, 4, 1, 5, RelationshipType::FinishToStart, 120);
+    edge(&mut s, 5, 2, 5, RelationshipType::StartToStart, 400);
+    let r = run(&s);
+    assert_eq!(
+        activity(&r, 5).values.early_start,
+        Some(at("2026-01-05 14:40"))
+    );
+    assert_eq!(activity(&r, 1).values.free_float, Some(Minutes(220)));
+}
+
 /// A (600) to X (60) drives; B (420) into X has 180 minutes of slack; E (390)
 /// finishes 210 before A, by an FF link; C (360) finishes 60 before B. So the
 /// relative floats are B 180, E 210, C 240, and C is 60 from B.
