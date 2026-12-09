@@ -16,6 +16,7 @@ import type {
   Fields,
   HistoryDiff,
   Attribution,
+  TrendReport,
   HistoryLog,
   Layout,
   Layouts,
@@ -281,6 +282,14 @@ export class Api {
    */
   attribute(query: { from: string; to?: string; rank?: boolean; top?: number; milestone?: string }): Promise<Attribution> {
     return this.get("/api/1/history/attribute", query);
+  }
+  /**
+   * The forecast finish, milestones and float at each update on the branch
+   * shown, as `trend` reports them; one point for a plain file. `milestone`
+   * is Activity IDs separated by commas.
+   */
+  trend(query: { from?: string; to?: string; milestone?: string; near_critical?: string } = {}): Promise<TrendReport> {
+    return this.get("/api/1/trend", query);
   }
   proposals(): Promise<Proposals> {
     return this.get("/api/1/history/proposals");

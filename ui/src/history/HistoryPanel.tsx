@@ -110,6 +110,7 @@ export function HistoryPanel({
   proposed,
   active = true,
   registry,
+  asked: request = null,
 }: {
   api: Api;
   summary: Summary | null;
@@ -134,6 +135,8 @@ export function HistoryPanel({
   active?: boolean;
   /** Where the panel's actions are registered while it's shown. */
   registry?: Registry;
+  /** A comparison asked for from elsewhere, such as the Trend view: shown each time `seq` changes. */
+  asked?: { from: string; to: string; seq: number } | null;
 }) {
   const head = summary?.head ?? null;
   const branch = summary?.branch ?? null;
@@ -381,6 +384,15 @@ export function HistoryPanel({
     compareHeading.current?.scrollIntoView({ block: "start" });
     void compare(a, b);
   };
+  // A comparison asked for from elsewhere, once each time it's asked.
+  const askedSeq = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request || request.seq === askedSeq.current) return;
+    askedSeq.current = request.seq;
+    revealing.current = true;
+    compareHeading.current?.scrollIntoView({ block: "start" });
+    void compare(request.from, request.to);
+  }, [request, compare]);
   useEffect(() => {
     if (!diff || !revealing.current) return;
     revealing.current = false;

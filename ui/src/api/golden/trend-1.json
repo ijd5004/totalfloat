@@ -1,0 +1,36 @@
+{
+  "projects": [
+    {
+      "code": "rel-fs-positive",
+      "points": [
+        {
+          "changeset": "0101010101010101010101010101010101010101010101010101010101010101",
+          "critical": 2,
+          "critical_joined": null,
+          "critical_left": null,
+          "data_date": "2026-01-12 08:00",
+          "finish": "2026-01-15 09:00",
+          "finish_moved_days": null,
+          "finish_moved_from_first_days": 0.0,
+          "finished": 0,
+          "in_progress": 0,
+          "lowest_float_hours": 0.0,
+          "milestones": [
+            {
+              "code": "A2",
+              "date": null,
+              "total_float_hours": null
+            }
+          ],
+          "near_critical": null,
+          "near_critical_hours": null,
+          "negative_float": 0,
+          "not_started": 2,
+          "source": "plant.tfdb@0101010101"
+        }
+      ]
+    }
+  ],
+  "schema": "totalfloat.trend/1",
+  "warnings": []
+}

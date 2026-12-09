@@ -803,6 +803,57 @@ mod against_mcp {
         }
     }
 
+    /// `/api/1/trend` answers as `totalfloat trend` does for the branch
+    /// shown, and a plain file is one point.
+    #[tokio::test]
+    async fn trend_answers_as_the_trend_command_does() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        for (date, duration) in [("2026-01-19 08:00", "16h"), ("2026-01-26 08:00", "24h")] {
+            let head = call(&store, "GET", "/api/1/summary", None).await.1["head"].clone();
+            let body = json!({
+                "edits": [{"op": "set_duration", "activity": "A2", "original": duration}],
+                "head": head,
+                "data_date": date,
+                "message": format!("Update to {date}"),
+            });
+            let (status, answer) = call(&store, "POST", "/api/1/edit", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        let at = std::path::PathBuf::from(format!("{}@main", store.display()));
+        for (query, milestones, near) in [
+            ("", vec![], None),
+            (
+                "?milestone=A2&near_critical=10d",
+                vec!["A2".to_owned()],
+                Some("10d"),
+            ),
+        ] {
+            let path = format!("/api/1/trend{query}");
+            let (status, served) = call(&store, "GET", &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {served}");
+            let options = crate::trend::Options {
+                milestones: &milestones,
+                near_critical: near.map(|span| span.parse().unwrap()),
+            };
+            let report = crate::trend::history(&at, (None, None), options).unwrap();
+            assert_eq!(served, serde_json::to_value(&report).unwrap(), "{path}");
+            assert_eq!(served["projects"][0]["points"].as_array().unwrap().len(), 3);
+        }
+        let file = directory.path().join("plant.xer");
+        let (status, one) = call(&file, "GET", "/api/1/trend", None).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert_eq!(one["projects"][0]["points"].as_array().unwrap().len(), 1);
+        for (location, path) in [
+            (&store, "/api/1/trend?near_critical=soon"),
+            (&file, "/api/1/trend?from=main"),
+        ] {
+            let (status, refused) = call(location, "GET", path, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {refused}");
+            assert_eq!(refused["error"]["code"], "bad-query", "{path}");
+        }
+    }
+
     #[tokio::test]
     async fn usage_answers_as_query_usage_does() {
         let directory = tempfile::tempdir().unwrap();
@@ -1501,6 +1552,7 @@ mod golden {
             ("history-log-1", "/api/1/history/log"),
             ("changeset-1", "/api/1/history/show/main"),
             ("history-diff-1", "/api/1/history/diff"),
+            ("trend-1", "/api/1/trend?milestone=A2"),
         ] {
             out.insert(name, ok(store, "GET", path, None).await);
         }

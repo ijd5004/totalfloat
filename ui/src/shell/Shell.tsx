@@ -25,6 +25,7 @@ import { Inspector, type InspectorEditing } from "../inspector/Inspector";
 import { addKey, addLink, isLinkKey, linkKey } from "../inspector/linkEdits";
 import { NetworkPanel } from "../network/NetworkPanel";
 import { RiskPanel, riskMemory, scheduleIdentity } from "../risk/RiskPanel";
+import { TrendPanel, trendMemory } from "../trend/TrendPanel";
 import { UsagePanel } from "../usage/UsagePanel";
 import { ProjectsPanel } from "../portfolio/ProjectsPanel";
 import { ProjectNetwork } from "../network/ProjectNetwork";
@@ -89,7 +90,7 @@ const PANEL_NAMES: Record<Panel, string> = {
 };
 
 /** The top-level views, each over the whole work area. */
-type Page = "schedule" | "network" | "resources" | "risk" | "history";
+type Page = "schedule" | "network" | "resources" | "risk" | "trend" | "history";
 
 /** The views, as the title block lists them, with their commands' words and keys. */
 const VIEWS: { id: Page; command: string; label: string; name: string; keys: string[] }[] = [
@@ -97,6 +98,7 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
   { id: "network", command: "view.project-network", label: "Network", name: "Network: the whole project's activity network", keys: ["alt+shift+w"] },
   { id: "resources", command: "view.usage", label: "Resources", name: "Resources: units per week or month against the limit", keys: ["alt+shift+u"] },
   { id: "risk", command: "view.risk", label: "Risk", name: "Risk: the odds of each finish date", keys: ["alt+shift+r"] },
+  { id: "trend", command: "view.trend", label: "Trend", name: "Trend: how the forecast finish and milestones moved across updates", keys: ["alt+shift+f"] },
   { id: "history", command: "view.history", label: "History", name: "History: changes, branches and baselines", keys: ["alt+h"] },
 ];
 
@@ -351,6 +353,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const [picking, setPicking] = useState(false);
   // The risk view's form and results, kept while it's closed.
   const risk = useRef(riskMemory());
+  // The trend view's milestones, kept while it's closed.
+  const trend = useRef(trendMemory());
+  // A comparison the trend view asked History for, each time it asks.
+  const [historyAsked, setHistoryAsked] = useState<{ from: string; to: string; seq: number } | null>(null);
   // The right column's toggle opens the panel last shown.
   const lastPanel = useRef<Panel>("inspector");
   if (panel) lastPanel.current = panel;
@@ -1606,6 +1612,20 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           />
         </div>
       )}
+      {page === "trend" && (
+        <div className="view-page" id="view-trend" role="tabpanel" tabIndex={-1} aria-labelledby="view-tab-trend">
+          <TrendPanel
+            api={api}
+            head={scheduleIdentity(shown.summary)}
+            memory={trend.current}
+            onClose={() => setPage("schedule")}
+            onCompare={(from, to) => {
+              setHistoryAsked((now) => ({ from, to, seq: (now?.seq ?? 0) + 1 }));
+              setPage("history");
+            }}
+          />
+        </div>
+      )}
       {(page === "history" || historyKept) && (
         <div className="view-page" id="view-history" role="tabpanel" tabIndex={-1} aria-labelledby="view-tab-history" hidden={page !== "history"}>
           <HistoryPanel
@@ -1620,6 +1640,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             proposed={proposals}
             active={page === "history"}
             registry={registry}
+            asked={historyAsked}
           />
         </div>
       )}

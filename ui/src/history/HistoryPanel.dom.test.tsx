@@ -131,6 +131,44 @@ async function panel(summary: Summary = SUMMARY, options: Parameters<typeof serv
 const entry = (text: string) => screen.getByRole("button", { name: new RegExp(text) });
 
 describe("the history panel", () => {
+  it("compares two points asked for from another view", async () => {
+    const { api, asked } = server();
+    render(
+      <HistoryPanel
+        api={api}
+        summary={SUMMARY}
+        rows={sample()}
+        view={new View()}
+        onClose={() => {}}
+        onChanged={() => Promise.resolve()}
+        say={() => {}}
+        onCompared={() => {}}
+        asked={{ from: "aaa", to: "bbb", seq: 1 }}
+      />,
+    );
+    await settle();
+    expect(asked.map((a) => a.url)).toContain("/api/1/history/diff?from=aaa&to=bbb&limit=0");
+    expect(screen.getByLabelText("Comparison")).toBeTruthy();
+  });
+    void asked;
+    render(
+      <HistoryPanel
+        api={watched}
+        summary={SUMMARY}
+        rows={sample()}
+        view={new View()}
+        onClose={() => {}}
+        onChanged={() => Promise.resolve()}
+        say={() => {}}
+        onCompared={() => {}}
+        asked={{ from: "aaa", to: "bbb", seq: 1 }}
+      />,
+    );
+    await settle();
+    expect(seen).toContain("/api/1/history/diff?from=aaa&to=bbb&limit=0");
+    expect(screen.getByLabelText("Comparison")).toBeTruthy();
+  });
+
   it("measures why the finish moved between the changesets the comparison resolved", async () => {
     const { asked } = await panel();
     fireEvent.click(entry("Crane late"));

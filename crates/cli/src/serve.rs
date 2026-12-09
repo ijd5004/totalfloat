@@ -124,6 +124,7 @@ pub fn api(app: Arc<App>) -> Router {
         .route("/api/1/explain", get(explain))
         .route("/api/1/check", get(check))
         .route("/api/1/usage", get(usage))
+        .route("/api/1/trend", get(trend))
         .route("/api/1/risk", post(risk))
         .route("/api/1/portfolio", get(portfolio_show))
         .route("/api/1/portfolio/capacity", get(portfolio_capacity))
@@ -505,6 +506,86 @@ async fn check(
         Ok(json(&report))
     })
     .await
+}
+
+/// `GET /api/1/trend?from=&to=&milestone=&near_critical=`: `trend`'s report
+/// on the branch shown, or one point for a plain file or a fixed point.
+/// `milestone` takes Activity IDs separated by commas.
+async fn trend(
+    State(app): State<Arc<App>>,
+    params: Result<Query<Params>, QueryRejection>,
+) -> Response {
+    let params = match checked(params, &["from", "to", "milestone", "near_critical"]) {
+        Ok(params) => params,
+        Err(error) => return refusal(&error),
+    };
+    let view = app.current();
+    let answer = tokio::task::spawn_blocking(move || {
+        let milestones: Vec<String> = params
+            .get("milestone")
+            .map(|codes| {
+                codes
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|code| !code.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let near_critical = params
+            .get("near_critical")
+            .map(|text| {
+                text.parse::<totalfloat_edit::Span>().map_err(|error| {
+                    CliError::new(
+                        "bad-query",
+                        format!("near_critical {text} isn't a span: {error}"),
+                        "give a span such as 10d or 80h",
+                    )
+                })
+            })
+            .transpose()?;
+        let options = crate::trend::Options {
+            milestones: &milestones,
+            near_critical,
+        };
+        let range = (
+            params.get("from").map(String::as_str),
+            params.get("to").map(String::as_str),
+        );
+        match view.source() {
+            Source::Store {
+                path,
+                branch: Some(branch),
+                ..
+            } => crate::trend::history(
+                &PathBuf::from(format!("{}@{branch}", path.display())),
+                range,
+                options,
+            ),
+            _ if range.0.is_some() || range.1.is_some() => Err(CliError::new(
+                "bad-query",
+                format!(
+                    "{} isn't a branch, so it has no points to choose from",
+                    view.label()
+                ),
+                "serve a branch of a history store, or leave out from and to",
+            )),
+            _ => Ok(crate::trend::handles(
+                [(view.label(), &view.loaded)],
+                options,
+            )),
+        }
+    })
+    .await;
+    match answer {
+        Ok(Ok(report)) => json(&report),
+        Ok(Err(error)) => refusal(&error),
+        Err(_) => refusal(&CliError::new(
+            "serve-failed",
+            "the request stopped unexpectedly",
+            "this is a bug; the schedule shown is unaffected",
+        )),
+    }
 }
 
 /// What `POST /api/1/risk` takes: `totalfloat risk`'s inputs and settings.
