@@ -169,8 +169,10 @@ impl Mover<'_> {
                 .and_then(totalfloat_calendar::Spot::start)
                 .map_err(calendar_error)
         };
-        for range in breaks.windows(2) {
+        let ranges = breaks.len() - 1;
+        for (index, range) in breaks.windows(2).enumerate() {
             let (a, b) = (range[0], range[1]);
+            let final_range = index + 1 == ranges;
             let (low, high, (zero_at_a, zero_at_b)) =
                 self.room_between((a, b), (&days, &shapes, total), profile, pool);
             // A day whose demand begins at `a` has none there, so needs no
@@ -184,7 +186,7 @@ impl Mover<'_> {
                 }
             }
             if low > high {
-                if zero_at_b && b == lastf {
+                if zero_at_b && final_range {
                     return self.last_minute(at(last)?, profile, pool);
                 }
                 continue;
@@ -201,7 +203,7 @@ impl Mover<'_> {
             }
             // The day's last minute ends the last range and begins none, so
             // a day with no demand there is checked at it.
-            if zero_at_b && b == lastf {
+            if zero_at_b && final_range {
                 return self.last_minute(at(last)?, profile, pool);
             }
         }
