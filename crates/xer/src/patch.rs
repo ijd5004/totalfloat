@@ -804,7 +804,7 @@ impl<'a> Patcher<'a> {
             .filter(|node| !edited.wbs.contains_key(&node.id))
             .collect();
         if !gone.is_empty() {
-            self.deleted_wbs(edited, &gone)?;
+            self.deleted_wbs((base, edited), &gone)?;
         }
         for (id, node) in &edited.wbs {
             if !base.wbs.contains_key(id) {
@@ -826,7 +826,11 @@ impl<'a> Patcher<'a> {
     /// notes and its UDF values. A node anything still names is refused: an
     /// activity or node of the edited schedule, or a row of another table the
     /// model doesn't hold, such as a threshold or an issue.
-    fn deleted_wbs(&mut self, edited: &Schedule, gone: &[&m::Wbs]) -> Result<(), PatchError> {
+    fn deleted_wbs(
+        &mut self,
+        (base, edited): (&Schedule, &Schedule),
+        gone: &[&m::Wbs],
+    ) -> Result<(), PatchError> {
         let ids: BTreeSet<u64> = gone.iter().map(|node| node.id.0).collect();
         let named = |id: m::WbsId| ids.contains(&id.0);
         if let Some(a) = edited.activities.values().find(|a| named(a.wbs)) {
@@ -841,25 +845,12 @@ impl<'a> Patcher<'a> {
                 "deleting a WBS node with nodes under it",
             ));
         }
-        let number = |cell: Option<&str>| cell.and_then(|cell| cell.parse::<u64>().ok());
-        // `TASK` rows naming the node are deleted activities', removed with them.
-        let other = self
-            .raw
-            .tables()
-            .iter()
-            .filter(|t| !matches!(t.name.as_str(), "PROJWBS" | "WBSMEMO" | "TASK"))
-            .any(|t| {
-                t.field_index("wbs_id").is_some_and(|column| {
-                    t.rows
-                        .iter()
-                        .any(|row| number(row.get(column)).is_some_and(|id| ids.contains(&id)))
-                })
-            });
-        if other {
+        if names_away(self.raw, base, edited, &ids) {
             return Err(PatchError::Unsupported(
                 "deleting a WBS node that rows the patch writer doesn't hold name, such as thresholds or issues",
             ));
         }
+        let number = |cell: Option<&str>| cell.and_then(|cell| cell.parse::<u64>().ok());
         for node in gone {
             self.remove
                 .insert(row_of(node.source, &format!("WBS {}", node.id))?);
@@ -2204,6 +2195,43 @@ fn same_topics(base: &Schedule, edited: &Schedule) -> bool {
         .values()
         .map(topic)
         .eq(edited.notebook_topics.values().map(topic))
+}
+
+/// Whether a row the model doesn't account for names one of the WBS nodes
+/// `gone`: a row of a table it doesn't hold, such as a threshold or an issue,
+/// or a `TASK` or `PROJWBS` row it didn't map. Notes go with the node, and
+/// rows of deleted activities go with them; mapped activities and nodes are
+/// checked in the edited schedule.
+fn names_away(raw: &RawXer, base: &Schedule, edited: &Schedule, gone: &BTreeSet<u64>) -> bool {
+    let number = |cell: Option<&str>| cell.and_then(|cell| cell.parse::<u64>().ok());
+    let tasks: BTreeSet<u64> = base.activities.keys().map(|id| id.0).collect();
+    let deleted: BTreeSet<u64> = base
+        .activities
+        .keys()
+        .filter(|id| !edited.activities.contains_key(id))
+        .map(|id| id.0)
+        .collect();
+    raw.tables()
+        .iter()
+        .filter(|t| t.name != "WBSMEMO")
+        .any(|t| {
+            let (column, own) = match t.name.as_str() {
+                "PROJWBS" => (t.field_index("parent_wbs_id"), t.field_index("wbs_id")),
+                _ => (t.field_index("wbs_id"), None),
+            };
+            let Some(column) = column else {
+                return false;
+            };
+            let task = t.field_index("task_id");
+            t.rows.iter().any(|row| {
+                let cell = |c: Option<usize>| number(c.and_then(|c| row.get(c)));
+                let accounted = cell(task).is_some_and(|id| {
+                    deleted.contains(&id) || (t.name == "TASK" && tasks.contains(&id))
+                }) || cell(own)
+                    .is_some_and(|id| base.wbs.contains_key(&m::WbsId(id)));
+                !accounted && cell(Some(column)).is_some_and(|id| gone.contains(&id))
+            })
+        })
 }
 
 /// A node's code, name and place can change, new nodes can come, and nodes

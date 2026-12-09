@@ -1368,8 +1368,8 @@ export function Grid({
       },
       band: () => {
         if (!arranged || anchorCell.line !== activeCell.line || by) return null;
-        const value = arranged.lines[activeCell.line] ?? -1;
-        const band = value < 0 ? arranged.bands[-value - 1] : undefined;
+        const value = arranged.lines[activeCell.line];
+        const band = value !== undefined && value < 0 ? arranged.bands[-value - 1] : undefined;
         if (!band || band.adds !== undefined || band.newWbs !== undefined) return null;
         return band.path.includes("\u0001") || band.path.includes("\u0002") ? null : band.path;
       },

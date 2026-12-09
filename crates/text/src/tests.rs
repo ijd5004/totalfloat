@@ -1236,6 +1236,51 @@ mod rendering {
         );
     }
 
+    /// TF-034 item 11: with `--delete-missing`, nodes left out go after the
+    /// activities, the deeper first, and a code two nodes have is named by ID.
+    #[test]
+    fn nodes_left_out_are_deleted_last_and_deepest_first() {
+        let schedule = odd_schedule();
+        let mut text = String::new();
+        let mut skipping = false;
+        for line in format(&render(&schedule).document).lines() {
+            if !line.starts_with(' ') {
+                skipping = line.starts_with("wbs P.AREA1") || line.starts_with("activity A1 ");
+            }
+            if !skipping {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+        let doc = parse(&text, "p.tfs").unwrap_or_else(|p| panic!("{p:?}"));
+        let diff = crate::difference(&schedule, &doc, "p.tfs", crate::Leaving::Delete);
+        assert!(diff.problems.is_empty(), "{:?}", diff.problems);
+        let edits = ops(&diff);
+        let tail: Vec<&str> = edits
+            .iter()
+            .rev()
+            .take(3)
+            .rev()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                "DeleteActivity { activity: \"A1\" }",
+                "DeleteWbs { wbs: \"3\" }",
+                "DeleteWbs { wbs: \"AREA1\" }",
+            ],
+            "{edits:?}"
+        );
+        // Kept, the same text deletes nothing.
+        let kept = crate::difference(&schedule, &doc, "p.tfs", crate::Leaving::Keep);
+        assert!(
+            !ops(&kept).iter().any(|o| o.starts_with("Delete")),
+            "{:?}",
+            ops(&kept)
+        );
+    }
+
     fn applied(schedule: &Schedule, text: &str) -> crate::Difference {
         let doc = parse(text, "p.tfs").unwrap_or_else(|p| panic!("{p:?}"));
         crate::difference(schedule, &doc, "p.tfs", crate::Leaving::Keep)

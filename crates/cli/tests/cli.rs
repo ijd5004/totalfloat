@@ -6488,6 +6488,55 @@ fn attribute_edit_set_restores_transitive_prerequisites() {
 }
 
 #[test]
+fn attribute_edit_set_withholds_a_wbs_delete_with_what_emptied_it() {
+    // TF-044 items 12–13 and TF-034 item 11: withheld, the move out of EXTRA
+    // takes the node's delete with it, which would otherwise be refused.
+    let directory = tempfile::tempdir().unwrap();
+    let base = directory.path().join("base.xer");
+    let (code, _, error) = run(&[
+        "edit",
+        LINKED,
+        "--add-wbs",
+        "EXTRA;Extra;rel-fs-positive",
+        "--wbs",
+        "A2=EXTRA",
+        "-o",
+        base.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{error}");
+    let edit_file = directory.path().join("empty.json");
+    std::fs::write(
+        &edit_file,
+        r#"[
+      {"op":"set_wbs","activity":"A2","wbs":"rel-fs-positive"},
+      {"op":"set_duration","activity":"A1","original":"48h"},
+      {"op":"delete_wbs","wbs":"EXTRA"}
+    ]"#,
+    )
+    .unwrap();
+    let (code, output, error) = run(&[
+        "attribute",
+        base.to_str().unwrap(),
+        "--edits",
+        edit_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{output}{error}");
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let ranked = report["projects"][0]["steps"][0]["ranking"]["shown"]
+        .as_array()
+        .unwrap();
+    assert!(
+        ranked.iter().any(|row| row["subject"]["activity"] == "A2"),
+        "{report}"
+    );
+    for row in ranked {
+        assert!(row["refusal"].is_null(), "{row}");
+        assert!(row["alone"]["refusal"].is_null(), "{row}");
+    }
+}
+
+#[test]
 fn attribute_edit_set_resolves_relationship_subjects() {
     // TF-044 items 12–13: an added SS link is separate from the existing FS link,
     // even when both links have the same endpoints.

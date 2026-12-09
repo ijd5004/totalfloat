@@ -895,6 +895,15 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       editing.say(`WBS ${code} is the project's own node, which goes only with the project.`);
       return;
     }
+    // Empty as the grid shows it, with the edits waiting; the server checks again.
+    const under = `${path}.`;
+    const activities = (rowsShown?.wbs_path ?? []).filter((at) => at === path).length;
+    const nodes = [...(wbsShown.order?.keys() ?? [])].filter((at) => at.startsWith(under) && !at.slice(under.length).includes(".")).length;
+    if (activities > 0 || nodes > 0) {
+      const held = [activities > 0 ? counted(activities, "activity", "activities") : "", nodes > 0 ? counted(nodes, "WBS node", "WBS nodes") : ""];
+      editing.say(`WBS ${code} still holds ${held.filter((part) => part !== "").join(" and ")}.`, "bad", "Move or delete them first, so nothing is deleted with it.");
+      return;
+    }
     // A node still waiting to be added is taken out of the changes instead.
     if (node.id === undefined) {
       if (editing.state().busy) {
@@ -906,15 +915,6 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     }
     if (node.ref === null) {
       editing.say(`WBS ${path} can't be named alone: another node has its code, and another its ID as a code.`);
-      return;
-    }
-    // Empty as the grid shows it, with the edits waiting; the server checks again.
-    const under = `${path}.`;
-    const activities = (rowsShown?.wbs_path ?? []).filter((at) => at === path || at?.startsWith(under)).length;
-    const nodes = [...(wbsShown.order?.keys() ?? [])].filter((at) => at.startsWith(under) && !at.slice(under.length).includes(".")).length;
-    if (activities > 0 || nodes > 0) {
-      const held = [activities > 0 ? counted(activities, "activity", "activities") : "", nodes > 0 ? counted(nodes, "WBS node", "WBS nodes") : ""];
-      editing.say(`WBS ${code} still holds ${held.filter((part) => part !== "").join(" and ")}.`, "bad", "Move or delete them first, so nothing is deleted with it.");
       return;
     }
     setDeleting({ codes: [], links: 0, assignments: 0, project: node.project, wbs: { path, ref: node.ref, code, name: wbsShown.names?.get(path) ?? "" } });

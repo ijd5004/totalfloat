@@ -606,6 +606,37 @@ describe("deleting a WBS node in the shell", () => {
       expect(reverted).toHaveLength(1);
       expect(reverted[0]).toMatchObject({ at: editReport.recorded.id });
       expect(quarry()).toBe(true);
+
+      // A node still waiting to be added, with an activity waiting in it, stays.
+      const grid = () => container.querySelector(".grid-body") as HTMLElement;
+      const field = (label: string) => container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+      const goTo = (match: (line: string) => boolean) => {
+        const tr = [...container.querySelectorAll("#grid-mirror tbody tr")].find((row) => match(row.textContent ?? ""));
+        const line = Number(tr?.getAttribute("aria-rowindex")) - 2;
+        grid().focus();
+        fireEvent.keyDown(grid(), { key: "Home", ctrlKey: true });
+        for (let k = 0; k < line; k++) fireEvent.keyDown(grid(), { key: "ArrowDown" });
+      };
+      goTo((line) => line.startsWith("WBS Q"));
+      fireEvent.keyDown(grid(), { key: "Insert", altKey: true });
+      fireEvent.change(field("New WBS node's code"), { target: { value: "R" } });
+      fireEvent.change(field("New WBS node's name"), { target: { value: "Road" } });
+      fireEvent.keyDown(field("New WBS node's name"), { key: "Enter" });
+      await settle();
+      goTo((line) => line.startsWith("Add an activity to") && line.includes("Road"));
+      fireEvent.keyDown(grid(), { key: "Enter" });
+      fireEvent.change(field("New activity's name"), { target: { value: "Grade" } });
+      fireEvent.change(field("New activity's duration"), { target: { value: "2" } });
+      fireEvent.keyDown(field("New activity's name"), { key: "Enter" });
+      await settle();
+      fireEvent.keyDown(field("New activity's name"), { key: "Escape" });
+      expect(within(screen.getByRole("list", { name: "Edits waiting" })).getAllByRole("listitem")).toHaveLength(2);
+      goTo((line) => line.startsWith("WBS R") || (line.startsWith("WBS") && line.includes("Road")));
+      fireEvent.keyDown(grid(), { key: "Delete" });
+      await settle();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getAllByText("WBS R still holds 1 activity.").length).toBeGreaterThan(0);
+      expect(within(screen.getByRole("list", { name: "Edits waiting" })).getAllByRole("listitem")).toHaveLength(2);
     } finally {
       if (height) Object.defineProperty(HTMLElement.prototype, "clientHeight", height);
       localStorage.clear();

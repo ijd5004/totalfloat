@@ -148,3 +148,37 @@ fn a_node_something_still_names_isn_t_written_away() {
         PatchError::Unsupported("deleting a WBS node with nodes under it")
     );
 }
+
+/// `model-mapping.xer` with an issue on A1 (`task_id` 101) in `NODE`, in a
+/// table the model doesn't hold.
+fn with_an_issue() -> RawXer {
+    let text = String::from_utf8(bytes(&read("model-mapping.xer"))).unwrap();
+    let at = text.rfind("%E").unwrap();
+    let issue = "%T\tPROJISSU\n%F\tissue_id\tproj_id\twbs_id\ttask_id\n%R\t1\t1\t12\t101\n";
+    raw::read(format!("{}{issue}{}", &text[..at], &text[at..]).into_bytes()).unwrap()
+}
+
+#[test]
+fn a_row_the_model_doesn_t_hold_keeps_its_node_until_its_activity_goes() {
+    let raw = with_an_issue();
+    let (emptied, without) = emptied(&raw);
+    let raw = raw::read(bytes(&patch(&raw, &emptied).unwrap())).unwrap();
+    assert_eq!(
+        patch(&raw, &without).unwrap_err(),
+        PatchError::Unsupported(
+            "deleting a WBS node that rows the patch writer doesn't hold name, such as thresholds or issues"
+        )
+    );
+    // With A1 deleted, its issue goes with it, and the node can go too.
+    let mut gone = without;
+    gone.activities.remove(&m::ActivityId(101));
+    gone.relationships
+        .retain(|_, r| r.predecessor != m::ActivityId(101) && r.successor != m::ActivityId(101));
+    gone.assignments
+        .retain(|_, a| a.activity != m::ActivityId(101));
+    gone.expenses
+        .retain(|_, x| x.activity != m::ActivityId(101));
+    let back = raw::read(bytes(&patch(&raw, &gone).unwrap())).unwrap();
+    assert_eq!(rows_naming(&back, "PROJISSU", "wbs_id", NODE.0), 0);
+    assert_eq!(rows_naming(&back, "PROJWBS", "wbs_id", NODE.0), 0);
+}

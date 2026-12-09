@@ -244,7 +244,8 @@ impl Trials<'_> {
     }
 }
 
-/// An edit needs the latest earlier creator of each name it uses.
+/// An edit needs the latest earlier creator of each name it uses, and a WBS
+/// node's delete needs the edits before it that could empty the node.
 fn prerequisites(edits: &[Edit], links: &BTreeMap<usize, Relationship>) -> Vec<BTreeSet<usize>> {
     let mut creators: Vec<(usize, Vec<Name>)> = Vec::new();
     let mut link_creators = BTreeMap::new();
@@ -262,6 +263,20 @@ fn prerequisites(edits: &[Edit], links: &BTreeMap<usize, Relationship>) -> Vec<B
                     })
                 })
                 .collect();
+            // A node is deleted once it's empty, so it needs every earlier
+            // edit that can take activities or nodes out of it.
+            if matches!(edit, Edit::DeleteWbs { .. }) {
+                found.extend(edits[..index].iter().enumerate().filter_map(|(at, e)| {
+                    matches!(
+                        e,
+                        Edit::DeleteActivity { .. }
+                            | Edit::SetWbs { .. }
+                            | Edit::MoveWbs { .. }
+                            | Edit::DeleteWbs { .. }
+                    )
+                    .then_some(at)
+                }));
+            }
             let creates = edit.creates();
             if !creates.is_empty() {
                 creators.push((index, creates));

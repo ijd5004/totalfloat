@@ -230,7 +230,13 @@ pub fn difference(
     fields(schedule, &want, &mut phases);
     resources(schedule, &want, &mut c, &mut phases);
     roles(schedule, &want, &mut c, &mut phases);
-    wbs(root, (&cur, &want), &mut phases, &mut diff, leaving);
+    wbs(
+        (schedule, root),
+        (&cur, &want),
+        &mut phases,
+        &mut diff,
+        leaving,
+    );
     let models: BTreeMap<&str, &Model> = schedule
         .activities
         .values()
@@ -647,12 +653,46 @@ fn last(path: &str, root: &str) -> String {
     path.rsplit('.').next().unwrap_or(path).to_owned()
 }
 
+/// How an edit names the node at `path`: by its code, or by its `wbs_id`
+/// where another node has the code too, as edits find nodes.
+fn node_named(schedule: &Schedule, root: &str, path: &str) -> String {
+    let code = last(path, root);
+    let lower = code.to_lowercase();
+    let mut same = schedule
+        .wbs
+        .values()
+        .filter(|w| w.code.to_lowercase() == lower);
+    if same.clone().count() < 2 {
+        return code;
+    }
+    same.find(|w| path_of(schedule, root, w).as_deref() == Some(path))
+        .map_or(code, |w| w.id.0.to_string())
+}
+
+/// A node's path as the text writes it, or `None` if it doesn't reach the
+/// project's node.
+fn path_of(schedule: &Schedule, root: &str, node: &totalfloat_model::Wbs) -> Option<String> {
+    let mut codes = Vec::new();
+    let mut at = Some(node);
+    while let Some(here) = at.filter(|here| !here.is_project_node) {
+        if codes.len() > schedule.wbs.len() {
+            return None;
+        }
+        codes.push(here.code.as_str());
+        at = here.parent.and_then(|p| schedule.wbs.get(&p));
+    }
+    at?;
+    codes.push(root);
+    codes.reverse();
+    Some(codes.join("."))
+}
+
 fn parent_of(path: &str) -> &str {
     path.rsplit_once('.').map_or(path, |(parent, _)| parent)
 }
 
 fn wbs(
-    root: &str,
+    (schedule, root): (&Schedule, &str),
     (cur, want): (&Index<'_>, &Index<'_>),
     phases: &mut Phases,
     diff: &mut Difference,
@@ -754,7 +794,7 @@ fn wbs(
         for path in gone {
             phases.wbs_deleted.push(place(
                 Edit::DeleteWbs {
-                    wbs: last(path, root),
+                    wbs: node_named(schedule, root, path),
                 },
                 At::default(),
             ));
