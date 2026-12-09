@@ -47,6 +47,25 @@ pub struct Layout {
     /// The grid's share of the width beside the Gantt, from 0.15 to 0.85.
     #[schemars(range(min = 0.15, max = 0.85))]
     pub split: f64,
+    /// The Trend view's settings. Left out when it follows no milestone.
+    #[serde(default, skip_serializing_if = "Trend::is_empty")]
+    pub trend: Trend,
+}
+
+/// The Trend view's settings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Trend {
+    /// The milestones it draws a line for, by Activity ID, each once, in the
+    /// order they were added.
+    #[serde(default)]
+    pub milestones: Vec<String>,
+}
+
+impl Trend {
+    fn is_empty(&self) -> bool {
+        self.milestones.is_empty()
+    }
 }
 
 /// The schema name.
@@ -443,6 +462,14 @@ fn check(layout: &Layout) -> Result<(), CliError> {
             ));
         }
     }
+    for (k, code) in layout.trend.milestones.iter().enumerate() {
+        if code.trim().is_empty() || layout.trend.milestones[..k].contains(code) {
+            return Err(bad_layout(
+                format!("trend.milestones[{k}]: an Activity ID is needed, once"),
+                "list each milestone's Activity ID once",
+            ));
+        }
+    }
     check_built(&layout.filters.built)
         .map_err(|(field, why, hint)| bad_layout(format!("filters.built.{field}: {why}"), hint))?;
     check_any(&layout.filters.any)
@@ -688,6 +715,36 @@ pub(super) mod tests {
   "split": 0.5
 }
 "#;
+
+    /// The Trend view's milestones are kept, and a layout without them is
+    /// written as before.
+    #[tokio::test]
+    async fn the_trend_view_s_milestones_are_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        let (app, _) = app(directory.path());
+        let followed = GROUPED.replace(
+            "  \"split\": 0.5\n",
+            "  \"split\": 0.5,\n  \"trend\": {\n    \"milestones\": [\n      \"M100\",\n      \"M200\"\n    ]\n  }\n",
+        );
+        let (status, written) = send(&app, "PUT", "/api/1/layouts/Trend", &followed).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&written)
+        );
+        assert_eq!(written, followed.as_bytes());
+        let (_, read) = send(&app, "GET", "/api/1/layouts/Trend", "").await;
+        assert_eq!(read, followed.as_bytes());
+        let none = followed.replace("\"M100\",\n      \"M200\"", "");
+        let none = none.replace("[\n      \n    ]", "[]");
+        let (_, written) = send(&app, "PUT", "/api/1/layouts/None", &none).await;
+        assert_eq!(written, GROUPED.as_bytes());
+        let twice = followed.replace("\"M200\"", "\"M100\"");
+        let (status, refused) = send(&app, "PUT", "/api/1/layouts/Twice", &twice).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(String::from_utf8_lossy(&refused).contains("trend.milestones[1]"));
+    }
 
     #[tokio::test]
     async fn a_code_grouping_and_a_built_filter_are_kept() {

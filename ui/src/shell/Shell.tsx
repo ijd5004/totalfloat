@@ -355,6 +355,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const risk = useRef(riskMemory());
   // The trend view's milestones, kept while it's closed.
   const trend = useRef(trendMemory());
+  // Bumped when a layout sets the trend's milestones, so a Trend view showing starts over with them.
+  const [trendSet, setTrendSet] = useState(0);
   // A comparison the trend view asked History for, each time it asks.
   const [historyAsked, setHistoryAsked] = useState<{ from: string; to: string; seq: number } | null>(null);
   // The right column's toggle opens the panel last shown.
@@ -574,6 +576,9 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setToday(setting.today);
     setSplit(setting.split);
     keepSplit(setting.split);
+    // The Trend view reads its milestones when it opens.
+    Object.assign(trend.current, { location: settings.current.location, milestones: setting.milestones });
+    setTrendSet((n) => n + 1);
   }, []);
   // Bumped by each layout the person saves or opens, so a restore still on
   // its way when they do is dropped.
@@ -583,7 +588,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       const chosen = ++layoutChosen.current;
       const { zoom: z, lines: l, today: t, split: sp } = settings.current;
       if (!gridNow.current) return;
-      await api.saveLayout(name, layoutOf({ grid: gridNow.current, zoom: z, lines: l, today: t, split: sp }));
+      await api.saveLayout(
+        name,
+        layoutOf({ grid: gridNow.current, zoom: z, lines: l, today: t, split: sp, milestones: trend.current.milestones }),
+      );
       editing.say(`Saved layout ${name}.`, "done");
       // Another layout chosen while it saved is the one in use.
       if (chosen !== layoutChosen.current) return;
@@ -1615,6 +1623,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       {page === "trend" && (
         <div className="view-page" id="view-trend" role="tabpanel" tabIndex={-1} aria-labelledby="view-tab-trend">
           <TrendPanel
+            key={trendSet}
             api={api}
             head={scheduleIdentity(shown.summary)}
             location={shown.summary?.location ?? null}

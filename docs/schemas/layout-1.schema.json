@@ -233,6 +233,21 @@
       ],
       "type": "string"
     },
+    "Trend": {
+      "additionalProperties": false,
+      "description": "The Trend view's settings.",
+      "properties": {
+        "milestones": {
+          "default": [],
+          "description": "The milestones it draws a line for, by Activity ID, each once, in the\norder they were added.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "Zoom": {
       "anyOf": [
         {
@@ -302,6 +317,10 @@
       },
       "maxItems": 3,
       "type": "array"
+    },
+    "trend": {
+      "$ref": "#/$defs/Trend",
+      "description": "The Trend view's settings. Left out when it follows no milestone."
     }
   },
   "required": [

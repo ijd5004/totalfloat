@@ -88,6 +88,12 @@ describe("the Trend view", () => {
     expect(memory.milestones).toEqual(["M1", "M2"]);
   });
 
+  it("starts with the milestones in its memory, as a layout sets them", async () => {
+    const { asked } = await trend(threeUpdates(), { location: null, milestones: ["M1"] });
+    expect(asked).toEqual(["/api/1/trend?milestone=M1"]);
+    expect(screen.getByRole("button", { name: "Remove milestone M1" })).toBeTruthy();
+  });
+
   it("puts away milestones chosen for another location", async () => {
     const memory = { location: "bridge.tfdb", milestones: ["B7"] };
     const { asked } = await trend(threeUpdates(), memory);
