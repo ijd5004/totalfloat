@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use totalfloat_model::{
     Activity, ActivityId, Assignment, AssignmentId, Calendar, CalendarId, CalendarType, Date,
-    DateTime, HoursPerPeriod, Minutes, Project, ProjectId, Resource, ResourceId, ResourceRate,
-    ResourceRateId, ResourceType, Schedule, TimeOfDay, WbsId, WorkInterval, WorkWeek,
+    DateTime, HoursPerPeriod, Minutes, Project, ProjectId, Relationship, RelationshipId,
+    RelationshipType, Resource, ResourceId, ResourceRate, ResourceRateId, ResourceType, Schedule,
+    TimeOfDay, WbsId, WorkInterval, WorkWeek,
 };
 
 pub fn at(text: &str) -> DateTime {
@@ -164,4 +165,22 @@ pub fn assign(
         },
     );
     s.assignments.get_mut(&id).unwrap()
+}
+
+/// Links `pred` to `succ` with `lag` hours.
+pub fn link(s: &mut Schedule, id: u64, pred: u64, succ: u64, kind: RelationshipType, lag: i64) {
+    let project = s.project.id;
+    s.relationships.insert(
+        RelationshipId(id),
+        Relationship {
+            id: RelationshipId(id),
+            predecessor: ActivityId(pred),
+            successor: ActivityId(succ),
+            predecessor_project: project,
+            successor_project: project,
+            kind,
+            lag: Minutes(lag * 60),
+            source: None,
+        },
+    );
 }

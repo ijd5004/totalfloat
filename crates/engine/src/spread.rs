@@ -174,7 +174,7 @@ pub fn spread(
 }
 
 /// How units accumulate over the work between the dates.
-enum Shape {
+pub(crate) enum Shape {
     Even,
     /// A curve's points, and their sum.
     Curve([f64; CURVE_POINTS], f64),
@@ -184,7 +184,7 @@ enum Shape {
 }
 
 impl Shape {
-    fn new(distribution: Distribution<'_>) -> Result<Self, SpreadError> {
+    pub(crate) fn new(distribution: Distribution<'_>) -> Result<Self, SpreadError> {
         let curve = match distribution {
             Distribution::Even => return Ok(Self::Even),
             Distribution::Typed(segments) => return Self::typed(segments),
@@ -261,6 +261,70 @@ impl Shape {
                 }
                 1.0
             }
+        }
+    }
+}
+
+impl Shape {
+    /// [`Self::fraction`] at a point that needn't be a whole minute: the
+    /// same piecewise-linear share, for finding where a share crosses a
+    /// limit between whole minutes.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "work minutes stay far below 2^52"
+    )]
+    pub(crate) fn fraction_at(&self, done: f64, total: f64) -> f64 {
+        if total <= 0.0 || done >= total {
+            return 1.0;
+        }
+        if done <= 0.0 {
+            return 0.0;
+        }
+        match self {
+            Self::Even => done / total,
+            Self::Curve(points, sum) => {
+                let scaled = done * SEGMENTS as f64 / total;
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "`done` is between 0 and `total`, so this is 0 to 19"
+                )]
+                let segment = (scaled.floor() as usize).min(19);
+                let part = scaled - segment as f64;
+                let placed: f64 = points[..=segment].iter().sum();
+                (placed + points[segment + 1] * part) / sum
+            }
+            Self::Typed(ends, work, sum) => {
+                let at = done * *work as f64 / total;
+                let mut placed = 0.0;
+                let mut begin = 0.0;
+                for &(end, units) in ends {
+                    let end = end as f64;
+                    if end > at {
+                        return (placed + units * (at - begin) / (end - begin)) / sum;
+                    }
+                    placed += units;
+                    begin = end;
+                }
+                1.0
+            }
+        }
+    }
+
+    /// The shares of the work, from 0 to 1, at which the shape changes
+    /// slope: its start and end, each twentieth's end for a curve, and each
+    /// stretch's end for a typed spread.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "work minutes stay far below 2^52"
+    )]
+    pub(crate) fn knots(&self) -> Vec<f64> {
+        match self {
+            Self::Even => vec![0.0, 1.0],
+            Self::Curve(..) => (0..=SEGMENTS).map(|j| j as f64 / SEGMENTS as f64).collect(),
+            Self::Typed(ends, work, _) => std::iter::once(0.0)
+                .chain(ends.iter().map(|&(end, _)| end as f64 / *work as f64))
+                .collect(),
         }
     }
 }

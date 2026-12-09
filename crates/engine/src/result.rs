@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use totalfloat_model::{ActivityId, DateTime, Minutes, ProjectId, RelationshipId, StoredResults};
 
-use crate::{DateField, DateProvenance};
+use crate::{DateField, DateProvenance, LevelingReport};
 
 /// The result of scheduling one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub struct ScheduleResult {
     pub project: ProjectResult,
     /// Results per activity.
     pub activities: BTreeMap<ActivityId, ActivityResult>,
+    /// What leveling reports, when it ran (TF-043).
+    pub leveling: Option<LevelingReport>,
 }
 
 /// Project-level results.
@@ -56,6 +58,12 @@ pub struct ActivityResult {
     /// `values.total_float`, which can lose time a lag calendar works through
     /// (TF-032).
     pub true_total_float: Option<Minutes>,
+    /// The start leveling gives the activity (TF-043, item 17). `None` when
+    /// leveling is off. Not stored in files.
+    pub leveled_start: Option<DateTime>,
+    /// The finish leveling gives the activity (TF-043, item 17). `None` when
+    /// leveling is off. Not stored in files.
+    pub leveled_finish: Option<DateTime>,
 }
 
 impl ActivityResult {
@@ -200,6 +208,7 @@ mod tests {
                 network_finish: Some(at("2026-01-07 17:00")),
             },
             activities: BTreeMap::from([(A, a), (B, b), (C, c)]),
+            leveling: None,
         }
     }
 

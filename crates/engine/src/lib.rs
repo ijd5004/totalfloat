@@ -41,6 +41,7 @@ mod spread;
 
 pub use explain::{ExplainError, ExplainStep, Explanation, RENDERED_ENDS, explain};
 pub use level::capacity::{period_limit, resource_limit};
+pub use level::{CalendarWarning, LevelingReport};
 pub use provenance::{DateField, DateProvenance};
 pub use result::{ActivityResult, ChainLink, ProjectResult, ScheduleResult};
 pub use spread::{
@@ -86,6 +87,36 @@ pub enum EngineError {
     /// Invalid work pattern or arithmetic beyond the supported civil range.
     #[error("calendar arithmetic: {0}")]
     Calendar(#[from] totalfloat_calendar::CalendarError),
+    /// An activity's leveling calendar has no working time in its week: its
+    /// calendar and its resources' calendars share no working day (TF-043,
+    /// item 9).
+    #[error(
+        "activity {activity:?} can't be leveled: its calendar {calendar:?} and its resources' \
+         calendars {resource_calendars:?} share no working day"
+    )]
+    LevelingCalendar {
+        /// The activity.
+        activity: totalfloat_model::ActivityId,
+        /// Its calendar (TF-028).
+        calendar: CalendarId,
+        /// Its resources' calendars, in ID order.
+        resource_calendars: Vec<CalendarId>,
+    },
+    /// Under resource-limited leveling, an activity fits at no working
+    /// minute (TF-043, item 13): at the last minute searched, `resource` has
+    /// no room for it on `day`.
+    #[error(
+        "activity {activity:?} fits at no working minute: resource {resource:?} has no room \
+         for it on {day}"
+    )]
+    NoRoom {
+        /// The activity.
+        activity: totalfloat_model::ActivityId,
+        /// The resource.
+        resource: totalfloat_model::ResourceId,
+        /// The day.
+        day: totalfloat_model::Date,
+    },
 }
 
 /// The relationships in a project that its recorded progress has broken, in ID

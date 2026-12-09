@@ -6,9 +6,9 @@ use crate::{
 use std::collections::BTreeMap;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
-    Activity, ActivityStatus, ActivityType, CalendarId, DateTime, FloatType, LagCalendar, Minutes,
-    OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule, ScheduleOptions,
-    StoredResults,
+    Activity, ActivityStatus, ActivityType, CalendarId, DateTime, FloatType, LagCalendar, Leveling,
+    Minutes, OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule,
+    ScheduleOptions, StoredResults,
 };
 
 #[derive(Clone, PartialEq)]
@@ -47,6 +47,8 @@ struct Context<'a> {
     /// What the backward pass counts back from without a deadline: this
     /// project's finish, or the later finish of the projects open with it.
     finish_cause: DateProvenance,
+    /// Leveling's calendars while it places activities (TF-043, item 9).
+    level: Option<level_impl::LevelCalendars>,
 }
 impl Context<'_> {
     fn calendar(&self, id: CalendarId) -> Result<&WorkCalendar, EngineError> {
@@ -83,6 +85,15 @@ impl Context<'_> {
             .copied()
             .unwrap_or(a.calendar)
     }
+    /// The calendar activity `i`'s dates are worked out on: the one it works
+    /// on, or, while leveling places work that may not move, its leveling
+    /// calendar (TF-043, item 9). Lags keep [`Self::calendar_at`].
+    fn dates_calendar(&self, i: usize) -> Result<&WorkCalendar, EngineError> {
+        match &self.level {
+            Some(level) if level.now == Some(i) => Ok(level.calendar(i)),
+            _ => self.calendar_at(i),
+        }
+    }
     /// The calendar activity `i` of the graph works on: [`Self::works_on`]
     /// without looking it up.
     pub(super) fn calendar_at(&self, i: usize) -> Result<&WorkCalendar, EngineError> {
@@ -110,7 +121,7 @@ impl Context<'_> {
         cause: DateProvenance,
     ) -> Result<Dates, EngineError> {
         let a = self.graph.activities[i];
-        let c = self.calendar_at(i)?;
+        let c = self.dates_calendar(i)?;
         let works_on = self.calendar_ids[i];
         let duration = self.durations[i];
         let shape = Shape::of(a, duration);
@@ -477,6 +488,7 @@ impl<'a> Context<'a> {
             options,
             others,
             calendar_ids,
+            level: None,
             wbs_index: std::cell::OnceCell::new(),
             durations: graph
                 .activities
@@ -620,6 +632,7 @@ impl<'a> Context<'a> {
             best = self.early_constraints(i, best)?;
         }
         if self.options.use_expected_finish
+            && self.level.is_none()
             && self.graph.activities[i].expected_finish.is_some()
             && matches!(best.finish_cause.driver(), DateProvenance::ExpectedFinish)
             && let Some(floor) = finish_floor.filter(|floor| best.finish < *floor)
@@ -986,7 +999,6 @@ impl<'a> Context<'a> {
                 float_path: float_paths[i].map(|(path, _)| path),
                 float_path_order: float_paths[i].map(|(_, order)| order),
             };
-            let provenance = provenance_of(a, e, l);
             let result = ActivityResult {
                 actual_start: a.actual_start,
                 actual_finish: a.actual_finish,
@@ -994,7 +1006,8 @@ impl<'a> Context<'a> {
                 critical: Some(self.critical(i, total_float, on_path)),
                 driving_relationships: std::mem::take(&mut driving[i]),
                 true_total_float,
-                provenance,
+                provenance: provenance_of(a, e, l),
+                ..ActivityResult::default()
             };
             output.push((a.id, result));
         }
@@ -1114,6 +1127,7 @@ pub(crate) fn calculate_reusing(
     previous: Option<(&Kept, &ScheduleResult)>,
     keep: bool,
 ) -> Result<(ScheduleResult, Option<Kept>), EngineError> {
+    level_impl::check_options(input, options, (projects, opened_finish))?;
     let mut ctx = Context::new(input, options, projects)?;
     let mut output = ScheduleResult {
         project: ProjectResult {
@@ -1123,6 +1137,7 @@ pub(crate) fn calculate_reusing(
             network_finish: None,
         },
         activities: BTreeMap::new(),
+        leveling: (options.leveling != Leveling::Off).then(crate::LevelingReport::default),
     };
     if ctx.graph.activities.is_empty() {
         return Ok((output, None));
@@ -1159,6 +1174,7 @@ pub(crate) fn calculate_reusing(
     let (mut late, late_changed) = ctx.late_dates(&early, finish, Inverse::AsSpelled, passes)?;
     let (exact, exact_changed) = ctx.exact_late_dates(&early, finish, passes)?.unzip();
     ctx.measure_spans(&mut early, &mut late, finish)?;
+    let plain = (options.leveling != Leveling::Off).then(|| early.clone());
     output.project.scheduled_finish = Some(finish);
     output.project.network_finish = Some(own_finish);
     let kept = (keep && ctx.keepable()).then(|| exact.clone());
@@ -1175,6 +1191,9 @@ pub(crate) fn calculate_reusing(
         reuse.as_ref().map(|reuse| (reuse, &changed)),
     )?;
     output.activities = activities;
+    if let Some(plain) = plain {
+        level_impl::level(&mut ctx, &plain, &mut output)?;
+    }
     let kept = kept.map(|exact| ctx.kept(opened_finish, exact, finish, worked_out));
     Ok((output, kept))
 }
@@ -1183,6 +1202,8 @@ pub(crate) fn calculate_reusing(
 mod constraints_impl;
 #[path = "external.rs"]
 mod external_impl;
+#[path = "level/place.rs"]
+mod level_impl;
 #[path = "paths.rs"]
 mod paths_impl;
 #[path = "progress.rs"]

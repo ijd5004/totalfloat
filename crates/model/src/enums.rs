@@ -165,6 +165,20 @@ pub enum LagCalendar {
     ProjectDefault,
 }
 
+/// Whether and how resource leveling runs (TF-043). It is set for a
+/// calculation; no file setting selects it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum Leveling {
+    /// No leveling: only the plain CPM dates.
+    #[default]
+    Off,
+    /// Keep every resource within its limit, however far the finish moves.
+    ResourceLimited,
+    /// Keep each activity within its plain CPM float, over a limit once its
+    /// late start is reached.
+    TimeLimited,
+}
+
 /// How total float is computed. XER: `SCHEDOPTIONS.sched_float_type`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum FloatType {

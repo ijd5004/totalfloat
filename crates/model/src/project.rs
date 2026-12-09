@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::{
     ActivityId, CalendarId, CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar,
-    OutOfSequenceMode, ProjectCodeId, ProjectCodeTypeId, ProjectId, SourceRef, UdfTypeId, UdfValue,
+    Leveling, OutOfSequenceMode, ProjectCodeId, ProjectCodeTypeId, ProjectId, SourceRef, UdfTypeId,
+    UdfValue,
 };
 
 /// One project (schedule). XER: a `PROJECT` row.
@@ -132,6 +133,9 @@ pub struct ScheduleOptions {
     pub set_planned_to_forecast: bool,
     /// Multiple float path analysis.
     pub float_paths: FloatPathOptions,
+    /// Resource leveling, off by default (TF-043). Set for a calculation;
+    /// codecs never set it from a file.
+    pub leveling: Leveling,
 }
 
 impl Default for ScheduleOptions {
@@ -149,6 +153,7 @@ impl Default for ScheduleOptions {
             float_from_project_finish: true,
             set_planned_to_forecast: false,
             float_paths: FloatPathOptions::default(),
+            leveling: Leveling::Off,
         }
     }
 }
