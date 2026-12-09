@@ -734,7 +734,8 @@ async fn portfolio_show(State(app): State<Arc<App>>) -> Response {
 }
 
 /// `GET /api/1/portfolio/capacity?by=week&resource=CREW`: `portfolio
-/// capacity --json` of the portfolio served.
+/// capacity --json` of the portfolio served, with each file calculated as
+/// the roll-ups are, where the command line spreads the stored dates.
 async fn portfolio_capacity(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
@@ -760,7 +761,8 @@ async fn portfolio_capacity(
                 })?
             }
         };
-        let read = crate::portfolio::read_keeping(&path)?;
+        // Calculated, as the roll-ups beside the chart are.
+        let read = crate::portfolio::read_calculated_keeping(&path)?;
         let report = crate::portfolio::capacity::report(
             &path.display().to_string(),
             &read,

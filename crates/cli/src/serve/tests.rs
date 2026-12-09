@@ -519,6 +519,85 @@ mod against_mcp {
         assert_eq!(refused["error"]["code"], "not-in-portfolio");
     }
 
+    /// `usage.xer` with A2's stored early and remaining dates a year on, so
+    /// they differ from the dates the engine gives it.
+    fn usage_stored_a_year_on() -> String {
+        let text = std::fs::read_to_string("../../fixtures/xer/usage.xer").unwrap();
+        let mut header: Vec<String> = Vec::new();
+        let mut in_task = false;
+        let lines: Vec<String> = text
+            .split_inclusive('\n')
+            .map(|line| {
+                if line.starts_with("%T") {
+                    in_task = line.trim_end() == "%T\tTASK";
+                } else if in_task && line.starts_with("%F") {
+                    header = line
+                        .trim_end_matches(['\r', '\n'])
+                        .split('\t')
+                        .map(str::to_owned)
+                        .collect();
+                } else if in_task && line.starts_with("%R") && line.contains("\tA2\t") {
+                    // Only the line ending: trailing tabs are empty cells.
+                    let body = line.trim_end_matches(['\r', '\n']);
+                    let end = &line[body.len()..];
+                    let mut cells: Vec<String> = body.split('\t').map(str::to_owned).collect();
+                    for field in [
+                        "early_start_date",
+                        "early_end_date",
+                        "restart_date",
+                        "reend_date",
+                    ] {
+                        let at = header.iter().position(|h| h == field).unwrap();
+                        cells[at] = cells[at].replacen("2026", "2027", 1);
+                    }
+                    return format!("{}{end}", cells.join("\t"));
+                }
+                line.to_owned()
+            })
+            .collect();
+        let moved = lines.concat();
+        assert!(
+            moved.contains("2027-01-12 08:00"),
+            "A2's dates weren't moved"
+        );
+        moved
+    }
+
+    #[tokio::test]
+    async fn a_served_portfolio_s_capacity_spreads_the_dates_its_roll_ups_show() {
+        // A2's stored dates are a year on; calculated, its work is in January
+        // 2026, as the project's line says. The chart puts its demand there.
+        let directory = tempfile::tempdir().unwrap();
+        let app = portfolio_app(directory.path());
+        std::fs::write(directory.path().join("usage.xer"), usage_stored_a_year_on()).unwrap();
+        let (_, shown) = call_app(&app, "GET", "/api/1/portfolio", None).await;
+        let usage = &shown["projects"][1];
+        assert_eq!(usage["file"], "usage.xer");
+        assert_eq!(usage["results"], "calculated");
+        let (start, finish) = (
+            usage["totals"]["start"].as_str().unwrap()[..7].to_owned(),
+            usage["totals"]["finish"].as_str().unwrap()[..7].to_owned(),
+        );
+        let (status, capacity) =
+            call_app(&app, "GET", "/api/1/portfolio/capacity?by=month", None).await;
+        assert!(status.is_success(), "{capacity}");
+        let months: Vec<&str> = capacity["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["periods"].as_array().unwrap())
+            .filter(|p| p["demand"].as_f64().unwrap() > 0.0)
+            .map(|p| &p["start"].as_str().unwrap()[..7])
+            .collect();
+        assert!(!months.is_empty(), "{capacity}");
+        for month in months {
+            assert!(
+                start.as_str() <= month && month <= finish.as_str(),
+                "demand in {month}, outside {start} to {finish}: {capacity}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_served_portfolio_rolls_up_what_the_grid_shows() {
         // rel-fs-positive stores no dates; the grid shows it calculated, so

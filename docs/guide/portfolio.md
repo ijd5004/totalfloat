@@ -79,7 +79,7 @@ Serving a portfolio file opens its first schedule as usual, plus the project pic
 
 - the EPS, each node with its figures and its projects under it. The app calculates each file as it shows it in the grid, so the figures agree with the grid. A file it can't calculate, such as one with a loop of relationships, keeps the results it stores, and its line says so, as does each node above it. Each project in `GET /api/1/portfolio` gives `results`, `calculated` or `stored`, and each node's figures count its projects with stored results in `stored_results`;
 - a project button that shows that project's schedule in the grid and Gantt;
-- a capacity chart for each resource with demand, by week or month: demand as bars, supply as a line, and over-allocated periods in red, with the worst one's project shares under it. It opens on the most over-allocated resource.
+- a capacity chart for each resource with demand, by week or month: demand as bars, supply as a line, and over-allocated periods in red, with the worst one's project shares under it. It opens on the most over-allocated resource. Demand is spread over the dates the figures above use: calculated, or the stored ones for a file the app can't calculate. `portfolio capacity` on the command line spreads the dates the files store.
 
 A portfolio's schedules are shown read-only, one file at a time. To edit one, serve it on its own.
 
