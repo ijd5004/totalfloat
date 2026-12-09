@@ -117,6 +117,8 @@ struct Setup<'a> {
     theirs: BTreeMap<ResourceId, &'a Calendar>,
     /// The latest calendar exception on its leveling calendar.
     last_exception: Option<Date>,
+    /// Unstarted, with an as-late-as-possible constraint.
+    as_late_as_possible: bool,
 }
 
 /// The working time of a leveling calendar's week, if it has any.
@@ -209,6 +211,11 @@ pub(in crate::cpm) fn level(
             uses: uses_of(input, mine.iter().copied()),
             theirs,
             last_exception: models[index].exceptions.keys().next_back().copied(),
+            as_late_as_possible: a.status == ActivityStatus::NotStarted
+                && [a.primary_constraint, a.secondary_constraint]
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c.kind == ConstraintType::AsLateAsPossible),
         });
     }
     // Only finished work can have a leveling calendar with no working week.
@@ -225,20 +232,33 @@ pub(in crate::cpm) fn level(
     });
     let placed = place(ctx, plain, &setups, &mut pool);
     ctx.level = None;
-    let (leveled, earliest) = placed?;
-    let warnings = record(ctx, &setups, (&leveled, &earliest), output);
+    let (mut leveled, mut earliest) = placed?;
+    // Spans are measured from the work they span (item 4), from their
+    // leveled start.
+    ctx.measure_leveled_spans(&mut leveled, plain)?;
+    for (i, setup) in setups.iter().enumerate() {
+        if setup.kind == Kind::Span {
+            earliest[i] = leveled[i].as_ref().map(|d| d.start);
+        }
+    }
+    let warnings = record(ctx, &setups, (&leveled, &earliest), output)?;
+    output.project.leveled_finish = output
+        .activities
+        .values()
+        .filter_map(|a| a.leveled_finish)
+        .max();
     output.leveling = Some(LevelingReport { warnings });
     Ok(())
 }
 
-/// Writes each activity's leveled dates into `output`, and returns the
-/// calendar warnings (item 16).
+/// Writes each activity's leveled dates and level float into `output`, and
+/// returns the calendar warnings (items 16 and 17).
 fn record(
     ctx: &Context<'_>,
     setups: &[Setup<'_>],
     (leveled, earliest): (&[Option<Dates>], &[Option<DateTime>]),
     output: &mut ScheduleResult,
-) -> Vec<CalendarWarning> {
+) -> Result<Vec<CalendarWarning>, EngineError> {
     let input = ctx.input;
     let mut warnings = Vec::new();
     for (i, a) in ctx.graph.activities.iter().enumerate() {
@@ -248,6 +268,7 @@ fn record(
         };
         result.leveled_start = None;
         result.leveled_finish = None;
+        result.level_float = None;
         let (Some(dates), Some(from)) = (&leveled[i], earliest[i]) else {
             continue;
         };
@@ -255,6 +276,12 @@ fn record(
         result.leveled_finish = Some(dates.finish);
         if a.status == ActivityStatus::Completed {
             continue;
+        }
+        // Measured from the finish, on the activity's own calendar, whatever
+        // float type the project uses.
+        let values = &result.values;
+        if let Some(late) = values.remaining_late_finish.or(values.late_finish) {
+            result.level_float = Some(ctx.calendar_at(i)?.work_between(dates.finish, late));
         }
         let own = &input.calendars[&ctx.calendar_ids[i]];
         let from = input.project.data_date.map_or(from, |d| from.max(d));
@@ -270,7 +297,7 @@ fn record(
             }
         }
     }
-    warnings
+    Ok(warnings)
 }
 
 /// Each activity's leveled dates and the earliest start it was placed from,
@@ -318,8 +345,12 @@ fn place(
     while let Some((_, i)) = ready.pop_first() {
         let setup = &setups[i];
         let fixed = setup.kind == Kind::Fixed;
-        // The earliest start, on the activity's own calendar (item 7).
-        let found = ctx.early_at(i, &dates, (anchor, &cause))?;
+        // The earliest start, on the activity's own calendar (item 7). An
+        // as-late-as-possible activity starts no earlier than its plain CPM
+        // start (TF-017).
+        let early = ctx.early_at(i, &dates, (anchor, &cause))?;
+        let floor = (setup.as_late_as_possible && plain[i].start > early.start).then(|| &plain[i]);
+        let found = floor.map_or(early, Clone::clone);
         earliest[i] = Some(found.start);
         // Work that may not move goes where the forward-pass rules put it
         // on its leveling calendar (items 3 and 9). Finished work has no
@@ -329,7 +360,10 @@ fn place(
             if let Some(level) = &mut ctx.level {
                 level.now = Some(i);
             }
-            let dates_now = ctx.early_at(i, &dates, (anchor, &cause));
+            let dates_now = match floor {
+                Some(floor) => ctx.forward(i, floor.start, false, floor.start_cause.clone()),
+                None => ctx.early_at(i, &dates, (anchor, &cause)),
+            };
             if let Some(level) = &mut ctx.level {
                 level.now = None;
             }

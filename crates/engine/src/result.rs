@@ -32,6 +32,9 @@ pub struct ProjectResult {
     /// same as `scheduled_finish` unless float runs from the opened projects'
     /// finish (TF-030). Not stored in XER files.
     pub network_finish: Option<DateTime>,
+    /// The latest leveled finish of the project's activities (TF-043, item
+    /// 17). `None` when leveling is off. Not stored in files.
+    pub leveled_finish: Option<DateTime>,
 }
 
 /// Results for one activity.
@@ -64,6 +67,11 @@ pub struct ActivityResult {
     /// The finish leveling gives the activity (TF-043, item 17). `None` when
     /// leveling is off. Not stored in files.
     pub leveled_finish: Option<DateTime>,
+    /// The plain CPM late finish less the leveled finish, in work time on
+    /// the activity's calendar; negative when leveling pushed it past its
+    /// late finish (TF-043, item 17). `None` when leveling is off, and for
+    /// finished work.
+    pub level_float: Option<Minutes>,
 }
 
 impl ActivityResult {
@@ -206,6 +214,7 @@ mod tests {
                 data_date: Some(at("2026-01-05 08:00")),
                 scheduled_finish: Some(at("2026-01-07 17:00")),
                 network_finish: Some(at("2026-01-07 17:00")),
+                leveled_finish: None,
             },
             activities: BTreeMap::from([(A, a), (B, b), (C, c)]),
             leveling: None,

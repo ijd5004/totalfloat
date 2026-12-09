@@ -254,6 +254,45 @@ impl Context<'_> {
         }
         Ok(())
     }
+
+    /// Measures every span activity from the leveled dates of the work it
+    /// spans, by the forward-pass items of TF-027
+    /// (`docs/rules/TF-043-resource-leveling.md`, item 4), level of effort
+    /// first. `leveled` holds the other activities' leveled dates and gets
+    /// the spans'. A summary with nothing to span keeps `plain`, its plain
+    /// CPM early dates.
+    pub(super) fn measure_leveled_spans(
+        &self,
+        leveled: &mut [Option<Dates>],
+        plain: &[Dates],
+    ) -> Result<(), EngineError> {
+        let data_date = self.input.project.data_date;
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type != ActivityType::LevelOfEffort {
+                continue;
+            }
+            let dates = if a.status == ActivityStatus::Completed {
+                let point =
+                    data_date.ok_or(EngineError::InvalidInput("completed without data date"))?;
+                progress_impl::completed_dates(point)
+            } else {
+                let floor = match (a.status, data_date) {
+                    (ActivityStatus::InProgress, Some(date)) => {
+                        progress_impl::remaining_anchor(a, date).0
+                    }
+                    _ => self.project_anchor()?.0,
+                };
+                self.level_of_effort(i, leveled, Pass::Forward { floor: Some(floor) })?
+            };
+            leveled[i] = Some(dates);
+        }
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type == ActivityType::WbsSummary {
+                leveled[i] = Some(self.summary(i, leveled).unwrap_or_else(|| plain[i].clone()));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn span_dates(start: DateTime, finish: DateTime, cause: DateProvenance) -> Dates {
