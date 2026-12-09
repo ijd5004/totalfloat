@@ -501,6 +501,89 @@ pub async fn diff(
     .await
 }
 
+/// `GET /api/1/history/attribute?from=&to=&rank=&top=&milestone=`: what
+/// moved the finish between two points, as `totalfloat attribute` reports
+/// it. `to` is the head shown by default; `milestone` takes Activity IDs
+/// separated by commas.
+pub async fn attribute(
+    State(app): State<Arc<App>>,
+    params: Result<Query<Params>, QueryRejection>,
+) -> Response {
+    let params = match checked(params, &["from", "to", "rank", "top", "milestone"]) {
+        Ok(params) => params,
+        Err(error) => return refusal(&error),
+    };
+    let view = app.current();
+    let answer = tokio::task::spawn_blocking(move || {
+        let shown = shown(&view, false)?;
+        let from = params.get("from").ok_or_else(|| {
+            CliError::new(
+                "missing-argument",
+                "attribute needs a point to start from",
+                "give from=POINT",
+            )
+        })?;
+        let to = params.get("to").unwrap_or(&shown.head);
+        let read = |point: &str| {
+            let at = PathBuf::from(format!("{}@{point}", shown.store.display()));
+            crate::location::read(&at).map(crate::loaded::Loaded::new)
+        };
+        let rank = match params.get("rank").map(String::as_str) {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(other) => {
+                return Err(CliError::new(
+                    "bad-query",
+                    format!("rank {other} isn't true or false"),
+                    "give rank=true or rank=false",
+                ));
+            }
+        };
+        let top = params
+            .get("top")
+            .map(|text| {
+                text.parse().map_err(|_| {
+                    CliError::new(
+                        "bad-limit",
+                        format!("top {text} isn't a count"),
+                        "give a whole number",
+                    )
+                })
+            })
+            .transpose()?;
+        let milestones: Vec<String> = params
+            .get("milestone")
+            .map(|codes| {
+                codes
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if top.is_some() && !rank {
+            return Err(CliError::new(
+                "bad-query",
+                "top lists ranked changes, so it needs rank=true",
+                "add rank=true, or leave out top",
+            ));
+        }
+        let options = crate::attribute::Options {
+            rank,
+            top,
+            measure: None,
+        };
+        crate::attribute::report(&read(from)?, &read(to)?, None, &milestones, options)
+    })
+    .await;
+    match answer {
+        Ok(Ok(report)) => json(&report),
+        Ok(Err(error)) => refusal(&error),
+        Err(_) => refusal(&stopped()),
+    }
+}
+
 /// `GET /api/1/history/proposals`.
 pub async fn proposals(
     State(app): State<Arc<App>>,

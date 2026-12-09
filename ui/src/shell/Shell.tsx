@@ -1619,6 +1619,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             onCompared={setCompared}
             proposed={proposals}
             active={page === "history"}
+            registry={registry}
           />
         </div>
       )}

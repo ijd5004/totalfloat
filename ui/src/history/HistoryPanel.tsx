@@ -14,11 +14,13 @@ import {
   type Summary,
   failure,
 } from "../api";
+import type { Registry } from "../commands";
 import type { Compared } from "../grid/columns";
 import type { View } from "../view";
 import { Comparison, comparedOf } from "./Comparison";
 import { download } from "./download";
 import { layout, ordered } from "./graph";
+import { type Points, WhyFinish } from "./WhyFinish";
 import { GraphCell, toneClass } from "./GraphCell";
 import {
   type Baseline,
@@ -107,6 +109,7 @@ export function HistoryPanel({
   onCompared,
   proposed,
   active = true,
+  registry,
 }: {
   api: Api;
   summary: Summary | null;
@@ -129,6 +132,8 @@ export function HistoryPanel({
    * comparison in the grid again.
    */
   active?: boolean;
+  /** Where the panel's actions are registered while it's shown. */
+  registry?: Registry;
 }) {
   const head = summary?.head ?? null;
   const branch = summary?.branch ?? null;
@@ -143,6 +148,12 @@ export function HistoryPanel({
   const [to, setTo] = useState("");
   const [diff, setDiff] = useState<HistoryDiff | { message: string; hint: string } | null>(null);
   const [inGrid, setInGrid] = useState(false);
+  // The points the comparison shown was asked of, as the server names them,
+  // and "Why the finish moved" under it: open or not, and how often all its
+  // steps were asked open.
+  const [comparedPoints, setComparedPoints] = useState<Points | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [expandAll, setExpandAll] = useState(0);
   const [deleting, setDeleting] = useState<string | null>(null);
   // Changes listed; more on asking.
   const [limit, setLimit] = useState(200);
@@ -343,6 +354,7 @@ export function HistoryPanel({
       setTo(b);
       setDiff(null);
       const point = (ref: string) => (ref === NOW ? now.current : ref);
+      setComparedPoints(null);
       let answer: HistoryDiff | { message: string; hint: string };
       try {
         // Every item, so the grid's Before and After cover every changed activity.
@@ -352,6 +364,9 @@ export function HistoryPanel({
       }
       if (ticket !== asked.current) return;
       loading.current = false;
+      // Measured between the changesets compared, so a branch that moves
+      // meanwhile can't make the two disagree.
+      setComparedPoints("diff" in answer ? { from: answer.from, to: answer.to } : null);
       setDiff(answer);
     },
     [api],
@@ -393,6 +408,37 @@ export function HistoryPanel({
       loading.current = false;
     }
   }, [point, compare]);
+
+  // "Why the finish moved" has its keys while the panel is shown.
+  const compared = useRef(false);
+  useEffect(() => {
+    compared.current = diff !== null && "diff" in diff;
+  }, [diff]);
+  useEffect(() => {
+    if (!active || !registry) return;
+    const removers = [
+      registry.register({
+        id: "history.why-finish",
+        name: "Why the finish moved: show or hide it under Compare",
+        group: "View",
+        keys: ["alt+w"],
+        enabled: () => compared.current,
+        run: () => setWhyOpen((open) => !open),
+      }),
+      registry.register({
+        id: "history.rank-steps",
+        name: "Why the finish moved: rank the changes in every step",
+        group: "View",
+        keys: ["alt+k"],
+        enabled: () => compared.current,
+        run: () => {
+          setWhyOpen(true);
+          setExpandAll((n) => n + 1);
+        },
+      }),
+    ];
+    return () => removers.forEach((remove) => remove());
+  }, [active, registry]);
 
   const exportAt = useCallback(
     async (at: string) => {
@@ -723,6 +769,20 @@ export function HistoryPanel({
       )}
       {diff && "diff" in diff && (
         <Comparison diff={diff} rows={rows} summary={summary} view={view} say={say} inGrid={inGrid} onInGrid={setInGrid} />
+      )}
+      {diff && "diff" in diff && comparedPoints && (
+        <WhyFinish
+          key={`${comparedPoints.from}..${comparedPoints.to}`}
+          api={api}
+          points={comparedPoints}
+          open={whyOpen}
+          onToggle={() => setWhyOpen((open) => !open)}
+          expandAll={expandAll}
+          rows={rows}
+          summary={summary}
+          view={view}
+          say={say}
+        />
       )}
     </section>
   );

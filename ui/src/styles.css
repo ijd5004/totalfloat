@@ -2434,6 +2434,70 @@ button.inspector-value.refused {
 .history-result {
   margin-top: 10px;
 }
+/* Why the finish moved: a row per step, its effect in words, and a bar
+ * from the finish before it to the finish after it on one date scale, so the
+ * rows read as a waterfall. Later is line red, earlier is green, and no
+ * change is a graphite tick; the words say the same. */
+.why-finish {
+  margin-top: 12px;
+}
+.why-heading {
+  margin: 0 0 6px;
+}
+.why-total,
+.why-residual {
+  margin: 4px 0;
+}
+.why-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.why-row {
+  display: grid;
+  grid-template-columns: minmax(9em, 14em) minmax(8em, 12em) 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row-height);
+}
+.why-effect {
+  font-variant-numeric: tabular-nums;
+}
+/* A step that opens is a button, aligned as the steps that don't. */
+.why-row button.why-label {
+  text-align: left;
+  justify-self: start;
+}
+.why-track {
+  position: relative;
+  height: 10px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+.why-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 1px;
+}
+.why-later {
+  background: var(--bad);
+}
+.why-earlier {
+  background: var(--live);
+}
+.why-none,
+.why-unknown {
+  background: var(--graphite);
+}
+.why-ranked {
+  margin: 2px 0 8px 1em;
+}
+.why-not-carried {
+  margin: 0;
+  padding-left: 1.2em;
+}
 .history-in-grid,
 .history-option {
   display: flex;
