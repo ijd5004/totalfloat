@@ -461,6 +461,46 @@ fn unimplemented_leveling_is_refused() {
     ));
 }
 
+/// TF-043: leveling one of several projects open together is refused until
+/// it levels them as one network, even when only their finish is given.
+#[test]
+fn leveling_with_other_projects_open_is_refused() {
+    let mut s = project();
+    task(&mut s, 1, 8);
+    let mut options = s.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    assert!(matches!(
+        crate::schedule_open_together(&s, &options, &[], Some(at("2026-02-02 16:00"))),
+        Err(EngineError::Unsupported(_))
+    ));
+}
+
+/// TF-043, items 3 and 9: finished work whose leveling calendar has no
+/// working week keeps the dates its own calendar gives it.
+#[test]
+fn finished_work_keeps_its_own_calendar() {
+    let mut s = project();
+    s.calendars
+        .insert(CalendarId(3), calendar(3, "Weekends", &[0, 6], (8, 16)));
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut s, 1, 8);
+    let done = task(&mut s, 2, 8);
+    done.calendar = CalendarId(3);
+    done.status = ActivityStatus::Completed;
+    done.actual_start = Some(at("2026-01-03 08:00"));
+    done.actual_finish = Some(at("2026-01-03 16:00"));
+    assign(&mut s, 1, 2, Some(1), 0.0);
+    // Out of sequence: A2 finished before A1 started, and retained logic
+    // holds it.
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToStart, 0);
+    let r = level(&s).unwrap();
+    let a2 = &r.activities[&ActivityId(2)];
+    assert_eq!(
+        (a2.leveled_start, a2.leveled_finish),
+        (a2.values.early_start, a2.values.early_finish)
+    );
+}
+
 /// One activity of a random network: its hours, whether it uses the
 /// resource, and links from earlier activities.
 type Spec = (i64, bool, Vec<(usize, u8, i64)>);

@@ -45,7 +45,7 @@ impl LevelCalendars {
 pub(in crate::cpm) fn check_options(
     input: &Schedule,
     options: &ScheduleOptions,
-    projects: &[Schedule],
+    (projects, opened_finish): (&[Schedule], Option<DateTime>),
 ) -> Result<(), EngineError> {
     match options.leveling {
         Leveling::Off | Leveling::ResourceLimited => {}
@@ -53,8 +53,10 @@ pub(in crate::cpm) fn check_options(
             return Err(EngineError::Unsupported("time-limited leveling"));
         }
     }
+    // Other projects open together show in `projects`, or only in their
+    // finish.
     if options.leveling != Leveling::Off
-        && projects.iter().any(|p| p.project.id != input.project.id)
+        && (opened_finish.is_some() || projects.iter().any(|p| p.project.id != input.project.id))
     {
         return Err(EngineError::Unsupported(
             "leveling projects opened together",
@@ -209,8 +211,9 @@ pub(in crate::cpm) fn level(
             last_exception: models[index].exceptions.keys().next_back().copied(),
         });
     }
-    // Only finished work can have a leveling calendar with no working week,
-    // and nothing reads it; a continuous calendar stands in.
+    // Only finished work can have a leveling calendar with no working week.
+    // Its dates are worked out on its own calendar, and it puts no demand
+    // anywhere, so nothing reads the continuous calendar standing in.
     let calendars: Vec<WorkCalendar> = calendars
         .into_iter()
         .map(|c| c.map_or_else(WorkCalendar::continuous, Ok))
@@ -319,8 +322,10 @@ fn place(
         let found = ctx.early_at(i, &dates, (anchor, &cause))?;
         earliest[i] = Some(found.start);
         // Work that may not move goes where the forward-pass rules put it
-        // on its leveling calendar (items 3 and 9).
-        let found = if fixed {
+        // on its leveling calendar (items 3 and 9). Finished work has no
+        // work left to put on it.
+        let a = ctx.graph.activities[i];
+        let found = if fixed && a.status != ActivityStatus::Completed {
             if let Some(level) = &mut ctx.level {
                 level.now = Some(i);
             }
@@ -332,7 +337,6 @@ fn place(
         } else {
             found
         };
-        let a = ctx.graph.activities[i];
         let calendar = ctx
             .level
             .as_ref()

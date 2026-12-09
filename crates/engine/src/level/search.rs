@@ -171,7 +171,7 @@ impl Mover<'_> {
         };
         for range in breaks.windows(2) {
             let (a, b) = (range[0], range[1]);
-            let (low, high, zero_at_a) =
+            let (low, high, (zero_at_a, zero_at_b)) =
                 self.room_between((a, b), (&days, &shapes, total), profile, pool);
             // A day whose demand begins at `a` has none there, so needs no
             // room at `a` itself.
@@ -184,6 +184,9 @@ impl Mover<'_> {
                 }
             }
             if low > high {
+                if zero_at_b && b == lastf {
+                    return self.last_minute(at(last)?, profile, pool);
+                }
                 continue;
             }
             #[allow(clippy::cast_possible_truncation, reason = "minutes in a day")]
@@ -196,8 +199,23 @@ impl Mover<'_> {
                     return Ok(Some(start));
                 }
             }
+            // The day's last minute ends the last range and begins none, so
+            // a day with no demand there is checked at it.
+            if zero_at_b && b == lastf {
+                return self.last_minute(at(last)?, profile, pool);
+            }
         }
         Ok(None)
+    }
+
+    /// `start` if the activity fits there.
+    fn last_minute(
+        &self,
+        start: DateTime,
+        profile: &Profile,
+        pool: &mut Pool<'_>,
+    ) -> Result<Option<DateTime>, EngineError> {
+        Ok(self.fits(start, profile, pool)?.is_ok().then_some(start))
     }
 
     /// Each day from `day` on, with the work time from `day`'s midnight to
@@ -247,19 +265,19 @@ impl Mover<'_> {
     /// Between starts `a` and `b`, which no breakpoint separates, the
     /// starts at which every day has room: an interval `[low, high]`, empty
     /// when `low > high`. Also whether some day with no room has no demand
-    /// at `a` itself.
+    /// at `a` itself, and at `b`.
     fn room_between(
         &self,
         (a, b): (f64, f64),
         shape: (&[(Date, f64)], &[Shape], f64),
         profile: &Profile,
         pool: &mut Pool<'_>,
-    ) -> (f64, f64, bool) {
+    ) -> (f64, f64, (bool, bool)) {
         let days = shape.0;
         let at_a = self.demand_at(a, shape);
         let at_b = self.demand_at(b, shape);
         let (mut low, mut high) = (a, b);
-        let mut zero_at_a = false;
+        let (mut zero_at_a, mut zero_at_b) = (false, false);
         let keys: std::collections::BTreeSet<(usize, ResourceId)> =
             at_a.keys().chain(at_b.keys()).copied().collect();
         for (k, resource) in keys {
@@ -282,6 +300,9 @@ impl Mover<'_> {
             if ua.abs() <= NONE && !fits_a {
                 zero_at_a = true;
             }
+            if ub.abs() <= NONE && !fits_b {
+                zero_at_b = true;
+            }
             match (fits_a, fits_b) {
                 (true, true) => {}
                 (false, false) => {
@@ -297,7 +318,7 @@ impl Mover<'_> {
                 }
             }
         }
-        (low, high, zero_at_a)
+        (low, high, (zero_at_a, zero_at_b))
     }
 }
 

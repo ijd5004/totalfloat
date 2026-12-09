@@ -1127,7 +1127,7 @@ pub(crate) fn calculate_reusing(
     previous: Option<(&Kept, &ScheduleResult)>,
     keep: bool,
 ) -> Result<(ScheduleResult, Option<Kept>), EngineError> {
-    level_impl::check_options(input, options, projects)?;
+    level_impl::check_options(input, options, (projects, opened_finish))?;
     let mut ctx = Context::new(input, options, projects)?;
     let mut output = ScheduleResult {
         project: ProjectResult {

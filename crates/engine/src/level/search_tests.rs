@@ -167,6 +167,49 @@ fn the_search_stops_at_its_end() {
     );
 }
 
+/// TF-043, items 8 and 12: the day's last working minute is tried where a
+/// full day ahead gets no units from it there.
+#[test]
+fn the_last_minute_of_a_day_can_fit() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    // 9,620 minutes: a twentieth is 481, so started at Monday 15:59 the
+    // first twentieth, which has no units, covers Monday's last minute and
+    // all of Tuesday.
+    task(&mut s, 1, 0).remaining_duration = Minutes(9620);
+    let mut points = [1.0; CURVE_POINTS];
+    points[0] = 0.0;
+    points[1] = 0.0;
+    s.resource_curves.insert(
+        ResourceCurveId(1),
+        ResourceCurve {
+            id: ResourceCurveId(1),
+            name: "Late start".to_owned(),
+            default: false,
+            points,
+            source: None,
+        },
+    );
+    assign(&mut s, 1, 1, Some(1), 10.0).curve = Some(ResourceCurveId(1));
+    let mut pool = Pool::new(&[&s]).unwrap();
+    let calendar = leveling_of(&s, &pool, 1);
+    let used = uses(&s, &s.activities[&ActivityId(1)]);
+    let mover = Mover {
+        uses: &used,
+        calendar: &calendar,
+        duration: Minutes(9620),
+        zero_task: false,
+        data_date: s.project.data_date,
+    };
+    // Tuesday is already over its limit.
+    let mut profile = Profile::default();
+    profile.add(&Demand::from([((day("2026-01-06"), ResourceId(1)), 9.0)]));
+    let window = (at("2026-01-05 08:00"), at("2026-01-06 00:00"));
+    let found = mover.search(window, &profile, &mut pool).unwrap();
+    assert_eq!(found, Some(at("2026-01-05 15:59")));
+    assert_eq!(found, minute_by_minute(&mover, window, &profile, &mut pool));
+}
+
 /// A curve, a typed spread or none.
 fn any_shape() -> impl Strategy<Value = (u8, Vec<u32>, Vec<(u32, u32)>)> {
     (
