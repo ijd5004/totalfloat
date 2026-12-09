@@ -10,6 +10,8 @@ export type ServerEvent = Answers["event-1"][number];
 export type HistoryLog = Answers["history-log-1"];
 export type ChangesetDocument = Answers["changeset-1"];
 export type HistoryDiff = Answers["history-diff-1"];
+/** `GET /api/1/trend`: `trend --json` on the branch shown, or one point. */
+export type TrendReport = Answers["trend-1"];
 /** `GET /api/1/history/attribute`: `attribute --json` between two points. */
 export type Attribution = Answers["attribution-1"];
 export type Proposals = Answers["history-proposals-1"];
@@ -116,6 +118,7 @@ export interface Answers {
   "changeset-1": import("./schemas/changeset-1").TotalfloatHistoryShowJsonAndHistoryInitJson;
   "history-diff-1": import("./schemas/history-diff-1").TotalfloatHistoryDiffJson;
   "attribution-1": import("./schemas/attribution-1").TotalfloatAttribution1;
+  "trend-1": import("./schemas/trend-1").TotalfloatTrend1;
   "history-proposals-1": import("./schemas/history-proposals-1").TotalfloatHistoryProposalsJson;
   "history-branch-1": import("./schemas/history-branch-1").TotalfloatHistoryBranchJson;
   "history-branches-1": import("./schemas/history-branches-1").TotalfloatHistoryBranchesJson;

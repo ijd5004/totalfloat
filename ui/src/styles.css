@@ -3345,3 +3345,103 @@ tr.usage-over td,
 .wbs-picker li .muted {
   font-size: 12px;
 }
+
+/* The Trend view: the milestone trend chart, its milestones and its table.
+ * The finish is ink; milestones are steel, survey blue, amber and green,
+ * each dashed differently, and each line is labelled at its end. */
+.trend-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.trend-milestones label,
+.trend-project {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.trend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.trend-chart {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.trend-axis-line {
+  stroke: var(--line);
+}
+.trend-axis,
+.trend-label {
+  fill: var(--muted);
+  font-size: var(--data-size);
+  font-variant-numeric: tabular-nums;
+}
+.trend-label {
+  fill: var(--text);
+}
+.trend-line path {
+  stroke-width: 2;
+}
+.trend-line-0 path,
+.trend-line-0 .trend-dot {
+  stroke: var(--text);
+}
+.trend-line-1 path,
+.trend-line-1 .trend-dot {
+  stroke: var(--steel);
+}
+.trend-line-1 path {
+  stroke-dasharray: 8 4;
+}
+.trend-line-2 path,
+.trend-line-2 .trend-dot {
+  stroke: var(--accent);
+}
+.trend-line-2 path {
+  stroke-dasharray: 3 3;
+}
+.trend-line-3 path,
+.trend-line-3 .trend-dot {
+  stroke: var(--warn);
+}
+.trend-line-3 path {
+  stroke-dasharray: 10 3 2 3;
+}
+.trend-line-4 path,
+.trend-line-4 .trend-dot {
+  stroke: var(--live);
+}
+.trend-line-4 path {
+  stroke-dasharray: 2 4;
+}
+.trend-leader {
+  stroke: var(--muted);
+}
+.trend-dot {
+  fill: var(--bg);
+  stroke-width: 2;
+}
+.trend-dot-open {
+  cursor: pointer;
+}
+.trend-table {
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: var(--data-size);
+  font-variant-numeric: tabular-nums;
+}
+.trend-table th,
+.trend-table td {
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}

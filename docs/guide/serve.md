@@ -49,7 +49,7 @@ Press `?` for every key the app has, grouped as the Menu is. Ctrl is Cmd on a Ma
 | Alt+I | Move into the inspector, and back to the grid (Escape also goes back) |
 | Alt+B, Alt+A | Add a predecessor (before) or a successor (after) to the selected activity, in the inspector |
 | Alt+=, Alt+- | Zoom the Gantt in, out |
-| Alt+Shift+G, Alt+Shift+W, Alt+Shift+U, Alt+Shift+R, Alt+H | The Schedule, Network, Resources, Risk and History views; a view's key again goes back to Schedule |
+| Alt+Shift+G, Alt+Shift+W, Alt+Shift+U, Alt+Shift+R, Alt+Shift+F, Alt+H | The Schedule, Network, Resources, Risk, Trend and History views; a view's key again goes back to Schedule |
 | Alt+C, Alt+P, Alt+N | The Changes, Review and network-around-the-selection panels, in the schedule's right column |
 | Ctrl+\ | Show or hide the right column (the inspector, unless another panel was chosen last) |
 | Alt+Shift+E | The project picker |
@@ -145,6 +145,12 @@ The **Risk** view (Alt+Shift+R) runs a Monte Carlo analysis of what's shown on t
 - risk events ranked by their effect on P80, and milestones' P50 and P80.
 
 Click an Activity ID in a list to switch to the Schedule view with it selected and in view. Nothing is changed or recorded: the analysis only reads the schedule. The same inputs and seed give the same answer as the command.
+
+## Schedule trend
+
+The **Trend** view (Alt+Shift+F) shows how the forecast finish and the milestones you choose moved across the updates on the branch shown, as [`trend`](trend.md) reports them. The milestone trend chart has the data date along the bottom and the forecast date up the side, with one line for the project finish and one for each milestone, each labelled at its end. Type a milestone's Activity ID and **Add** it to draw its line, and remove it with its ×. The view keeps the milestones you chose while the app is open.
+
+The table under the chart gives every number the chart draws: each update's data date, finish, how many days the finish moved since the update before, the critical count, the lowest float and how many activities have negative float, and each milestone's date. Click a point, or **Compare** in its row, to open the History view's Compare between that update and the one before it. The trend reads the results each update stored, so schedule an update for its forecast to show ([Follow a schedule across updates](trend.md)). When an update is recorded, the chart gains its point. A plain file is one point.
 
 ## History, branches and baselines
 
@@ -276,6 +282,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/query?code=Phase%3DDESIGN&columns=id,code:Phase` | `query`'s report (`totalfloat.query/1`, [schema](../schemas/query-1.schema.json)), with `query`'s filters and columns as parameters: lists such as `status` and `columns` with commas between their items (`\,` for a comma within one, such as a user field's label, and `\\` for a backslash), and `critical` and `constrained` as `true`. `any` is the groups of [`--any`](query.md#any-of-several-groups) as a JSON array of objects with text values, as a named filter keeps them: `any=[{"critical":"true"},{"float_max":"8"}]`, URL-encoded. Every match unless `limit` is given. A baseline file can't be given |
 | `POST /api/1/risk` | a schedule risk analysis of what's shown, as `risk --json` gives it (`totalfloat.risk-analysis/1`, [schema](../schemas/risk-analysis-1.schema.json)). The body takes `inputs` (`totalfloat.risk-inputs/1`, [schema](../schemas/risk-inputs-1.schema.json)), and `project`, `iterations` (1,000 by default, at most 10,000), `seed` and `target`. It changes nothing. One analysis runs at a time; another meanwhile is refused with `risk-busy` |
 | `GET /api/1/fields` | Every activity code type with all its values in sequence, and every activity user-defined field with its type (`totalfloat.fields/1`, [schema](../schemas/fields-1.schema.json)), however many there are; the summary's `inspect` lists at most 100 of each. The grid's filter builder and Group menu read it |
+| `GET /api/1/trend?milestone=M1,M2` | `trend`'s report on the branch shown, as `trend --json` gives it (`totalfloat.trend/1`, [schema](../schemas/trend-1.schema.json)), with `from`, `to` and `near_critical` as the command has them and `milestone` taking Activity IDs separated by commas. A plain file or a fixed point is one point |
 | `GET /api/1/usage?resource=CODE&by=week` | A resource's units per week or month against its limit (`totalfloat.usage/1`, [schema](../schemas/usage-1.schema.json)), as `query --usage` gives them |
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
