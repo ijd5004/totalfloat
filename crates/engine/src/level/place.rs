@@ -65,8 +65,12 @@ pub(in crate::cpm) fn check_options(
 /// Levels `input` with the other projects in `projects`, all opened
 /// together, as one network (item 19), once their plain CPM results have
 /// settled, and adds `input`'s leveled dates and report to `output`, its
-/// plain CPM result. Each project is calculated with its own options, and
-/// `input` with `options`.
+/// plain CPM result. Every project in `projects` counts as opened. Each
+/// other project is calculated with its own options and the finish its
+/// stored dates give the others, and `input` with `options` and
+/// `opened_finish`; leveling each project of a set gives results that agree
+/// when those are each project's own, as the settled rounds of scheduling
+/// several projects give them.
 pub(in crate::cpm) fn level_together(
     input: &Schedule,
     options: &ScheduleOptions,
@@ -599,13 +603,9 @@ fn links_in(
         .collect()
 }
 
-/// Places every activity of `units` but spans, in order, as one network
-/// (items 5 to 15 and 19).
-fn place(
-    units: &mut [Unit<'_, '_>],
-    setups: &[Vec<Setup<'_>>],
-    pool: &mut Pool<'_>,
-) -> Result<Placed, EngineError> {
+/// Where each activity of `units` is; for each, how many placements it
+/// waits for; and the successors in other projects of each one.
+fn network(units: &[Unit<'_, '_>]) -> Result<Network, EngineError> {
     let mut places = Places::new();
     for (u, unit) in units.iter().enumerate() {
         for (i, a) in unit.ctx.graph.activities.iter().enumerate() {
@@ -637,6 +637,24 @@ fn place(
         }
         waiting.push(counts);
     }
+    Ok((places, waiting, successors))
+}
+
+/// [`network`]'s result.
+type Network = (
+    Places,
+    Vec<Vec<usize>>,
+    BTreeMap<(usize, usize), Vec<(usize, usize)>>,
+);
+
+/// Places every activity of `units` but spans, in order, as one network
+/// (items 5 to 15 and 19).
+fn place(
+    units: &mut [Unit<'_, '_>],
+    setups: &[Vec<Setup<'_>>],
+    pool: &mut Pool<'_>,
+) -> Result<Placed, EngineError> {
+    let (places, mut waiting, successors) = network(units)?;
     // Unstarted work with a mandatory date is ready from the start: links
     // into it don't move it.
     let early_ready = |a: &Activity| a.status == ActivityStatus::NotStarted && mandatory(a);
@@ -697,6 +715,11 @@ fn place(
             }
         }
     }
+    // Within a project the graph has no loop, so work left unplaced waits on
+    // a loop of links between projects.
+    if let Some(start) = unplaced(&done, setups) {
+        return Err(EngineError::Cycle(loop_from(units, &places, &done, start)));
+    }
     let leveled = dates
         .into_iter()
         .zip(&done)
@@ -713,6 +736,54 @@ fn place(
         over,
         profile: load.profile,
     })
+}
+
+/// The first activity, by unit and index, that isn't a span and wasn't
+/// placed.
+fn unplaced(done: &[Vec<bool>], setups: &[Vec<Setup<'_>>]) -> Option<(usize, usize)> {
+    done.iter().enumerate().find_map(|(u, done)| {
+        let i = done
+            .iter()
+            .zip(&setups[u])
+            .position(|(&done, setup)| !done && setup.kind != Kind::Span)?;
+        Some((u, i))
+    })
+}
+
+/// A loop of links among unplaced activities, reached from `start`, from
+/// where it closes back to that activity, as [`EngineError::Cycle`] gives
+/// loops.
+fn loop_from(
+    units: &[Unit<'_, '_>],
+    places: &Places,
+    done: &[Vec<bool>],
+    start: (usize, usize),
+) -> Vec<ActivityId> {
+    let id = |(u, i): (usize, usize)| units[u].ctx.graph.activities[i].id;
+    let mut path = vec![start];
+    let mut at = start;
+    loop {
+        let (u, i) = at;
+        let ctx = &units[u].ctx;
+        let local = ctx.graph.incoming[i]
+            .iter()
+            .filter(|&&e| ctx.link_applies(e))
+            .map(|&e| (u, ctx.graph.ends[e].0));
+        let Some(next) = local
+            .chain(links_in(units, places, (u, i)))
+            .find(|&(v, j)| !done[v][j])
+        else {
+            return path.into_iter().map(id).collect();
+        };
+        if let Some(first) = path.iter().position(|&p| p == next) {
+            // Walked against the links: reversed, it runs along them.
+            let mut cycle: Vec<ActivityId> = path[first..].iter().rev().map(|&p| id(p)).collect();
+            cycle.push(id(path[path.len() - 1]));
+            return cycle;
+        }
+        path.push(next);
+        at = next;
+    }
 }
 
 /// One activity placed.

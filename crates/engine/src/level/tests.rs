@@ -1239,6 +1239,34 @@ fn the_order_projects_are_listed_in_doesnt_matter() {
     );
 }
 
+/// TF-043, item 19: a loop of links between projects opened together is
+/// refused, naming the loop.
+#[test]
+fn a_loop_between_projects_is_refused() {
+    let (mut p1, mut p2) = two_projects();
+    cross_link(&mut p2, 1, (1, 1), 101);
+    cross_link(&mut p1, 2, (2, 101), 1);
+    // Stored dates, as a file holds them, stand in for each other end.
+    for s in [&mut p1, &mut p2] {
+        for a in s.activities.values_mut() {
+            a.stored.early_start = Some(at("2026-01-05 08:00"));
+            a.stored.early_finish = Some(at("2026-01-05 16:00"));
+        }
+    }
+    let all = [p1.clone(), p2.clone()];
+    let mut options = p1.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    assert!(crate::schedule_with_projects(&p1, &p1.project.options, &all).is_ok());
+    assert_eq!(
+        crate::schedule_with_projects(&p1, &options, &all),
+        Err(EngineError::Cycle(vec![
+            ActivityId(101),
+            ActivityId(1),
+            ActivityId(101)
+        ]))
+    );
+}
+
 /// One activity of a random network: its hours, whether it uses the
 /// resource, and links from earlier activities.
 type Spec = (i64, bool, Vec<(usize, u8, i64)>);
