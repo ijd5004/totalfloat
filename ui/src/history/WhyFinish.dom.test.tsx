@@ -129,13 +129,15 @@ describe("why the finish moved", () => {
     await settle();
     expect(asked.at(-1)).toBe("/api/1/history/attribute?from=abc&to=main&rank=true&top=10");
     const ranked = screen.getByLabelText("Ranked changes: Durations");
-    const first = within(ranked).getByRole("button", { name: /^A2/ });
+    // Each activity is named beside its ID, from the schedule shown.
+    const first = within(ranked).getByRole("button", { name: /^A2 ?Name A2/ });
+    expect(first.querySelector(".why-label")?.textContent).toBe("A2 Name A2");
     expect(first.querySelector(".why-effect")?.textContent).toBe("16 h later");
     expect(first.querySelector(".why-effect")?.className).toContain("why-later");
     fireEvent.click(first);
     expect(reveal).toHaveBeenCalledWith(2);
     // A link selects its successor.
-    fireEvent.click(within(ranked).getByRole("button", { name: /A1 → A3 FS/ }));
+    fireEvent.click(within(ranked).getByRole("button", { name: /^A1 ?Name A1 → A3 ?Name A3 FS/ }));
     expect(reveal).toHaveBeenCalledWith(3);
     // Opening another step uses the ranking already asked for.
     fireEvent.click(screen.getByRole("button", { name: /^Logic/ }));

@@ -2442,7 +2442,7 @@ button.inspector-value.refused {
  * Steps with no edits and no movement aren't shown. */
 .why-finish {
   /* Label and movement columns, shared by the steps and their ranked changes. */
-  --why-label: minmax(104px, 170px);
+  --why-label: minmax(104px, 260px);
   --why-effect: minmax(84px, 110px);
   margin-top: 16px;
   padding-top: 10px;
@@ -2629,7 +2629,7 @@ button.why-row:focus-visible {
 .why-change {
   display: grid;
   grid-template-columns: var(--why-label) var(--why-effect) 1fr;
-  align-items: center;
+  align-items: baseline;
   column-gap: 10px;
   width: 100%;
   min-height: 20px;
@@ -2642,8 +2642,14 @@ button.why-row:focus-visible {
   text-align: left;
   cursor: pointer;
 }
+/* Its IDs, then its names, wrapping when they're long. */
 .why-change .why-label {
+  display: block;
   padding-left: 36px;
+  white-space: normal;
+}
+.why-id {
+  font-weight: 600;
 }
 .why-change:hover,
 .why-change:focus-visible {
@@ -2676,6 +2682,11 @@ button.why-row:focus-visible {
 .history-activity span {
   color: var(--muted);
   font-size: 11px;
+}
+/* Its ID and name, as the first line. */
+.history-activity .history-title {
+  color: var(--text);
+  font-size: inherit;
 }
 .history-failed {
   color: var(--bad);

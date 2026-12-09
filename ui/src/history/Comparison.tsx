@@ -53,6 +53,27 @@ export function indexIn(rows: Rows | null, summary: Summary | null, project: str
   return rows.code.findIndex((c, k) => c === code && (projectId === undefined || rows.project[k] === projectId));
 }
 
+/** An activity's name in the schedule shown, or null when it isn't there. */
+export function nameIn(rows: Rows | null, summary: Summary | null, project: string, code: string): string | null {
+  const i = indexIn(rows, summary, project, code);
+  return i >= 0 ? (rows?.name[i] ?? null) : null;
+}
+
+/** An activity's ID and its name in the schedule shown, as one line. */
+function Named({ code, name }: { code: string; name: string | null }) {
+  return (
+    <span className="history-title">
+      <strong>{code}</strong>
+      {name ? ` ${name}` : ""}
+    </span>
+  );
+}
+
+/** A link's end: its activity's ID, then its name when the schedule shown has it. */
+function linkWords(code: string, name: string | null): string {
+  return name ? `${code} ${name}` : code;
+}
+
 /** The `task_id`s of the activities a comparison changed or added that the schedule shown has. */
 export function idsOf(diff: Compare, rows: Rows, summary: Summary | null): Set<number> {
   const ids = new Set<number>();
@@ -124,7 +145,7 @@ export function Comparison({
                   return (
                     <li key={changed.code}>
                       <button type="button" className="history-activity" onClick={() => select(code, changed.code)}>
-                        <strong>{changed.code}</strong>
+                        <Named code={changed.code} name={nameIn(rows, summary, code, changed.code)} />
                         {changed.changes.map((c) => (
                           <span key={c.field}>
                             {fieldWords(c.field)}: {valuePair(c.from, c.to, perDay).join(" → ")}
@@ -165,7 +186,8 @@ export function Comparison({
                 <ul key={String(label)} className="history-changes" aria-label={String(label)}>
                   {links.map((link) => (
                     <li key={`${link.predecessor}>${link.successor}`}>
-                      {String(label).replace("Links ", "")}: {link.predecessor} → {link.successor} {link.kind}
+                      {String(label).replace("Links ", "")}: {linkWords(link.predecessor, nameIn(rows, summary, code, link.predecessor))} →{" "}
+                      {linkWords(link.successor, nameIn(rows, summary, code, link.successor))} {link.kind}
                       {link.from_lag !== link.to_lag && (link.from_lag || link.to_lag)
                         ? `, lag ${link.from_lag ?? "none"} → ${link.to_lag ?? "none"}`
                         : ""}

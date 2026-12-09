@@ -11,10 +11,11 @@ import { moveText } from "../dates";
 import { spanWords } from "../grid/columns";
 import { Icon } from "../shell/icons";
 import type { View } from "../view";
-import { indexIn } from "./Comparison";
+import { indexIn, nameIn } from "./Comparison";
 import {
   type Bar,
   type ProjectAttribution,
+  type Ranked,
   barsOf,
   finishesOf,
   kindWords,
@@ -67,6 +68,28 @@ const across = (x: number, width: number) => ({ left: percent(x), width: percent
 
 /** A label at a share of the track, kept inside it: flush left at 0, flush right at 1. */
 const placed = (share: number) => ({ left: percent(share), transform: `translateX(-${percent(share)})` });
+
+/** A ranked change's subject: each activity's ID, then its name when the schedule shown has it. */
+function Subject({ item, name }: { item: Ranked; name: (id: string) => string | null }) {
+  const subject = item.subject;
+  const end = (id: string) => (
+    <>
+      <span className="why-id">{id}</span>
+      {name(id) && <span className="why-name"> {name(id)}</span>}
+    </>
+  );
+  return (
+    <span className="why-label">
+      {subject.kind === "activity" ? (
+        end(subject.activity)
+      ) : (
+        <>
+          {end(subject.predecessor)} → {end(subject.successor)} {subject.link_type}
+        </>
+      )}
+    </span>
+  );
+}
 
 /**
  * The section for one pair of points. Give it a `key` of the pair, so a new
@@ -265,7 +288,7 @@ export function WhyFinish({
                     {ranking?.shown.map((item) => (
                       <li key={subjectWords(item)}>
                         <button type="button" className="why-change" onClick={() => select(code, subjectActivity(item))}>
-                          <span className="why-label">{subjectWords(item)}</span>
+                          <Subject item={item} name={(id) => nameIn(rows, summary, code, id)} />
                           <span className={`why-effect why-${wayOf(item.finish_hours ?? null)}`}>
                             {movedWords(item.finish_hours, perDay)}
                           </span>

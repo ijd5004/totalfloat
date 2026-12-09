@@ -261,6 +261,8 @@ describe("the history panel", () => {
     expect(result.textContent).toContain("1 activity changed, 2 became critical");
     // Spans as the grid shows them: hours here, as the sample rows don't say how long a day is.
     expect(result.textContent).toContain("Original duration: 8 h → 32 h");
+    // Each changed activity is named beside its ID, from the schedule shown.
+    expect(within(result).getByRole("button", { name: /A2/ }).querySelector(".history-title")?.textContent).toBe("A2 Name A2");
     fireEvent.click(within(result).getByRole("button", { name: /A2/ }));
     expect(reveal).toHaveBeenCalledWith(2);
     expect(compared.at(-1)).toBeNull();
