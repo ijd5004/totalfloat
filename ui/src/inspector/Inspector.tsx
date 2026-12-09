@@ -13,7 +13,7 @@ import type { DateFormat } from "../dates";
 import { dateText } from "../dates";
 import { CONSTRAINT_KINDS, type CellProblem, type Typed, calendarsOf, cellKey, indexOf, inputKind, inputText } from "../edit/cells";
 import type { DrivingPath } from "../gantt/draw";
-import { type ColumnId, hours, unitsShown } from "../grid/columns";
+import type { ColumnId } from "../grid/columns";
 import { Icon } from "../shell/icons";
 import type { View } from "../view";
 import { type Details, fetchDetails } from "./details";
@@ -21,6 +21,9 @@ import { type LinkEditing, LogicList, READ_ONLY_LINKS } from "./Logic";
 import { type Logic, logicOf } from "./links";
 import { selectedIn } from "./selected";
 import { ASK_DELAY_MS, type Asked, Why } from "./Why";
+import { lagDay, spanLabel } from "./spans";
+
+export { lagDay, spanLabel };
 
 /** What the inspector's fields need of editing: the grid's flow. */
 export interface InspectorEditing {
@@ -33,39 +36,6 @@ export interface InspectorEditing {
   commit: (typed: Typed[]) => void;
   /** Link edits; without them, links are read-only here. */
   links?: LinkEditing;
-}
-
-/** A span or float with its unit: days of the activity's calendar, or hours. */
-export function spanLabel(value: number | null | undefined, perDay: number | null | undefined): string {
-  if (value === null || value === undefined) return "";
-  if (unitsShown() === "days" && perDay) return `${hours(value / perDay)}d`;
-  return `${hours(value)}h`;
-}
-
-/**
- * The hours in a day a link's lag is counted in, by its project's lag
- * calendar option, as the engine counts it: the predecessor's calendar, the
- * successor's, or 24 hours. Null where the day isn't known here, as for the
- * project's default calendar, so the lag shows in hours.
- */
-export function lagDay(rows: Rows, predecessor: number, successor: number, summary: Summary | null): number | null {
-  const after = indexOf(rows, successor);
-  const project = after === undefined ? undefined : rows.project[after];
-  const option = summary?.inspect.projects.find((p) => p.id === project)?.options.lag_calendar ?? "predecessor";
-  const dayOf = (id: number) => {
-    const at = indexOf(rows, id);
-    return at === undefined ? null : (rows.hours_per_day?.[at] ?? null);
-  };
-  switch (option) {
-    case "predecessor":
-      return dayOf(predecessor);
-    case "successor":
-      return dayOf(successor);
-    case "24-hour":
-      return 24;
-    default:
-      return null;
-  }
 }
 
 /** A link's type and lag, as `FS`, or `SS +2d`, with the lag in days of `perDay` hours. */

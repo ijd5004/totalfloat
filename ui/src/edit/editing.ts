@@ -8,6 +8,7 @@ import { type Api, ApiError, type Edit, type EditReport, type Problem, type Rows
 import { type Batch, type CellKey, type CellProblem, type Typed, buildBatch, cellKey, shownText, withUnits } from "./cells";
 import { dateText, moveText } from "../dates";
 import type { NewActivity } from "./shape";
+import { appliedText } from "./applied";
 
 /** What the status bar says about editing. */
 export interface Notice {
@@ -501,7 +502,8 @@ export class Editing {
     try {
       const { answer, head } = await this.api.edit(this.request(pending));
       const recorded = answer.recorded;
-      const what = answer.applied.join("; ") || "edits";
+      // In the units shown, as the undo names it later.
+      const what = answer.applied.map((line) => appliedText(line, this.page.rows, null)).join("; ") || "edits";
       const made = recorded ? [...this.current.made, { id: recorded.id, short: recorded.short_id, what }] : this.current.made;
       // Keep the typed values showing until the fresh rows are.
       await this.reload(head);
