@@ -89,6 +89,8 @@ impl ActivityResult {
             DateField::RemainingLateFinish => self.values.remaining_late_finish,
             DateField::ActualStart => self.actual_start,
             DateField::ActualFinish => self.actual_finish,
+            DateField::LeveledStart => self.leveled_start,
+            DateField::LeveledFinish => self.leveled_finish,
         }
     }
 }
@@ -306,7 +308,10 @@ mod tests {
                 DateField::RemainingEarlyFinish => &mut v.remaining_early_finish,
                 DateField::RemainingLateStart => &mut v.remaining_late_start,
                 DateField::RemainingLateFinish => &mut v.remaining_late_finish,
-                DateField::ActualStart | DateField::ActualFinish => continue,
+                DateField::ActualStart
+                | DateField::ActualFinish
+                | DateField::LeveledStart
+                | DateField::LeveledFinish => continue,
             };
             *slot = Some(at(text));
         }

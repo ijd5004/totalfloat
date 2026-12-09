@@ -1,11 +1,14 @@
 //! Why a date is what it is: provenance walked back to its origin.
 use std::fmt::Write as _;
 
+use std::collections::BTreeMap;
+
 use totalfloat_model::{
-    ActivityId, ConstraintType, DateTime, LagCalendar, Minutes, RelationshipType, Schedule,
+    ActivityId, CalendarId, ConstraintType, DateTime, LagCalendar, Minutes, RelationshipType,
+    ResourceId, Schedule,
 };
 
-use crate::{DateField, DateProvenance, ScheduleResult};
+use crate::{CalendarWarning, DateField, DateProvenance, ScheduleResult};
 
 /// Steps shown at each end of a rendered chain before the middle is summarized.
 pub const RENDERED_ENDS: usize = 4;
@@ -30,6 +33,84 @@ pub struct ExplainStep {
 pub struct Explanation {
     /// Every step, from the date asked about back to its origin.
     pub steps: Vec<ExplainStep>,
+    /// For a leveled start or finish, the activity's calendar warnings
+    /// (`docs/rules/TF-043-resource-leveling.md`, items 16 and 18).
+    pub warnings: Vec<CalendarWarning>,
+    /// Names for the activities, resources and calendars the steps and
+    /// warnings refer to by ID.
+    names: Names,
+}
+
+/// What an explanation's IDs are called in the schedule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Names {
+    activities: BTreeMap<ActivityId, String>,
+    resources: BTreeMap<ResourceId, String>,
+    calendars: BTreeMap<CalendarId, String>,
+}
+
+impl Names {
+    fn activity(&self, id: ActivityId) -> String {
+        self.activities
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("activity {}", id.0))
+    }
+
+    fn resource(&self, id: ResourceId) -> String {
+        self.resources
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("resource {}", id.0))
+    }
+
+    fn calendar(&self, id: CalendarId) -> String {
+        self.calendars
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("calendar {}", id.0))
+    }
+
+    /// The names `schedule` gives what `steps` and `warnings` refer to.
+    fn of(schedule: &Schedule, steps: &[ExplainStep], warnings: &[CalendarWarning]) -> Self {
+        let mut names = Self::default();
+        let activity = |names: &mut Self, id: ActivityId| {
+            if let Some(a) = schedule.activities.get(&id) {
+                names.activities.insert(id, a.code.clone());
+            }
+        };
+        let resource = |names: &mut Self, id: ResourceId| {
+            if let Some(r) = schedule.resources.get(&id) {
+                names.resources.insert(id, r.short_name.clone());
+            }
+        };
+        for step in steps {
+            match step.provenance.as_ref().map(DateProvenance::driver) {
+                Some(DateProvenance::ResourceLimit {
+                    resource: r, using, ..
+                }) => {
+                    resource(&mut names, *r);
+                    for &id in using {
+                        activity(&mut names, id);
+                    }
+                }
+                Some(DateProvenance::LateStartReached { resource: r, .. }) => {
+                    resource(&mut names, *r);
+                }
+                _ => {}
+            }
+        }
+        for warning in warnings {
+            activity(&mut names, warning.activity);
+            resource(&mut names, warning.resource);
+            for id in [warning.activity_calendar, warning.resource_calendar] {
+                if let Some(c) = schedule.calendars.get(&id) {
+                    names.calendars.insert(id, c.name.clone());
+                }
+            }
+        }
+        names
+    }
 }
 
 /// Why a date can't be explained.
@@ -83,8 +164,25 @@ pub fn explain(
             date: link.date,
             provenance: link.provenance.cloned(),
         })
-        .collect();
-    Ok(Explanation { steps })
+        .collect::<Vec<_>>();
+    let warnings: Vec<CalendarWarning> =
+        if matches!(field, DateField::LeveledStart | DateField::LeveledFinish) {
+            result
+                .leveling
+                .iter()
+                .flat_map(|l| &l.warnings)
+                .filter(|w| w.activity == activity)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let names = Names::of(schedule, &steps, &warnings);
+    Ok(Explanation {
+        steps,
+        warnings,
+        names,
+    })
 }
 
 impl Explanation {
@@ -104,7 +202,8 @@ impl Explanation {
         self.steps
             .iter()
             .enumerate()
-            .map(|(index, step)| line(step, self.steps.get(index + 1)))
+            .map(|(index, step)| line(step, self.steps.get(index + 1), &self.names))
+            .chain(self.warnings.iter().map(|w| warning(w, &self.names)))
             .collect()
     }
 
@@ -120,8 +219,15 @@ impl Explanation {
             }
             if count <= 2 * RENDERED_ENDS || index < RENDERED_ENDS || index >= count - RENDERED_ENDS
             {
-                let _ = writeln!(out, "{}", line(step, self.steps.get(index + 1)));
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    line(step, self.steps.get(index + 1), &self.names)
+                );
             }
+        }
+        for w in &self.warnings {
+            let _ = writeln!(out, "{}", warning(w, &self.names));
         }
         out
     }
@@ -135,19 +241,41 @@ fn name(step: &ExplainStep) -> String {
     )
 }
 
-fn line(step: &ExplainStep, next: Option<&ExplainStep>) -> String {
+/// A calendar warning in plain words (TF-043, item 16).
+fn warning(w: &CalendarWarning, names: &Names) -> String {
+    format!(
+        "calendar warning: {} skips {}, a day its calendar {} works and resource {}'s calendar {} \
+         doesn't",
+        names.activity(w.activity),
+        w.first_day,
+        names.calendar(w.activity_calendar),
+        names.resource(w.resource),
+        names.calendar(w.resource_calendar)
+    )
+}
+
+/// Names in a list: `A`, `A and B`, `A, B and C`.
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn line(step: &ExplainStep, next: Option<&ExplainStep>, names: &Names) -> String {
     let who = name(step);
     let when = step
         .date
         .map_or_else(|| "no date".to_owned(), |date| date.to_string());
-    let why = step
-        .provenance
-        .as_ref()
-        .map_or_else(|| "not recorded here".to_owned(), |why| reason(why, next));
+    let why = step.provenance.as_ref().map_or_else(
+        || "not recorded here".to_owned(),
+        |why| reason(why, next, names),
+    );
     format!("{who} {} {when}: {why}", field_name(step.field))
 }
 
-fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>) -> String {
+fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names) -> String {
     match provenance {
         DateProvenance::Relationship {
             kind,
@@ -179,7 +307,7 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>) -> String {
         DateProvenance::ExternalDate { date } => format!("external date {date}"),
         DateProvenance::ExpectedFinish => "expected finish".to_owned(),
         DateProvenance::AsLateAsPossible { cause } => {
-            format!("as late as possible, up to: {}", reason(cause, next))
+            format!("as late as possible, up to: {}", reason(cause, next, names))
         }
         DateProvenance::DataDate => "data date".to_owned(),
         DateProvenance::Resume => "resume date".to_owned(),
@@ -196,13 +324,38 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>) -> String {
         }
         DateProvenance::LoeSpan => "level-of-effort span".to_owned(),
         DateProvenance::WbsSummarySpan => "WBS summary span".to_owned(),
+        DateProvenance::ResourceLimit {
+            resource,
+            day,
+            using,
+        } => {
+            let resource = names.resource(*resource);
+            if using.is_empty() {
+                format!(
+                    "waited for resource {resource}: a minute earlier it needed more of it on \
+                     {day} than its limit"
+                )
+            } else {
+                let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
+                format!(
+                    "waited for resource {resource}: a minute earlier it had no room on {day}, \
+                     used by {}",
+                    listed(&using)
+                )
+            }
+        }
+        DateProvenance::LateStartReached { resource, day } => format!(
+            "fit at no working minute up to its late start: resource {} is over its limit on \
+             {day}",
+            names.resource(*resource)
+        ),
         DateProvenance::CalendarAdjustment {
             unadjusted,
             calendar,
             cause,
         } => format!(
             "{}, moved from {unadjusted} to working time on calendar {}",
-            reason(cause, next),
+            reason(cause, next, names),
             calendar.0
         ),
     }
@@ -229,6 +382,8 @@ fn field_name(field: DateField) -> &'static str {
         DateField::RemainingLateFinish => "remaining late finish",
         DateField::ActualStart => "actual start",
         DateField::ActualFinish => "actual finish",
+        DateField::LeveledStart => "leveled start",
+        DateField::LeveledFinish => "leveled finish",
     }
 }
 
