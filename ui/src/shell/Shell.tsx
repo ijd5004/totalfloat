@@ -574,6 +574,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setToday(setting.today);
     setSplit(setting.split);
     keepSplit(setting.split);
+    // The Trend view reads its milestones when it opens.
+    Object.assign(trend.current, { location: settings.current.location, milestones: setting.milestones });
   }, []);
   // Bumped by each layout the person saves or opens, so a restore still on
   // its way when they do is dropped.
@@ -583,7 +585,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       const chosen = ++layoutChosen.current;
       const { zoom: z, lines: l, today: t, split: sp } = settings.current;
       if (!gridNow.current) return;
-      await api.saveLayout(name, layoutOf({ grid: gridNow.current, zoom: z, lines: l, today: t, split: sp }));
+      await api.saveLayout(
+        name,
+        layoutOf({ grid: gridNow.current, zoom: z, lines: l, today: t, split: sp, milestones: trend.current.milestones }),
+      );
       editing.say(`Saved layout ${name}.`, "done");
       // Another layout chosen while it saved is the one in use.
       if (chosen !== layoutChosen.current) return;

@@ -21,6 +21,7 @@ const SETTING = {
   lines: "selected" as const,
   today: true,
   split: 0.5555,
+  milestones: [] as string[],
 };
 
 describe("a layout", () => {
@@ -105,6 +106,14 @@ describe("a layout", () => {
     expect(layoutOf({ ...SETTING, grid: { ...grid, thenBy: [] } })).not.toHaveProperty("then_by");
     expect(layoutOf({ ...SETTING, grid: { ...grid, grouped: false } })).not.toHaveProperty("then_by");
     expect(settingOf({ ...layoutOf(SETTING), group: "wbs" }).grid).not.toHaveProperty("thenBy");
+  });
+
+  it("keeps the Trend view's milestones, and leaves them out when there are none", () => {
+    const layout = layoutOf({ ...SETTING, milestones: ["M100", "M200"] });
+    expect(layout.trend).toEqual({ milestones: ["M100", "M200"] });
+    expect(settingOf(layout).milestones).toEqual(["M100", "M200"]);
+    expect(layoutOf(SETTING)).not.toHaveProperty("trend");
+    expect(settingOf(layoutOf(SETTING)).milestones).toEqual([]);
   });
 
   it("opens an old layout, grouped by the WBS with no built filter, as before", () => {

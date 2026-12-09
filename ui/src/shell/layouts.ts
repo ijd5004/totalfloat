@@ -16,6 +16,8 @@ export interface Setting {
   lines: LineMode;
   today: boolean;
   split: number;
+  /** The Trend view's milestones, by Activity ID. */
+  milestones: string[];
 }
 
 type Field = Layout["columns"][number]["field"];
@@ -54,6 +56,8 @@ export function layoutOf(setting: Setting): Layout {
       today: setting.today,
     },
     split: Math.round(Math.min(0.85, Math.max(0.15, setting.split)) * 1000) / 1000,
+    // Left out when there are none, so a layout without them is written as before.
+    ...(setting.milestones.length > 0 ? { trend: { milestones: [...setting.milestones] } } : {}),
   };
 }
 
@@ -83,5 +87,6 @@ export function settingOf(layout: Layout): Setting {
     lines: layout.gantt.lines,
     today: layout.gantt.today ?? false,
     split: layout.split,
+    milestones: [...(layout.trend?.milestones ?? [])],
   };
 }
