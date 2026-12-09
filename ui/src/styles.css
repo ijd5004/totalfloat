@@ -2192,8 +2192,8 @@ button.inspector-value.refused {
 }
 
 /* Buttons in the right column, the views and the branch picker. */
-.right-column button:not(.explain-close, .explain-tab, .explain-stop, .history-entry, .history-activity, .inspector-value, .inspector-link, .inspector-remove),
-.view-page button:not(.explain-close, .explain-tab, .explain-stop, .history-entry, .history-activity),
+.right-column button:not(.explain-close, .explain-tab, .explain-stop, .history-entry, .history-activity, .inspector-value, .inspector-link, .inspector-remove, .why-row, .why-change),
+.view-page button:not(.explain-close, .explain-tab, .explain-stop, .history-entry, .history-activity, .why-row, .why-change),
 .project-popup button:not(.explain-close),
 .branch-popup button:not(.branch-switch) {
   height: 26px;
@@ -2434,69 +2434,263 @@ button.inspector-value.refused {
 .history-result {
   margin-top: 10px;
 }
-/* Why the finish moved: a row per step, its effect in words, and a bar
- * from the finish before it to the finish after it on one date scale, so the
- * rows read as a waterfall. Later is line red, earlier is green, and no
- * change is a graphite tick; the words say the same. */
+/* Why the finish moved, drawn as a small Gantt on one date scale: the
+ * finish as a summary bar between two milestone diamonds, then a bar per
+ * step from the finish before it to the finish after it, each dropping from
+ * where the last one ended, so the steps read as a staircase. Later is line
+ * red, earlier is green, no change a graphite tick; the words say the same.
+ * Steps with no edits and no movement aren't shown. */
 .why-finish {
-  margin-top: 12px;
+  container: why / inline-size;
+  /* Label and movement columns, shared by the steps and their ranked changes. */
+  --why-label: minmax(104px, 260px);
+  --why-effect: minmax(84px, 110px);
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 .why-heading {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
-.why-total,
-.why-residual {
-  margin: 4px 0;
+.view-page .why-heading button,
+.right-column .why-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 2px 4px 2px 0;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
 }
-.why-steps {
-  list-style: none;
+.why-chevron {
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  fill: none;
+  color: var(--muted);
+  transition: transform 120ms ease-out;
+}
+[aria-expanded="true"] > .why-chevron,
+[aria-expanded="true"] > .why-label > .why-chevron {
+  transform: rotate(90deg);
+}
+.why-project h5 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+}
+.why-steps,
+.why-ranked {
   margin: 0;
   padding: 0;
+  list-style: none;
 }
-.why-row {
+/* Label, movement, edits and the track, in the same columns on every row. */
+.why-row,
+.why-scale {
   display: grid;
-  grid-template-columns: minmax(9em, 14em) minmax(8em, 12em) 1fr;
+  grid-template-columns: var(--why-label) var(--why-effect) 58px minmax(96px, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 10px;
+  width: 100%;
   min-height: var(--row-height);
+  padding: 0 6px 0 0;
+}
+.why-scale {
+  min-height: 18px;
+}
+.why-scale .why-track {
+  grid-column: 4;
+  height: 18px;
+}
+.why-date {
+  position: absolute;
+  bottom: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* The two finish dates, each over its diamond; in a narrow section, or
+ * when they're close, one label says both. */
+.why-joined {
+  display: none;
+}
+@container why (max-width: 600px) {
+  .why-end {
+    display: none;
+  }
+  .why-joined {
+    display: block;
+    right: 0;
+    left: auto !important;
+    transform: none !important;
+  }
+}
+.view-page button.why-row,
+.right-column button.why-row {
+  height: auto;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  font-size: var(--text-size);
+  text-align: left;
+}
+button.why-row:hover,
+button.why-row:focus-visible {
+  background: var(--bg-raised);
+  outline: none;
+}
+button.why-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.why-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.why-label > .why-chevron {
+  margin-left: -16px;
+}
+.why-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.why-finish-row .why-label,
+.why-finish-row .why-effect {
+  font-weight: 600;
 }
 .why-effect {
-  font-variant-numeric: tabular-nums;
+  font-size: var(--data-size);
+  white-space: nowrap;
 }
-/* A step that opens is a button, aligned as the steps that don't. */
-.why-row button.why-label {
-  text-align: left;
-  justify-self: start;
+.why-effect.why-later {
+  color: var(--bad);
+}
+.why-effect.why-earlier {
+  color: var(--live);
+}
+.why-effect.why-none,
+.why-effect.why-unknown {
+  color: var(--muted);
+}
+.why-edits {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .why-track {
   position: relative;
+  align-self: stretch;
+}
+/* The finish's summary bar, and a diamond at each end. */
+.why-span {
+  position: absolute;
+  top: calc(50% - 2px);
+  height: 4px;
+  background: var(--text);
+}
+.why-diamond {
+  position: absolute;
+  top: calc(50% - 5px);
+  width: 10px;
   height: 10px;
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
+  margin-left: -5px;
+  background: var(--text);
+  transform: rotate(45deg);
 }
 .why-bar {
   position: absolute;
+  top: calc(50% - 6px);
+  height: 12px;
+  min-width: 2px;
+  border-radius: 2px;
+}
+/* Where the step took the finish from: a dashed drop from the row above. */
+.why-drop {
+  position: absolute;
   top: 0;
   bottom: 0;
-  min-width: 2px;
-  border-radius: 1px;
+  border-left: 1px dashed var(--graphite);
+  opacity: 0.6;
 }
-.why-later {
+.why-bar.why-later {
   background: var(--bad);
 }
-.why-earlier {
+.why-bar.why-earlier {
   background: var(--live);
 }
-.why-none,
-.why-unknown {
+.why-bar.why-none,
+.why-bar.why-unknown {
+  width: 2px;
+  margin-left: -1px;
   background: var(--graphite);
 }
-.why-ranked {
-  margin: 2px 0 8px 1em;
+/* Movement the steps didn't carry: hatched, as its cause isn't known. */
+.why-bar.why-residual {
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 45%) 0 3px, transparent 3px 6px);
 }
+/* A step's ranked changes, under its label and movement. */
+.why-ranked {
+  margin: 0 0 6px;
+}
+.why-ranked > li {
+  font-size: var(--data-size);
+}
+.why-ranked > li.muted,
+.why-ranked > li.history-failed {
+  padding: 2px 0 2px 36px;
+}
+/* A ranked change: its subject under the step's label, its movement under the step's. */
+.why-change {
+  display: grid;
+  grid-template-columns: var(--why-label) var(--why-effect) 58px minmax(96px, 1fr);
+  align-items: baseline;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 20px;
+  padding: 0 6px 0 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* Its IDs, then its names, wrapping when they're long. */
+.why-change .why-label {
+  display: block;
+  padding-left: 36px;
+  white-space: normal;
+}
+.why-id {
+  font-weight: 600;
+}
+.why-change:hover,
+.why-change:focus-visible {
+  background: var(--bg-raised);
+  outline: none;
+}
+.why-change:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.why-refusal {
+  grid-column: 3 / -1;
+  color: var(--muted);
+  font-size: 11px;
+}
+.why-note,
 .why-not-carried {
-  margin: 0;
-  padding-left: 1.2em;
+  margin: 6px 0 0 18px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .history-in-grid,
 .history-option {
@@ -2511,6 +2705,11 @@ button.inspector-value.refused {
 .history-activity span {
   color: var(--muted);
   font-size: 11px;
+}
+/* Its ID and name, as the first line. */
+.history-activity .history-title {
+  color: var(--text);
+  font-size: inherit;
 }
 .history-failed {
   color: var(--bad);

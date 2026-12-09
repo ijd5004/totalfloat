@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { barsOf, minutesOf, subjectActivity, subjectWords } from "./waterfall";
+import { barsOf, finishesOf, minutesOf, subjectActivity, subjectWords, worthShowing } from "./waterfall";
 import { attribution } from "./whyFixture";
 
 /** A value the fixture has, or a failed test. */
@@ -44,6 +44,26 @@ describe("the waterfall", () => {
     // A step that moved nothing is a tick at its date.
     near(must(bars[1]).x, day);
     near(must(bars[1]).width, 0);
+    // Each bar starts where the finish was before its step, whichever way it went.
+    near(must(logic).start, day);
+    near(must(logic).end, 0);
+    near(must(durations).start, 0);
+    near(must(durations).end, 2 * day);
+  });
+
+  it("places the two finishes compared on the same scale", () => {
+    expect(finishesOf(project)).toEqual({ from: 0, to: 1 });
+    const undated = { ...project, finish: { ...project.finish, calculated_to: null } };
+    expect(finishesOf(undated).to).toBeNull();
+    // A finish past every step's date, with no residual row to reach it, is still on the scale.
+    const past = { ...project, finish: { ...project.finish, residual_hours: 0, calculated_to: "2026-01-19 17:00" } };
+    expect(finishesOf(past)).toEqual({ from: 0, to: 1 });
+  });
+
+  it("shows a step with edits or movement, and leaves out one with neither", () => {
+    expect(bars.filter(worthShowing).map((bar) => bar.kind)).toEqual(["progress", "logic", "durations", "residual"]);
+    const unmeasured = { ...must(bars[1]), hours: null };
+    expect(worthShowing(unmeasured)).toBe(true);
   });
 
   it("leaves out a residual of zero, and draws no bar without dates", () => {
