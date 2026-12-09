@@ -226,4 +226,14 @@ describe("the risk panel", () => {
     );
     expect(scheduleIdentity(null)).toBeNull();
   });
+
+  it("counts one iteration and one activity in the singular", async () => {
+    const one = { ...REPORT, iterations: 1, sampled_activities: 1 };
+    const api = new Api("token", () => Promise.resolve(new Response(JSON.stringify(one), { status: 200 })));
+    render(<RiskPanel head={HEAD} memory={MEMORY()} api={api} view={viewWithRows()} projects={ONE} onClose={() => {}} onShow={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(screen.getByText("P80")).toBeTruthy());
+    const summary = document.querySelector(".risk-summary")?.textContent ?? "";
+    expect(summary).toContain(`${REPORT.project}: 1 iteration, seed ${REPORT.seed}, 1 activity drawn.`);
+  });
 });

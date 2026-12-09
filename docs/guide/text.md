@@ -63,7 +63,7 @@ WBS CIV added
 A1010 added, 40h long, with no links yet
 A1020 added, 80h long, with no links yet
 A1010 to A1020 FS added, lag 0h
-Project PLANT "New Plant": data date 2026-03-02 08:00, 2 activities, 1 relationships
+Project PLANT "New Plant": data date 2026-03-02 08:00, 2 activities, 1 relationship
 finish: 2026-03-20 17:00
 Wrote built.xer
 ```

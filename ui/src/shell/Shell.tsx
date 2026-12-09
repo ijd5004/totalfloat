@@ -45,6 +45,7 @@ import { layoutOf, settingOf } from "./layouts";
 import { switchBranch } from "./switch";
 import { KeyList } from "./KeyList";
 import { Palette } from "./Palette";
+import { counted } from "../words";
 
 /** What the shell has fetched. */
 interface Shown {
@@ -174,6 +175,11 @@ export function pathOf(report: Explanation, from: number): DrivingPath {
     });
   }
   return { ids, relationships, edges };
+}
+
+/** What the shell says when it shows the driving path to `code`: how many activities it holds and where it starts. */
+export function pathWords(code: string, size: number, origin?: string | null): string {
+  return `Driving path to ${code}: ${counted(size, "activity", "activities")}, from ${origin ? `the ${origin.replace(/-/g, " ")}` : "its start"}.`;
 }
 
 /**
@@ -671,7 +677,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       setPath(pathOf(report, now.rows.id[i] ?? -1));
       const [traced] = report.chains;
       const size = pathOf(report, now.rows.id[i] ?? -1).ids.size;
-      editing.say(`Driving path to ${code}: ${size} activities, from ${traced?.origin ? `the ${traced.origin.replace(/-/g, " ")}` : "its start"}.`);
+      editing.say(pathWords(code, size, traced?.origin));
     } catch (error) {
       if (ticket !== pathAsked.current) return;
       const { message, hint } = failure(error, "The driving path couldn't be fetched.");

@@ -24,6 +24,7 @@ use totalfloat_model::{
 
 use crate::error::CliError;
 use crate::loaded::Loaded;
+use crate::output::counted;
 
 /// The length of a usage period.
 #[derive(
@@ -438,8 +439,10 @@ pub fn human(report: &Report) -> String {
     }
     let _ = write!(
         out,
-        "Total {} actual, {} remaining over {} assignments",
-        report.totals.actual, report.totals.remaining, report.assignments
+        "Total {} actual, {} remaining over {}",
+        report.totals.actual,
+        report.totals.remaining,
+        counted(report.assignments, "assignment", "assignments")
     );
     for skipped in &report.not_spread {
         let _ = write!(out, "\n{} not spread: {}", skipped.activity, skipped.reason);

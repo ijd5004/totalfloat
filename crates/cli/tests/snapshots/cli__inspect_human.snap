@@ -11,7 +11,7 @@ projects (2):
     finish 2026-01-30 17:00
     must finish by 2026-02-01 17:00
     options: retained-logic; lag calendar predecessor; finish float; critical total-float<=1.5h; multiple float paths
-  2 SYN2 "Synthetic Project Two": data date 2026-01-05 08:00; 1 activities, 1 relationships, 1 WBS nodes
+  2 SYN2 "Synthetic Project Two": data date 2026-01-05 08:00; 1 activity, 1 relationship, 1 WBS node
     status: 1 not started, 0 in progress, 0 completed
     finish 2026-01-29 17:00
     options: progress-override; lag calendar successor; finish float; critical longest-path; multiple float paths

@@ -1177,7 +1177,7 @@ fn verify_replay_finds_a_file_its_edits_don_t_give() {
     let (code, stdout, _) = run(&["history", "verify", path.to_str().unwrap(), "--replay"]);
     assert_eq!(code, Some(3), "{stdout}");
     assert!(
-        stdout.contains("1 of 2 edits replay differently"),
+        stdout.contains("1 of 2 edits replays differently"),
         "{stdout}"
     );
 }

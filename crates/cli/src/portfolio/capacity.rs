@@ -21,6 +21,7 @@ use totalfloat_model::{Date, ResourceType, Schedule};
 
 use super::Portfolio;
 use crate::error::CliError;
+use crate::output::counted;
 use crate::usage::{By, next, spread_assignment};
 
 /// Two decimal places, and never a negative zero.
@@ -492,8 +493,12 @@ pub fn human(report: &Report, detail: bool) -> String {
             );
             let _ = writeln!(
                 out,
-                "  {} {}: {} {} over {} assignments, {peak}",
-                line.short_name, line.name, line.total_demand, line.unit, line.assignments
+                "  {} {}: {} {} over {}, {peak}",
+                line.short_name,
+                line.name,
+                line.total_demand,
+                line.unit,
+                counted(line.assignments, "assignment", "assignments")
             );
             if detail {
                 for p in &line.periods {

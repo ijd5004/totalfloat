@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CliError, Problem, exit};
-use crate::output::print_line;
+use crate::output::{counted, print_line};
 
 fn read_error(path: &Path, error: &std::io::Error) -> CliError {
     CliError::new(
@@ -152,13 +152,12 @@ pub fn run(files: &[PathBuf], check: bool, json: bool) -> Result<u8, CliError> {
     }
     if !problems.is_empty() {
         let count = problems.len();
-        let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
         let mut error = CliError::new(
             "text-not-readable",
             format!(
                 "{} in {} left as they were",
-                plural(count, "problem"),
-                plural(broken, "file")
+                counted(count, "problem", "problems"),
+                counted(broken, "file", "files")
             ),
             "fix each problem at its line, then run fmt again",
         );

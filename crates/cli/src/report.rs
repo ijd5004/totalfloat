@@ -13,7 +13,7 @@ use totalfloat_model::{DateTime, Minutes};
 
 use crate::error::CliError;
 use crate::loaded::Loaded;
-use crate::output::{create_new_text, print, print_line, refuse_existing};
+use crate::output::{counted, create_new_text, print, print_line, refuse_existing};
 use crate::page::{Page, Row};
 use crate::query::{self, Query};
 
@@ -635,11 +635,7 @@ fn subtitle(table: &Table) -> String {
         let dates: Vec<String> = table.data_dates.iter().map(ToString::to_string).collect();
         dates.join(", ")
     };
-    let activities = if table.count == 1 {
-        "1 activity".to_owned()
-    } else {
-        format!("{} activities", table.count)
-    };
+    let activities = counted(table.count, "activity", "activities");
     let label = if table.data_dates.len() > 1 {
         "data dates"
     } else {
@@ -736,11 +732,7 @@ fn report_total(table: &Table) -> String {
         .iter()
         .map(|c| format!("{} {}", heading(c), cell(&totals[c])))
         .collect();
-    let activities = if table.count == 1 {
-        "1 activity".to_owned()
-    } else {
-        format!("{} activities", table.count)
-    };
+    let activities = counted(table.count, "activity", "activities");
     format!("Total, {activities}: {}", parts.join(" · "))
         .trim_end()
         .to_owned()

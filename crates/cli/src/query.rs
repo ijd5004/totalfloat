@@ -26,7 +26,7 @@ use totalfloat_model::{
 
 use crate::error::{CliError, exit, parse_date};
 use crate::loaded::Loaded;
-use crate::output::{hours_of, print_line, rounded, same_text};
+use crate::output::{counted, hours_of, print_line, rounded, same_text};
 
 /// How a WBS node's user performance factor (`EE_PF_user`) applies to the
 /// budget left, in its estimate to complete (docs/rules/TF-041-earned-value.md).
@@ -1644,8 +1644,8 @@ fn human(report: &Report) -> String {
         };
         let _ = write!(
             out,
-            "\nEarned value over {} activities: budget {}, planned {}, earned {}, actual {}, SPI {}, CPI {}",
-            t.activities,
+            "\nEarned value over {}: budget {}, planned {}, earned {}, actual {}, SPI {}, CPI {}",
+            counted(t.activities, "activity", "activities"),
             shown(&t.budget_at_completion),
             shown(&t.planned_value),
             shown(&t.earned_value),
@@ -1971,8 +1971,8 @@ pub fn run(file: &Path, query: &Query, json: bool) -> Result<u8, CliError> {
         if let Some(output) = &query.xlsx {
             crate::export::xlsx(&report.columns, &report.rows, output)?;
             print_line(&format!(
-                "Wrote {} activities to {}",
-                report.rows.len(),
+                "Wrote {} to {}",
+                counted(report.rows.len(), "activity", "activities"),
                 output.display()
             ));
         } else {

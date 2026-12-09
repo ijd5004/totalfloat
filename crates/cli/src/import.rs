@@ -12,7 +12,7 @@ use totalfloat_xer::fresh::{FreshOptions, seed_of, write};
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
-use crate::output::{create_new, create_new_text, print_line, refuse_existing};
+use crate::output::{counted, create_new, create_new_text, print_line, refuse_existing};
 use crate::schedule;
 
 /// `totalfloat.import/1`.
@@ -111,8 +111,13 @@ fn note_lines(notes: &[Note]) -> Vec<String> {
 fn human(r: &Report) -> String {
     let mut lines = vec![
         format!(
-            "Project {}: {} activities, {} relationships, {} WBS nodes, {} calendars, {} resources",
-            r.code, r.activities, r.relationships, r.wbs_nodes, r.calendars, r.resources
+            "Project {}: {}, {}, {}, {}, {}",
+            r.code,
+            counted(r.activities, "activity", "activities"),
+            counted(r.relationships, "relationship", "relationships"),
+            counted(r.wbs_nodes, "WBS node", "WBS nodes"),
+            counted(r.calendars, "calendar", "calendars"),
+            counted(r.resources, "resource", "resources")
         ),
         r.finish.as_ref().map_or_else(
             || "not calculated".to_owned(),

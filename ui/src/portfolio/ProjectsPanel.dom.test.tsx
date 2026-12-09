@@ -105,4 +105,15 @@ describe("the Projects view", () => {
     expect(isShown("/work/plant.xer", "./plant.xer")).toBe(true);
     expect(isShown(null, "plant.xer")).toBe(false);
   });
+
+  it("counts one activity in the singular", async () => {
+    const [first, ...rest] = PORTFOLIO.nodes;
+    if (!first) throw new Error("the golden portfolio has no nodes");
+    const one = { ...PORTFOLIO, nodes: [{ ...first, totals: { ...first.totals, activities: 1 } }, ...rest] };
+    const { api } = serving(one as typeof PORTFOLIO);
+    render(<ProjectsPanel api={api} shown={null} onOpened={() => {}} onClose={() => {}} />);
+    const tree = await screen.findByRole("list", { name: "EPS" });
+    expect(tree.textContent).toContain("1 activity, ");
+    expect(tree.textContent).not.toContain("1 activities");
+  });
 });

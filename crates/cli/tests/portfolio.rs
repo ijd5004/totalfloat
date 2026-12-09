@@ -420,9 +420,9 @@ fn review_fixes_on_reading_files() {
         ],
     );
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(
-        stdout.contains(": 1 projects") || stdout.contains(": 1 project"),
-        "{stdout}"
+    assert_eq!(
+        stdout.trim_end(),
+        "Wrote again.portfolio.toml: 1 project under 1 EPS node"
     );
     let (code, _, stderr) = run(
         directory.path(),

@@ -22,6 +22,14 @@ pub fn rounded(hours: f64) -> f64 {
     (hours * 100.0).round() / 100.0
 }
 
+/// A count and the noun it counts, singular for one: "1 activity", "2 activities".
+#[must_use]
+pub fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
+    let count = count.to_string();
+    let noun = if count == "1" { one } else { many };
+    format!("{count} {noun}")
+}
+
 /// Minutes as exact hours.
 #[must_use]
 #[allow(

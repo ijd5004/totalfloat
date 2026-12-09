@@ -20,7 +20,7 @@ use totalfloat_xer::RawXer;
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
-use crate::output::{create_new_text, print_line, refuse_existing};
+use crate::output::{counted, create_new_text, print_line, refuse_existing};
 
 const SCHEMA: &str = "totalfloat.diff-commands/1";
 
@@ -98,8 +98,8 @@ pub(crate) fn run(
     } else {
         if let Some(path) = output {
             print_line(&format!(
-                "Wrote {} edits to {}",
-                result.commands.edits.len(),
+                "Wrote {} to {}",
+                counted(result.commands.edits.len(), "edit", "edits"),
                 path.display()
             ));
         } else {

@@ -18,7 +18,7 @@ use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
 use crate::error::{CliError, exit, parse_date};
 use crate::loaded::Loaded;
 use crate::output::{
-    create_new_text, permissions_of, print_line, refuse_existing, rounded, write_new,
+    counted, create_new_text, permissions_of, print_line, refuse_existing, rounded, write_new,
 };
 
 /// What one run changes for itself. The file's own options stay as they are.
@@ -1035,8 +1035,8 @@ fn human(report: &Report) -> String {
     }
     if report.skipped_projects > 0 {
         lines.push(format!(
-            "Skipped {} projects that couldn't be mapped",
-            report.skipped_projects
+            "Skipped {} that couldn't be mapped",
+            counted(report.skipped_projects, "project", "projects")
         ));
     }
     lines.push(match &report.output {

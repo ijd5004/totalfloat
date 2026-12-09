@@ -15,7 +15,7 @@ use crate::diff::commands::NotCarried;
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::location::{Located, locate};
-use crate::output::{hours_of, print_line, rounded};
+use crate::output::{counted, hours_of, print_line, rounded};
 use crate::page::{Format, Page};
 use crate::query::{Calendars, critical};
 
@@ -689,10 +689,10 @@ impl Why {
         }
         for step in &self.steps {
             lines.push(format!(
-                "{}: {}, {} edits",
+                "{}: {}, {}",
                 step.kind.name(),
                 signed(step.moved_hours),
-                step.edits
+                counted(step.edits, "edit", "edits")
             ));
         }
         lines.push(format!(

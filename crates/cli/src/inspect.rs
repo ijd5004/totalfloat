@@ -10,7 +10,7 @@ use totalfloat_xer::raw::{Encoding, LineEnding};
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
-use crate::output::{print, print_line};
+use crate::output::{counted, print, print_line};
 
 /// `totalfloat.inspect/1`.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -682,7 +682,7 @@ fn human(r: &Report) -> String {
     for p in &r.projects {
         let _ = writeln!(
             s,
-            "  {} {}{}: data date {}; {} activities, {} relationships, {} WBS nodes",
+            "  {} {}{}: data date {}; {}, {}, {}",
             p.id,
             p.short_name,
             p.name
@@ -690,9 +690,9 @@ fn human(r: &Report) -> String {
                 .map(|n| format!(" \"{n}\""))
                 .unwrap_or_default(),
             p.data_date.as_deref().unwrap_or("none"),
-            p.activities,
-            p.relationships,
-            p.wbs_nodes
+            counted(p.activities, "activity", "activities"),
+            counted(p.relationships, "relationship", "relationships"),
+            counted(p.wbs_nodes, "WBS node", "WBS nodes")
         );
         let _ = writeln!(
             s,
