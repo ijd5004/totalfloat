@@ -32,6 +32,9 @@ pub(in crate::cpm) struct LevelCalendars {
     /// The activity whose dates the forward-pass rules are working out on
     /// its leveling calendar, if any.
     pub now: Option<usize>,
+    /// The leveled start and finish of activities placed in other projects
+    /// opened together, which links from them read (item 19).
+    pub others: BTreeMap<ActivityId, (DateTime, DateTime)>,
 }
 
 impl LevelCalendars {
@@ -41,22 +44,136 @@ impl LevelCalendars {
     }
 }
 
-/// Refuses leveling this version can't do yet.
+/// Refuses leveling a project opened with others that aren't loaded: their
+/// demand on shared resources can't be counted (item 19).
 pub(in crate::cpm) fn check_options(
     input: &Schedule,
     options: &ScheduleOptions,
     (projects, opened_finish): (&[Schedule], Option<DateTime>),
 ) -> Result<(), EngineError> {
-    // Other projects open together show in `projects`, or only in their
-    // finish.
     if options.leveling != Leveling::Off
-        && (opened_finish.is_some() || projects.iter().any(|p| p.project.id != input.project.id))
+        && opened_finish.is_some()
+        && !projects.iter().any(|p| p.project.id != input.project.id)
     {
         return Err(EngineError::Unsupported(
-            "leveling projects opened together",
+            "leveling with projects opened together that aren't loaded",
         ));
     }
     Ok(())
+}
+
+/// Levels `input` with the other projects in `projects`, all opened
+/// together, as one network (item 19), once their plain CPM results have
+/// settled, and adds `input`'s leveled dates and report to `output`, its
+/// plain CPM result. Each project is calculated with its own options, and
+/// `input` with `options`.
+pub(in crate::cpm) fn level_together(
+    input: &Schedule,
+    options: &ScheduleOptions,
+    (projects, opened_finish): (&[Schedule], Option<DateTime>),
+    output: &mut ScheduleResult,
+) -> Result<(), EngineError> {
+    let mut opened: Vec<Schedule> = projects
+        .iter()
+        .filter(|p| p.project.id != input.project.id)
+        .cloned()
+        .collect();
+    opened.push(input.clone());
+    opened.sort_by_key(|p| p.project.id);
+    let plain_options: Vec<ScheduleOptions> = opened
+        .iter()
+        .map(|p| {
+            let mut own = if p.project.id == input.project.id {
+                options.clone()
+            } else {
+                p.project.options.clone()
+            };
+            own.ignore_external_relationships |= options.ignore_external_relationships;
+            own.leveling = Leveling::Off;
+            own
+        })
+        .collect();
+    let level_options: Vec<ScheduleOptions> = plain_options
+        .iter()
+        .map(|own| ScheduleOptions {
+            leveling: options.leveling,
+            ..own.clone()
+        })
+        .collect();
+    let (mut contexts, mut plains, mut results) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, project) in opened.iter().enumerate() {
+        let finish = if project.project.id == input.project.id {
+            opened_finish
+        } else {
+            super::stored_finish(project, &opened)
+        };
+        let (result, _) =
+            super::calculate_reusing(project, &plain_options[k], (&opened, finish), None, false)?;
+        let mut ctx = Context::new(project, &level_options[k], &opened)?;
+        // The durations the plain pass leaves, expected finishes included.
+        if !ctx.graph.activities.is_empty() {
+            ctx.early_dates(None)?;
+        }
+        plains.push(plain_dates(&ctx, &result)?);
+        contexts.push(ctx);
+        results.push(result);
+    }
+    let mut units: Vec<Unit<'_, '_>> = contexts
+        .iter_mut()
+        .zip(&plains)
+        .zip(results.iter_mut())
+        .map(|((ctx, plain), output)| Unit { ctx, plain, output })
+        .collect();
+    level(&mut units)?;
+    let own = opened
+        .iter()
+        .position(|p| p.project.id == input.project.id)
+        .ok_or(EngineError::InvalidInput("leveled project missing"))?;
+    let leveled = &results[own];
+    for (id, result) in &mut output.activities {
+        let Some(from) = leveled.activities.get(id) else {
+            continue;
+        };
+        result.leveled_start = from.leveled_start;
+        result.leveled_finish = from.leveled_finish;
+        result.level_float = from.level_float;
+        for field in [DateField::LeveledStart, DateField::LeveledFinish] {
+            result.provenance.remove(&field);
+            if let Some(cause) = from.provenance.get(&field) {
+                result.provenance.insert(field, cause.clone());
+            }
+        }
+    }
+    output.project.leveled_finish = leveled.project.leveled_finish;
+    output.leveling.clone_from(&leveled.leveling);
+    Ok(())
+}
+
+/// The plain CPM early dates of each activity of `ctx`, read back from its
+/// plain result.
+fn plain_dates(ctx: &Context<'_>, result: &ScheduleResult) -> Result<Vec<Dates>, EngineError> {
+    let missing = || EngineError::InvalidInput("activity missing from the result");
+    ctx.graph
+        .activities
+        .iter()
+        .map(|a| {
+            let r = result.activities.get(&a.id).ok_or_else(missing)?;
+            Ok(Dates {
+                start: r.values.early_start.ok_or_else(missing)?,
+                finish: r.values.early_finish.ok_or_else(missing)?,
+                start_cause: r
+                    .provenance
+                    .get(&DateField::EarlyStart)
+                    .cloned()
+                    .ok_or_else(missing)?,
+                finish_cause: r
+                    .provenance
+                    .get(&DateField::EarlyFinish)
+                    .cloned()
+                    .ok_or_else(missing)?,
+            })
+        })
+        .collect()
 }
 
 /// What leveling does with an activity (TF-043, item 2).
@@ -126,17 +243,43 @@ fn midnight(day: Date) -> Result<DateTime, EngineError> {
     ))
 }
 
-/// Levels the project whose plain CPM result is `output`, with `plain` the
-/// early dates of that pass, and adds the leveled dates and the report to
-/// `output` (TF-043).
-pub(in crate::cpm) fn level(
-    ctx: &mut Context<'_>,
-    plain: &[Dates],
-    output: &mut ScheduleResult,
-) -> Result<(), EngineError> {
-    let input = ctx.input;
-    let opened = [input];
+/// One of the projects leveled together (item 19): its calculation, its
+/// plain CPM early dates, and its result, which gets the leveled dates.
+pub(in crate::cpm) struct Unit<'u, 'a> {
+    /// The project's calculation, after its plain CPM pass.
+    pub ctx: &'u mut Context<'a>,
+    /// Its plain CPM early dates, by graph index.
+    pub plain: &'u [Dates],
+    /// Its plain CPM result.
+    pub output: &'u mut ScheduleResult,
+}
+
+/// Levels `units`, the projects opened together, as one network with one
+/// pool of resources (TF-043, item 19), and adds the leveled dates and the
+/// report to each one's result. `units` are in project ID order.
+pub(in crate::cpm) fn level(units: &mut [Unit<'_, '_>]) -> Result<(), EngineError> {
+    let opened: Vec<&Schedule> = units.iter().map(|u| u.ctx.input).collect();
     let mut pool = Pool::new(&opened)?;
+    let mut setups = Vec::with_capacity(units.len());
+    for unit in units.iter_mut() {
+        setups.push(prepare(unit, &pool)?);
+    }
+    let placed = place(units, &setups, &mut pool);
+    let levels: Vec<Option<LevelCalendars>> =
+        units.iter_mut().map(|u| u.ctx.level.take()).collect();
+    let placed = placed?;
+    let levels = levels
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or(EngineError::InvalidInput("leveling calendars missing"))?;
+    finish(units, (&setups, &levels), placed, &mut pool)
+}
+
+/// Each activity's setup in `unit`, and its leveling calendars, which go
+/// into its calculation.
+fn prepare<'a>(unit: &mut Unit<'_, 'a>, pool: &Pool<'a>) -> Result<Vec<Setup<'a>>, EngineError> {
+    let ctx = &mut *unit.ctx;
+    let input = ctx.input;
     let count = ctx.graph.activities.len();
     let mut setups = Vec::with_capacity(count);
     let mut calendars = Vec::new();
@@ -158,7 +301,7 @@ pub(in crate::cpm) fn level(
             .get(&own_id)
             .ok_or(EngineError::InvalidInput("missing activity calendar"))?;
         let mine = assigned.get(&a.id).map_or(&[][..], Vec::as_slice);
-        let theirs = resource_calendars_of(mine.iter().copied(), &pool);
+        let theirs = resource_calendars_of(mine.iter().copied(), pool);
         let ids = calendar_ids(theirs.values().copied());
         let key = (own_id, ids.clone());
         let index = if let Some(&index) = known.get(&key) {
@@ -186,7 +329,8 @@ pub(in crate::cpm) fn level(
             });
         }
         of.push(index);
-        let values = &output
+        let values = &unit
+            .output
             .activities
             .get(&a.id)
             .ok_or(EngineError::InvalidInput(
@@ -223,23 +367,18 @@ pub(in crate::cpm) fn level(
         calendars,
         of,
         now: None,
+        others: BTreeMap::new(),
     });
-    let placed = place(ctx, plain, &setups, &mut pool);
-    let level = ctx.level.take();
-    let placed = placed?;
-    let level = level.ok_or(EngineError::InvalidInput("leveling calendars missing"))?;
-    finish(ctx, plain, (&setups, &level), placed, output, &mut pool)
+    Ok(setups)
 }
 
 /// Measures spans from the leveled dates of the work they span (item 4),
-/// and writes the leveled dates, level float, the project's leveled finish
-/// and the report into `output`.
+/// and writes the leveled dates, level float, each project's leveled finish
+/// and the report into each unit's result.
 fn finish(
-    ctx: &Context<'_>,
-    plain: &[Dates],
-    (setups, level): (&[Setup<'_>], &LevelCalendars),
+    units: &mut [Unit<'_, '_>],
+    (setups, levels): (&[Vec<Setup<'_>>], &[LevelCalendars]),
     placed: Placed,
-    output: &mut ScheduleResult,
     pool: &mut Pool<'_>,
 ) -> Result<(), EngineError> {
     let Placed {
@@ -248,62 +387,81 @@ fn finish(
         over,
         profile,
     } = placed;
-    ctx.measure_leveled_spans(&mut leveled, plain)?;
-    for (i, setup) in setups.iter().enumerate() {
-        if setup.kind == Kind::Span {
-            earliest[i] = leveled[i].as_ref().map(|d| d.start);
+    let mut warnings = Vec::with_capacity(units.len());
+    for (u, unit) in units.iter_mut().enumerate() {
+        unit.ctx
+            .measure_leveled_spans(&mut leveled[u], unit.plain)?;
+        for (i, setup) in setups[u].iter().enumerate() {
+            if setup.kind == Kind::Span {
+                earliest[u][i] = leveled[u][i].as_ref().map(|d| d.start);
+            }
         }
+        warnings.push(record(
+            unit.ctx,
+            &setups[u],
+            (&leveled[u], &earliest[u]),
+            unit.output,
+        )?);
+        unit.output.project.leveled_finish = unit
+            .output
+            .activities
+            .values()
+            .filter_map(|a| a.leveled_finish)
+            .max();
     }
-    let warnings = record(ctx, setups, (&leveled, &earliest), output)?;
-    output.project.leveled_finish = output
-        .activities
-        .values()
-        .filter_map(|a| a.leveled_finish)
-        .max();
-    let overloads = overloads(ctx, (setups, level), (&leveled, &over), (profile, pool))?;
-    output.leveling = Some(LevelingReport {
-        overloads,
-        warnings,
-    });
+    let overloads = overloads(units, (setups, levels), (&leveled, &over), (profile, pool))?;
+    for (unit, warnings) in units.iter_mut().zip(warnings) {
+        // Each project lists the overloads its own work is part of.
+        let own = &unit.output.activities;
+        unit.output.leveling = Some(LevelingReport {
+            overloads: overloads
+                .iter()
+                .filter(|o| o.activities.iter().any(|u| own.contains_key(&u.activity)))
+                .cloned()
+                .collect(),
+            warnings,
+        });
+    }
     Ok(())
 }
 
 /// Each resource and day over its limit after leveling, from all work,
 /// spans included (item 16), with why leveling left each activity there.
 fn overloads(
-    ctx: &Context<'_>,
-    (setups, level): (&[Setup<'_>], &LevelCalendars),
-    (leveled, over): (&[Option<Dates>], &[bool]),
+    units: &[Unit<'_, '_>],
+    (setups, levels): (&[Vec<Setup<'_>>], &[LevelCalendars]),
+    (leveled, over): (&[Vec<Option<Dates>>], &[Vec<bool>]),
     (mut profile, pool): (Profile, &mut Pool<'_>),
 ) -> Result<Vec<Overload>, EngineError> {
-    let data_date = ctx.input.project.data_date;
     let mut users: BTreeMap<(ResourceId, Date), Vec<OverloadUse>> = BTreeMap::new();
-    for (i, a) in ctx.graph.activities.iter().enumerate() {
-        let (setup, Some(dates)) = (&setups[i], &leveled[i]) else {
-            continue;
-        };
-        if a.status == ActivityStatus::Completed || setup.uses.is_empty() {
-            continue;
-        }
-        let held = held(a, setup.kind, over[i]);
-        let span = (dates.start, dates.finish.max(dates.start));
-        let units = demand(&setup.uses, span, level.calendar(i), data_date)
-            .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
-        // Spans weren't placed; their demand joins the placed demand here.
-        if setup.kind == Kind::Span {
-            profile.add(&units);
-        }
-        // In ID order, since the graph holds activities in ID order.
-        for ((day, resource), units) in units {
-            users.entry((resource, day)).or_default().push(OverloadUse {
-                activity: a.id,
-                units,
-                held,
-            });
+    for (u, unit) in units.iter().enumerate() {
+        let data_date = unit.ctx.input.project.data_date;
+        for (i, a) in unit.ctx.graph.activities.iter().enumerate() {
+            let (setup, Some(dates)) = (&setups[u][i], &leveled[u][i]) else {
+                continue;
+            };
+            if a.status == ActivityStatus::Completed || setup.uses.is_empty() {
+                continue;
+            }
+            let held = held(a, setup.kind, over[u][i]);
+            let span = (dates.start, dates.finish.max(dates.start));
+            let units = demand(&setup.uses, span, levels[u].calendar(i), data_date)
+                .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+            // Spans weren't placed; their demand joins the placed demand here.
+            if setup.kind == Kind::Span {
+                profile.add(&units);
+            }
+            for ((day, resource), units) in units {
+                users.entry((resource, day)).or_default().push(OverloadUse {
+                    activity: a.id,
+                    units,
+                    held,
+                });
+            }
         }
     }
     let mut overloads = Vec::new();
-    for ((resource, day), using) in users {
+    for ((resource, day), mut using) in users {
         // Totals as placement summed them, so the report and the fit checks
         // agree at a hundredth's edge.
         let demand = profile.on(resource, day);
@@ -313,6 +471,7 @@ fn overloads(
         if rounded(demand) <= rounded(limit) {
             continue;
         }
+        using.sort_by_key(|u| u.activity);
         overloads.push(Overload {
             resource,
             day,
@@ -402,131 +561,234 @@ fn record(
     Ok(warnings)
 }
 
-/// What placement found, by graph index.
+/// What placement found, by unit and graph index.
 struct Placed {
     /// Leveled dates; none yet for spans.
-    leveled: Vec<Option<Dates>>,
+    leveled: Vec<Vec<Option<Dates>>>,
     /// The earliest start each activity was placed from (item 7).
-    earliest: Vec<Option<DateTime>>,
+    earliest: Vec<Vec<Option<DateTime>>>,
     /// Under `time_limited`, placed at its late start, or its later earliest
     /// start, over a limit (item 14).
-    over: Vec<bool>,
+    over: Vec<Vec<bool>>,
     /// The demand placed, summed in the order the fit checks read it.
     profile: Profile,
 }
 
-/// Places every activity but spans, in order (items 5 to 15).
+/// Where each activity of the units is, by ID: its unit and graph index.
+type Places = BTreeMap<ActivityId, (usize, usize)>;
+
+/// The links from another opened project into activity `i` of unit `v`,
+/// as (unit, index) of each predecessor, that progress hasn't broken.
+fn links_in(
+    units: &[Unit<'_, '_>],
+    places: &Places,
+    (v, i): (usize, usize),
+) -> Vec<(usize, usize)> {
+    let ctx = &units[v].ctx;
+    let succ = ctx.graph.activities[i];
+    ctx.graph
+        .external_to
+        .get(&succ.id)
+        .into_iter()
+        .flatten()
+        .filter_map(|edge| {
+            let &(u, j) = places.get(&edge.predecessor)?;
+            let pred = units[u].ctx.graph.activities[j];
+            (u != v && !ctx.link_broken(edge, pred, succ)).then_some((u, j))
+        })
+        .collect()
+}
+
+/// Places every activity of `units` but spans, in order, as one network
+/// (items 5 to 15 and 19).
 fn place(
-    ctx: &mut Context<'_>,
-    plain: &[Dates],
-    setups: &[Setup<'_>],
+    units: &mut [Unit<'_, '_>],
+    setups: &[Vec<Setup<'_>>],
     pool: &mut Pool<'_>,
 ) -> Result<Placed, EngineError> {
-    let count = setups.len();
-    let data_date = ctx.input.project.data_date;
-    // Links into or out of spans, and links progress has dropped, take no
-    // part (item 5), as in the plain passes.
-    let mut waiting = vec![0_usize; count];
-    for e in 0..ctx.graph.edges.len() {
-        if ctx.link_applies(e) {
-            waiting[ctx.graph.ends[e].1] += 1;
+    let mut places = Places::new();
+    for (u, unit) in units.iter().enumerate() {
+        for (i, a) in unit.ctx.graph.activities.iter().enumerate() {
+            if places.insert(a.id, (u, i)).is_some() {
+                return Err(EngineError::InvalidInput(
+                    "an activity in two projects opened together",
+                ));
+            }
         }
+    }
+    // Links into or out of spans, and links progress has dropped, take no
+    // part (item 5), as in the plain passes; links between the projects are
+    // ordinary links (item 19).
+    let mut waiting: Vec<Vec<usize>> = Vec::with_capacity(units.len());
+    let mut successors: BTreeMap<(usize, usize), Vec<(usize, usize)>> = BTreeMap::new();
+    for (v, unit) in units.iter().enumerate() {
+        let ctx = &unit.ctx;
+        let mut counts = vec![0_usize; ctx.graph.activities.len()];
+        for e in 0..ctx.graph.edges.len() {
+            if ctx.link_applies(e) {
+                counts[ctx.graph.ends[e].1] += 1;
+            }
+        }
+        for (i, count) in counts.iter_mut().enumerate() {
+            for pred in links_in(units, &places, (v, i)) {
+                *count += 1;
+                successors.entry(pred).or_default().push((v, i));
+            }
+        }
+        waiting.push(counts);
     }
     // Unstarted work with a mandatory date is ready from the start: links
     // into it don't move it.
-    let early_ready: Vec<bool> = ctx
-        .graph
-        .activities
-        .iter()
-        .map(|a| a.status == ActivityStatus::NotStarted && mandatory(a))
-        .collect();
-    let mut ready: BTreeSet<(Rank, usize)> = (0..count)
-        .filter(|&i| setups[i].kind != Kind::Span && (waiting[i] == 0 || early_ready[i]))
-        .map(|i| (setups[i].rank, i))
-        .collect();
+    let early_ready = |a: &Activity| a.status == ActivityStatus::NotStarted && mandatory(a);
+    let mut ready: BTreeSet<(Rank, usize, usize)> = BTreeSet::new();
+    for (u, unit) in units.iter().enumerate() {
+        for (i, a) in unit.ctx.graph.activities.iter().enumerate() {
+            if setups[u][i].kind != Kind::Span && (waiting[u][i] == 0 || early_ready(a)) {
+                ready.insert((setups[u][i].rank, u, i));
+            }
+        }
+    }
     // Activities not yet placed hold their plain early dates, which only
     // work ready from the start reads, and a mandatory date overrides.
-    let mut dates: Vec<Option<Dates>> = plain.iter().cloned().map(Some).collect();
-    let mut done = vec![false; count];
-    let mut earliest = vec![None; count];
-    let mut over = vec![false; count];
-    // Under `time_limited`, the search stops at the remaining late start
-    // (item 14).
-    let time_limited = ctx.options.leveling == Leveling::TimeLimited;
+    let mut dates: Vec<Vec<Option<Dates>>> = units
+        .iter()
+        .map(|unit| unit.plain.iter().cloned().map(Some).collect())
+        .collect();
+    let mut done: Vec<Vec<bool>> = dates.iter().map(|d| vec![false; d.len()]).collect();
+    let mut earliest: Vec<Vec<Option<DateTime>>> =
+        dates.iter().map(|d| vec![None; d.len()]).collect();
+    let mut over: Vec<Vec<bool>> = done.clone();
     let mut load = Load::default();
-    let (anchor, cause) = ctx.project_anchor()?;
-    while let Some((_, i)) = ready.pop_first() {
-        let setup = &setups[i];
-        let fixed = setup.kind == Kind::Fixed;
-        // The earliest start, on the activity's own calendar (item 7). An
-        // as-late-as-possible activity starts no earlier than its plain CPM
-        // start (TF-017).
-        let early = ctx.early_at(i, &dates, (anchor, &cause))?;
-        let floor = (setup.as_late_as_possible && plain[i].start > early.start).then(|| &plain[i]);
-        let found = floor.map_or(early, Clone::clone);
-        earliest[i] = Some(found.start);
-        // Work that may not move goes where the forward-pass rules put it
-        // on its leveling calendar (items 3 and 9). Finished work has no
-        // work left to put on it.
-        let a = ctx.graph.activities[i];
-        let found = if fixed && a.status != ActivityStatus::Completed {
-            on_leveling_calendar(ctx, i, floor, (&dates, anchor, &cause))?
-        } else {
-            found
-        };
-        let calendar = ctx
-            .level
-            .as_ref()
-            .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
-            .calendar(i);
-        let leveled = if fixed {
-            found
-        } else {
-            let mover = Mover {
-                uses: &setup.uses,
-                calendar,
-                duration: ctx.durations[i],
-                zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
-                data_date,
-            };
-            let end = search_end(found.start, setup, &load.last_use, pool)?;
-            let stop = setup.rank.1.filter(|_| time_limited);
-            let (dates, late) = delay(
-                (a.id, ctx.calendar_ids[i]),
-                &mover,
-                found,
-                (end, stop),
-                (&load.profile, &load.users, pool),
-            )?;
-            over[i] = late;
-            dates
-        };
-        if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
-            load.add(a.id, &setup.uses, (&leveled, calendar), data_date)?;
-        }
-        dates[i] = Some(leveled);
-        done[i] = true;
-        for &e in &ctx.graph.outgoing[i] {
-            if !ctx.link_applies(e) {
-                continue;
+    while let Some((_, u, i)) = ready.pop_first() {
+        let one = place_one(
+            &mut units[u],
+            (&setups[u][i], i),
+            &mut dates[u],
+            (&mut load, pool),
+        )?;
+        earliest[u][i] = Some(one.earliest);
+        over[u][i] = one.over;
+        done[u][i] = true;
+        let (start, finish) = (one.dates.start, one.dates.finish);
+        dates[u][i] = Some(one.dates);
+        let ctx = &units[u].ctx;
+        let id = ctx.graph.activities[i].id;
+        let mut next: Vec<(usize, usize)> = ctx.graph.outgoing[i]
+            .iter()
+            .filter(|&&e| ctx.link_applies(e))
+            .map(|&e| (u, ctx.graph.ends[e].1))
+            .collect();
+        next.extend(successors.get(&(u, i)).into_iter().flatten().copied());
+        for (v, j) in next {
+            if v != u
+                && let Some(level) = &mut units[v].ctx.level
+            {
+                // A link from another project reads this one's leveled dates.
+                level.others.insert(id, (start, finish));
             }
-            let b = ctx.graph.ends[e].1;
-            waiting[b] -= 1;
-            if waiting[b] == 0 && !done[b] && !early_ready[b] && setups[b].kind != Kind::Span {
-                ready.insert((setups[b].rank, b));
+            waiting[v][j] -= 1;
+            let b = units[v].ctx.graph.activities[j];
+            if waiting[v][j] == 0
+                && !done[v][j]
+                && !early_ready(b)
+                && setups[v][j].kind != Kind::Span
+            {
+                ready.insert((setups[v][j].rank, v, j));
             }
         }
     }
     let leveled = dates
         .into_iter()
         .zip(&done)
-        .map(|(d, &done)| d.filter(|_| done))
+        .map(|(d, done)| {
+            d.into_iter()
+                .zip(done)
+                .map(|(d, &done)| d.filter(|_| done))
+                .collect()
+        })
         .collect();
     Ok(Placed {
         leveled,
         earliest,
         over,
         profile: load.profile,
+    })
+}
+
+/// One activity placed.
+struct One {
+    /// Its leveled dates.
+    dates: Dates,
+    /// Its earliest start (item 7).
+    earliest: DateTime,
+    /// Placed at its late start over a limit (item 14).
+    over: bool,
+}
+
+/// Places activity `i` of `unit`, with its predecessors' leveled dates in
+/// `dates`, and adds its demand to `load`.
+fn place_one(
+    unit: &mut Unit<'_, '_>,
+    (setup, i): (&Setup<'_>, usize),
+    dates: &mut [Option<Dates>],
+    (load, pool): (&mut Load, &mut Pool<'_>),
+) -> Result<One, EngineError> {
+    let ctx = &mut *unit.ctx;
+    let plain = unit.plain;
+    let data_date = ctx.input.project.data_date;
+    let (anchor, cause) = ctx.project_anchor()?;
+    let fixed = setup.kind == Kind::Fixed;
+    // The earliest start, on the activity's own calendar (item 7). An
+    // as-late-as-possible activity starts no earlier than its plain CPM
+    // start (TF-017).
+    let early = ctx.early_at(i, dates, (anchor, &cause))?;
+    let floor = (setup.as_late_as_possible && plain[i].start > early.start).then(|| &plain[i]);
+    let found = floor.map_or(early, Clone::clone);
+    let earliest = found.start;
+    // Work that may not move goes where the forward-pass rules put it on its
+    // leveling calendar (items 3 and 9). Finished work has no work left to
+    // put on it.
+    let a = ctx.graph.activities[i];
+    let found = if fixed && a.status != ActivityStatus::Completed {
+        on_leveling_calendar(ctx, i, floor, (dates, anchor, &cause))?
+    } else {
+        found
+    };
+    let calendar = ctx
+        .level
+        .as_ref()
+        .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
+        .calendar(i);
+    // Under `time_limited`, the search stops at the remaining late start
+    // (item 14).
+    let time_limited = ctx.options.leveling == Leveling::TimeLimited;
+    let (leveled, over) = if fixed {
+        (found, false)
+    } else {
+        let mover = Mover {
+            uses: &setup.uses,
+            calendar,
+            duration: ctx.durations[i],
+            zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
+            data_date,
+        };
+        let end = search_end(found.start, setup, &load.last_use, pool)?;
+        let stop = setup.rank.1.filter(|_| time_limited);
+        delay(
+            (a.id, ctx.calendar_ids[i]),
+            &mover,
+            found,
+            (end, stop),
+            (&load.profile, &load.users, pool),
+        )?
+    };
+    if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
+        load.add(a.id, &setup.uses, (&leveled, calendar), data_date)?;
+    }
+    Ok(One {
+        dates: leveled,
+        earliest,
+        over,
     })
 }
 
