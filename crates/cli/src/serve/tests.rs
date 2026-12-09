@@ -531,11 +531,16 @@ mod against_mcp {
                 if line.starts_with("%T") {
                     in_task = line.trim_end() == "%T\tTASK";
                 } else if in_task && line.starts_with("%F") {
-                    header = line.trim_end().split('\t').map(str::to_owned).collect();
+                    header = line
+                        .trim_end_matches(['\r', '\n'])
+                        .split('\t')
+                        .map(str::to_owned)
+                        .collect();
                 } else if in_task && line.starts_with("%R") && line.contains("\tA2\t") {
-                    let end = &line[line.trim_end().len()..];
-                    let mut cells: Vec<String> =
-                        line.trim_end().split('\t').map(str::to_owned).collect();
+                    // Only the line ending: trailing tabs are empty cells.
+                    let body = line.trim_end_matches(['\r', '\n']);
+                    let end = &line[body.len()..];
+                    let mut cells: Vec<String> = body.split('\t').map(str::to_owned).collect();
                     for field in [
                         "early_start_date",
                         "early_end_date",
