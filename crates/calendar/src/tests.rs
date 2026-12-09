@@ -201,6 +201,9 @@ proptest::proptest! {
         }
         input.work_week.0[1] = vec![interval(480, 720)];
         let c = WorkCalendar::new(&input).unwrap();
+        // A sparse week can end before the anchor: only coordinates inside
+        // the calendar have a date.
+        proptest::prop_assume!(anchor * 60 <= c.top);
         let base = c.select(anchor * 60, false).unwrap().date();
         for (index, day) in days.iter().enumerate() {
             let pattern = match index % 3 {
