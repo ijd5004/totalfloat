@@ -210,6 +210,9 @@ function Trend({
           <text className="trend-axis" x={WIDTH / 2} y={HEIGHT + 30} textAnchor="middle">
             Data date
           </text>
+          <text className="trend-axis" transform={`translate(-100 ${HEIGHT / 2}) rotate(-90)`} textAnchor="middle">
+            Forecast
+          </text>
           {chart.lines.map((line, k) => {
             const end = line.dots.at(-1);
             return (
