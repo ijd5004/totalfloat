@@ -1026,10 +1026,10 @@ fn the_page_hears_of_a_change_made_elsewhere_within_two_seconds() {
     let store = store(directory.path());
     let served = serve(&store);
     let mut feed = served.feed();
-    let start = Instant::now();
     let (code, _, stderr) = run(&["edit", &store, "--duration", "A2=32h", "-m", "From the CLI"]);
     assert_eq!(code, Some(0), "{stderr}");
-    let deadline = start + Duration::from_secs(2);
+    // The two seconds are the server's: they start once the command exits.
+    let deadline = Instant::now() + Duration::from_secs(2);
     let changeset = feed.next("changeset", deadline);
     assert_eq!(changeset["schema"], "totalfloat.event/1");
     assert_eq!(changeset["changeset"]["message"], "From the CLI");
@@ -1039,7 +1039,6 @@ fn the_page_hears_of_a_change_made_elsewhere_within_two_seconds() {
     assert_eq!(served.head(), view["head"].as_str().unwrap());
 
     // An agent's proposal, from another process, arrives too.
-    let start = Instant::now();
     let (code, _, stderr) = run_with(
         &[
             "edit",
@@ -1056,7 +1055,7 @@ fn the_page_hears_of_a_change_made_elsewhere_within_two_seconds() {
         ],
     );
     assert_eq!(code, Some(0), "{stderr}");
-    let proposal = feed.next("proposal", start + Duration::from_secs(2));
+    let proposal = feed.next("proposal", Instant::now() + Duration::from_secs(2));
     assert_eq!(proposal["change"], "new");
     assert_eq!(proposal["branch"], "main");
     assert_eq!(proposal["changeset"]["author_kind"], "agent");
