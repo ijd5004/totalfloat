@@ -32,7 +32,8 @@ pub use calendar::{Calendar, HoursPerPeriod, WorkInterval, WorkWeek};
 pub use codes::{ActivityCode, ActivityCodeType, ProjectCode, ProjectCodeType, UdfType, UdfValue};
 pub use enums::{
     ActivityStatus, ActivityType, CalendarType, CodeScope, ConstraintType, CriticalDefinition,
-    DurationType, FloatPathMode, FloatType, LagCalendar, OutOfSequenceMode, PercentCompleteType,
+    DurationType, FloatPathMode, FloatType, LagCalendar, Leveling, OutOfSequenceMode,
+    PercentCompleteType,
     PriceSource, RateType, RelationshipType, ResourceType, UdfDataType, UdfSubject,
 };
 pub use expense::{Accrual, CostAccount, Expense, ExpenseCategory};

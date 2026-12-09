@@ -1,0 +1,461 @@
+//! Serial placement: leveling places activities one at a time, in a fixed
+//! order, each at the earliest working minute where its resources have room
+//! (`docs/rules/TF-043-resource-leveling.md`, items 1 to 16).
+//!
+//! The plain CPM pass runs first and its results don't change. Leveling then
+//! runs the forward pass's rules for one activity at a time over the leveled
+//! dates of its predecessors, and checks resources day by day with
+//! [`crate::level::capacity`].
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Context, Dates, Shape, spans_impl};
+use crate::level::capacity::{
+    Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars, shifts_on,
+    uses,
+};
+use crate::level::search::Mover;
+use crate::level::{CalendarWarning, LevelingReport};
+use crate::{DateField, DateProvenance, EngineError, ScheduleResult};
+use totalfloat_calendar::WorkCalendar;
+use totalfloat_model::{
+    Activity, ActivityId, ActivityStatus, ActivityType, Calendar, CalendarId, ConstraintType, Date,
+    DateTime, Leveling, Minutes, ResourceId, Schedule, ScheduleOptions, TimeOfDay,
+};
+
+/// Each activity's leveling calendar, while leveling places work.
+pub(in crate::cpm) struct LevelCalendars {
+    /// The distinct leveling calendars.
+    calendars: Vec<WorkCalendar>,
+    /// For each activity of the graph, its leveling calendar in `calendars`.
+    of: Vec<usize>,
+    /// The activity whose dates the forward-pass rules are working out on
+    /// its leveling calendar, if any.
+    pub now: Option<usize>,
+}
+
+impl LevelCalendars {
+    /// Activity `i`'s leveling calendar.
+    pub fn calendar(&self, i: usize) -> &WorkCalendar {
+        &self.calendars[self.of[i]]
+    }
+}
+
+/// Refuses leveling this version can't do yet.
+pub(in crate::cpm) fn check_options(
+    input: &Schedule,
+    options: &ScheduleOptions,
+    projects: &[Schedule],
+) -> Result<(), EngineError> {
+    match options.leveling {
+        Leveling::Off | Leveling::ResourceLimited => {}
+        Leveling::TimeLimited => {
+            return Err(EngineError::Unsupported("time-limited leveling"));
+        }
+    }
+    if options.leveling != Leveling::Off
+        && projects.iter().any(|p| p.project.id != input.project.id)
+    {
+        return Err(EngineError::Unsupported(
+            "leveling projects opened together",
+        ));
+    }
+    Ok(())
+}
+
+/// What leveling does with an activity (TF-043, item 2).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    /// Work leveling may not move: it goes where the forward-pass rules put
+    /// it (item 3).
+    Fixed,
+    /// Work leveling may delay.
+    Movable,
+    /// Level of effort and WBS summary, measured after placement (item 4).
+    Span,
+}
+
+fn mandatory(a: &Activity) -> bool {
+    a.primary_constraint.is_some_and(|c| {
+        matches!(
+            c.kind,
+            ConstraintType::MandatoryStart | ConstraintType::MandatoryFinish
+        )
+    })
+}
+
+fn kind_of(a: &Activity) -> Kind {
+    if spans_impl::is_span(a) {
+        Kind::Span
+    } else if a.status == ActivityStatus::NotStarted
+        && matches!(
+            a.activity_type,
+            ActivityType::TaskDependent | ActivityType::ResourceDependent
+        )
+        && !mandatory(a)
+    {
+        Kind::Movable
+    } else {
+        Kind::Fixed
+    }
+}
+
+/// Where an activity comes in the order (item 6): work that may not move
+/// first, then the smallest plain CPM remaining late start, the smallest
+/// total float and the lowest ID.
+type Rank = (Kind, Option<DateTime>, Option<Minutes>, ActivityId);
+
+/// What leveling worked out about one activity before placing any.
+struct Setup<'a> {
+    kind: Kind,
+    rank: Rank,
+    /// Its remaining units on resources.
+    uses: Vec<Use<'a>>,
+    /// The calendars of the resources assigned to it, by resource.
+    theirs: BTreeMap<ResourceId, &'a Calendar>,
+    /// The latest calendar exception on its leveling calendar.
+    last_exception: Option<Date>,
+}
+
+/// The working time of a leveling calendar's week, if it has any.
+fn week_works(calendar: &Calendar) -> bool {
+    calendar.work_week.0.iter().any(|day| !day.is_empty())
+}
+
+fn midnight(day: Date) -> Result<DateTime, EngineError> {
+    day.at(TimeOfDay::MIDNIGHT)
+        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))
+}
+
+/// Levels the project whose plain CPM result is `output`, with `plain` the
+/// early dates of that pass, and adds the leveled dates and the report to
+/// `output` (TF-043).
+pub(in crate::cpm) fn level(
+    ctx: &mut Context<'_>,
+    plain: &[Dates],
+    output: &mut ScheduleResult,
+) -> Result<(), EngineError> {
+    let input = ctx.input;
+    let opened = [input];
+    let mut pool = Pool::new(&opened)?;
+    let count = ctx.graph.activities.len();
+    let mut setups = Vec::with_capacity(count);
+    let mut calendars = Vec::new();
+    let mut models: Vec<Calendar> = Vec::new();
+    let mut known: BTreeMap<(CalendarId, Vec<CalendarId>), usize> = BTreeMap::new();
+    let mut of = Vec::with_capacity(count);
+    for i in 0..count {
+        let a = ctx.graph.activities[i];
+        let own_id = ctx.calendar_ids[i];
+        let own = input
+            .calendars
+            .get(&own_id)
+            .ok_or(EngineError::InvalidInput("missing activity calendar"))?;
+        let theirs = resource_calendars(input, a, &pool);
+        let ids = calendar_ids(theirs.values().copied());
+        let key = (own_id, ids.clone());
+        let index = if let Some(&index) = known.get(&key) {
+            index
+        } else {
+            let mine: Vec<&Calendar> = theirs.values().copied().collect();
+            let model = leveling_calendar(own, &mine);
+            let index = calendars.len();
+            // A week with no work can't be compiled; the activity is refused
+            // below if leveling needs its calendar.
+            calendars.push(if week_works(&model) {
+                Some(WorkCalendar::new(&model)?)
+            } else {
+                None
+            });
+            models.push(model);
+            known.insert(key, index);
+            index
+        };
+        if calendars[index].is_none() && a.status != ActivityStatus::Completed {
+            return Err(EngineError::LevelingCalendar {
+                activity: a.id,
+                calendar: own_id,
+                resource_calendars: ids,
+            });
+        }
+        of.push(index);
+        let values = &output
+            .activities
+            .get(&a.id)
+            .ok_or(EngineError::InvalidInput("activity missing from the result"))?
+            .values;
+        let kind = kind_of(a);
+        setups.push(Setup {
+            kind,
+            rank: (
+                kind,
+                values.remaining_late_start.or(values.late_start),
+                values.total_float,
+                a.id,
+            ),
+            uses: uses(input, a),
+            theirs,
+            last_exception: models[index].exceptions.keys().next_back().copied(),
+        });
+    }
+    // Only finished work can have a leveling calendar with no working week,
+    // and nothing reads it; a continuous calendar stands in.
+    let calendars: Vec<WorkCalendar> = calendars
+        .into_iter()
+        .map(|c| c.map_or_else(WorkCalendar::continuous, Ok))
+        .collect::<Result<_, _>>()?;
+    ctx.level = Some(LevelCalendars {
+        calendars,
+        of,
+        now: None,
+    });
+    let placed = place(ctx, plain, &setups, &mut pool);
+    ctx.level = None;
+    let (leveled, earliest) = placed?;
+    let mut warnings = Vec::new();
+    for (i, a) in ctx.graph.activities.iter().enumerate() {
+        let setup = &setups[i];
+        let Some(result) = output.activities.get_mut(&a.id) else {
+            continue;
+        };
+        result.leveled_start = None;
+        result.leveled_finish = None;
+        let (Some(dates), Some(from)) = (&leveled[i], earliest[i]) else {
+            continue;
+        };
+        result.leveled_start = Some(dates.start);
+        result.leveled_finish = Some(dates.finish);
+        if a.status == ActivityStatus::Completed {
+            continue;
+        }
+        let own = &input.calendars[&ctx.calendar_ids[i]];
+        let from = input.project.data_date.map_or(from, |d| from.max(d));
+        for (&resource, theirs) in &setup.theirs {
+            if let Some(first_day) = first_day_off(own, theirs, from, dates.finish) {
+                warnings.push(CalendarWarning {
+                    activity: a.id,
+                    resource,
+                    activity_calendar: own.id,
+                    resource_calendar: theirs.id,
+                    first_day,
+                });
+            }
+        }
+    }
+    output.leveling = Some(LevelingReport { warnings });
+    Ok(())
+}
+
+/// Each activity's leveled dates and the earliest start it was placed from,
+/// by graph index. Spans have neither.
+type Placed = (Vec<Option<Dates>>, Vec<Option<DateTime>>);
+
+/// Places every activity but spans, in order (items 5 to 15).
+fn place(
+    ctx: &mut Context<'_>,
+    plain: &[Dates],
+    setups: &[Setup<'_>],
+    pool: &mut Pool<'_>,
+) -> Result<Placed, EngineError> {
+    let count = setups.len();
+    let data_date = ctx.input.project.data_date;
+    // Links into or out of spans, and links progress has dropped, take no
+    // part (item 5), as in the plain passes.
+    let mut waiting = vec![0_usize; count];
+    for e in 0..ctx.graph.edges.len() {
+        if ctx.link_applies(e) {
+            waiting[ctx.graph.ends[e].1] += 1;
+        }
+    }
+    // Unstarted work with a mandatory date is ready from the start: links
+    // into it don't move it.
+    let early_ready: Vec<bool> = ctx
+        .graph
+        .activities
+        .iter()
+        .map(|a| a.status == ActivityStatus::NotStarted && mandatory(a))
+        .collect();
+    let mut ready: BTreeSet<(Rank, usize)> = (0..count)
+        .filter(|&i| setups[i].kind != Kind::Span && (waiting[i] == 0 || early_ready[i]))
+        .map(|i| (setups[i].rank, i))
+        .collect();
+    // Activities not yet placed hold their plain early dates, which only
+    // work ready from the start reads, and a mandatory date overrides.
+    let mut dates: Vec<Option<Dates>> = plain.iter().cloned().map(Some).collect();
+    let mut done = vec![false; count];
+    let mut earliest = vec![None; count];
+    let mut profile = Profile::default();
+    // When placed work stops using each resource.
+    let mut last_use: BTreeMap<ResourceId, DateTime> = BTreeMap::new();
+    let (anchor, cause) = ctx.project_anchor()?;
+    while let Some((_, i)) = ready.pop_first() {
+        let setup = &setups[i];
+        let fixed = setup.kind == Kind::Fixed;
+        // The earliest start, on the activity's own calendar (item 7).
+        let found = ctx.early_at(i, &dates, (anchor, &cause))?;
+        earliest[i] = Some(found.start);
+        // Work that may not move goes where the forward-pass rules put it
+        // on its leveling calendar (items 3 and 9).
+        let found = if fixed {
+            if let Some(level) = &mut ctx.level {
+                level.now = Some(i);
+            }
+            let dates_now = ctx.early_at(i, &dates, (anchor, &cause));
+            if let Some(level) = &mut ctx.level {
+                level.now = None;
+            }
+            dates_now?
+        } else {
+            found
+        };
+        let a = ctx.graph.activities[i];
+        let calendar = ctx
+            .level
+            .as_ref()
+            .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
+            .calendar(i);
+        let leveled = if fixed {
+            found
+        } else {
+            let mover = Mover {
+                uses: &setup.uses,
+                calendar,
+                duration: ctx.durations[i],
+                zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
+                data_date,
+            };
+            let end = search_end(found.start, setup, &last_use, pool)?;
+            let Some(start) = mover.search((found.start, end), &profile, pool)? else {
+                return Err(refusal(a.id, &mover, end, &profile, pool)?);
+            };
+            let finish = mover.finish(start)?;
+            Dates {
+                start,
+                finish,
+                start_cause: found.start_cause,
+                finish_cause: DateProvenance::Duration {
+                    from_date: DateField::EarlyStart,
+                },
+            }
+        };
+        if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
+            let span = (leveled.start, leveled.finish.max(leveled.start));
+            let units = demand(&setup.uses, span, calendar, data_date)
+                .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+            profile.add(&units);
+            for one in &setup.uses {
+                let last = last_use.entry(one.resource).or_insert(span.1);
+                *last = (*last).max(span.1);
+            }
+        }
+        dates[i] = Some(leveled);
+        done[i] = true;
+        for &e in &ctx.graph.outgoing[i] {
+            if !ctx.link_applies(e) {
+                continue;
+            }
+            let b = ctx.graph.ends[e].1;
+            waiting[b] -= 1;
+            if waiting[b] == 0 && !done[b] && !early_ready[b] && setups[b].kind != Kind::Span {
+                ready.insert((setups[b].rank, b));
+            }
+        }
+    }
+    let leveled = dates
+        .into_iter()
+        .zip(&done)
+        .map(|(d, &done)| d.filter(|_| done))
+        .collect();
+    Ok((leveled, earliest))
+}
+
+/// Where the search for an activity's start ends (item 13): seven days of
+/// 24 hours after the midnight ending the day of the latest moment that can
+/// change its room: its earliest start, the end of placed work on its
+/// resources, a change in their limits, and a calendar exception on its
+/// calendar or theirs.
+fn search_end(
+    earliest: DateTime,
+    setup: &Setup<'_>,
+    last_use: &BTreeMap<ResourceId, DateTime>,
+    pool: &Pool<'_>,
+) -> Result<DateTime, EngineError> {
+    let mut latest = earliest;
+    for one in &setup.uses {
+        if let Some(&end) = last_use.get(&one.resource) {
+            latest = latest.max(end);
+        }
+        if let Some(change) = pool.rate_changes(one.resource).max() {
+            latest = latest.max(change);
+        }
+    }
+    if let Some(day) = setup.last_exception {
+        latest = latest.max(midnight(day)?);
+    }
+    let end = latest
+        .date()
+        .checked_add_days(1 + 7)
+        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))?;
+    midnight(end)
+}
+
+/// The refusal for an activity that fits at no working minute before `end`
+/// (item 13): a resource and a day it doesn't fit on at the last minute
+/// searched.
+fn refusal(
+    activity: ActivityId,
+    mover: &Mover<'_>,
+    end: DateTime,
+    profile: &Profile,
+    pool: &mut Pool<'_>,
+) -> Result<EngineError, EngineError> {
+    let last = mover
+        .calendar
+        .prev_work_instant(end)?
+        .checked_add(Minutes(-1))
+        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))?;
+    match mover.fits(last, profile, pool)? {
+        Err(misfit) => Ok(EngineError::NoRoom {
+            activity,
+            resource: misfit.resource,
+            day: misfit.day,
+        }),
+        Ok(()) => Err(EngineError::InvalidInput(
+            "leveling found no start where one fits",
+        )),
+    }
+}
+
+/// The first day from `start` to `finish` with working time on `own` within
+/// those dates and none at all on `theirs` (TF-043, item 16).
+fn first_day_off(
+    own: &Calendar,
+    theirs: &Calendar,
+    start: DateTime,
+    finish: DateTime,
+) -> Option<Date> {
+    if own.id == theirs.id || start >= finish {
+        return None;
+    }
+    let mut day = start.date();
+    while day <= finish.date() {
+        let from = if day == start.date() {
+            start.time().minutes()
+        } else {
+            0
+        };
+        let to = if day == finish.date() {
+            finish.time().minutes()
+        } else {
+            24 * 60
+        };
+        let works = shifts_on(own, day)
+            .iter()
+            .any(|shift| shift.start.minutes() < to && shift.finish.minutes() > from);
+        if works && shifts_on(theirs, day).is_empty() {
+            return Some(day);
+        }
+        day = day.checked_add_days(1)?;
+    }
+    None
+}

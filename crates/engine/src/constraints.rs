@@ -87,7 +87,7 @@ impl Context<'_> {
                 .ok_or(EngineError::InvalidInput("constraint without date"))?;
             let mut candidate = self.forward(i, date, finish, cause(constraint)?)?;
             if constraint.kind == ConstraintType::MandatoryFinish {
-                let calendar = self.calendar(self.works_on(a))?;
+                let calendar = self.dates_calendar(i)?;
                 let endpoint = finish_at(calendar, date)?;
                 candidate.start = calendar.add_work(endpoint, negate(self.durations[i])?)?;
                 // Started work whose mandatory finish leaves too little time
@@ -119,7 +119,9 @@ impl Context<'_> {
                 best = candidate;
             }
         }
+        // Leveling keeps the duration the plain pass gave (TF-043, item 9).
         if self.options.use_expected_finish
+            && self.level.is_none()
             && let Some(expected) = a.expected_finish
         {
             // Mandatory endpoint constraints take precedence over an estimate.
