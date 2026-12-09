@@ -10,7 +10,9 @@ use totalfloat_model::{
     WorkInterval, WorkWeek,
 };
 
-use crate::spread::{Distribution, Period, SpreadError, next_period, remaining_distribution, spread};
+use crate::spread::{
+    Distribution, Period, SpreadError, next_period, remaining_distribution, spread,
+};
 
 /// The most units a holder of rates can supply in the period beginning on
 /// `first`: the maximum units per hour in force at each moment, times
@@ -138,10 +140,11 @@ pub(crate) fn resource_calendar<'a>(
 ) -> Option<&'a Calendar> {
     let holders = || projects.iter().filter(|s| s.resources.contains_key(&id));
     let holder = holders().min_by_key(|s| s.project.id)?;
-    let calendar = holder.resources.get(&id)?.calendar.map_or_else(
-        || holder.project.default_calendar,
-        Some,
-    )?;
+    let calendar = holder
+        .resources
+        .get(&id)?
+        .calendar
+        .map_or_else(|| holder.project.default_calendar, Some)?;
     holder
         .calendars
         .get(&calendar)

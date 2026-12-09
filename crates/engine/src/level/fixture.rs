@@ -65,10 +65,8 @@ pub fn project_with_id(id: u64) -> Schedule {
     project.data_date = project.planned_start;
     project.default_calendar = Some(FIVE_DAY);
     let mut s = Schedule::new(project);
-    s.calendars.insert(
-        FIVE_DAY,
-        calendar(1, "Five-day", &[1, 2, 3, 4, 5], (8, 16)),
-    );
+    s.calendars
+        .insert(FIVE_DAY, calendar(1, "Five-day", &[1, 2, 3, 4, 5], (8, 16)));
     s.calendars.insert(
         SEVEN_DAY,
         calendar(2, "Seven-day", &[0, 1, 2, 3, 4, 5, 6], (8, 16)),

@@ -150,7 +150,10 @@ fn demand_follows_a_curve_and_a_typed_spread() {
     assert_eq!(curve.len(), 1);
     assert!(close(curve[0].1, 16.0), "{curve:?}");
     let typed = days_of(&demand, 2);
-    assert!(close(typed[0].1, 12.0) && close(typed[1].1, 4.0), "{typed:?}");
+    assert!(
+        close(typed[0].1, 12.0) && close(typed[1].1, 4.0),
+        "{typed:?}"
+    );
 }
 
 /// TF-043, item 12: every resource on an activity is checked together, and a
@@ -269,7 +272,10 @@ fn the_days_left_keep_the_activity_s_hours() {
     task(&mut s, 1, 24).calendar = CalendarId(3);
     assign(&mut s, 1, 1, Some(1), 24.0);
     let (model, _) = leveling_of(&s, 1);
-    assert_eq!(model.work_week.0[1], s.calendars[&CalendarId(3)].work_week.0[1]);
+    assert_eq!(
+        model.work_week.0[1],
+        s.calendars[&CalendarId(3)].work_week.0[1]
+    );
     assert!(model.work_week.0[0].is_empty());
 }
 
@@ -283,7 +289,10 @@ fn a_resource_with_no_calendar_uses_the_project_default() {
     assign(&mut s, 1, 1, Some(1), 24.0);
     let (model, _) = leveling_of(&s, 1);
     assert!(model.work_week.0[0].is_empty() && model.work_week.0[6].is_empty());
-    assert_eq!(pool(&s).calendar(ResourceId(1)).map(|c| c.id), Some(FIVE_DAY));
+    assert_eq!(
+        pool(&s).calendar(ResourceId(1)).map(|c| c.id),
+        Some(FIVE_DAY)
+    );
 }
 
 /// TF-043, item 9: a holiday on the resource's calendar removes the day.
@@ -298,7 +307,9 @@ fn a_holiday_on_the_resource_s_calendar_removes_the_day() {
     assign(&mut s, 1, 1, Some(1), 16.0);
     let (model, work) = leveling_of(&s, 1);
     assert_eq!(model.exceptions.get(&day("2026-01-07")), Some(&Vec::new()));
-    let finish = work.add_work(at("2026-01-06 08:00"), Minutes(16 * 60)).unwrap();
+    let finish = work
+        .add_work(at("2026-01-06 08:00"), Minutes(16 * 60))
+        .unwrap();
     assert_eq!(finish, at("2026-01-08 16:00"));
     let mut pool = pool(&s);
     assert_eq!(pool.limit(ResourceId(1), day("2026-01-07")), Some(0.0));
