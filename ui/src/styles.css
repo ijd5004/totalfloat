@@ -2463,6 +2463,11 @@ button.inspector-value.refused {
 .why-effect {
   font-variant-numeric: tabular-nums;
 }
+/* A step that opens is a button, aligned as the steps that don't. */
+.why-row button.why-label {
+  text-align: left;
+  justify-self: start;
+}
 .why-track {
   position: relative;
   height: 10px;
