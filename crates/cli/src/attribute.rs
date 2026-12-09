@@ -532,7 +532,7 @@ pub(crate) fn render(report: &Report, format: Format) -> String {
 
             if let Some(ranking) = &step.ranking {
                 page.paragraph(ranking.summary(step.kind, step.finish.moved_hours));
-                let (headers, rows) = ranking.table(&step.milestones);
+                let (headers, _, rows) = ranking.table(&step.milestones);
                 if !rows.is_empty() {
                     page.table(headers, rows.into_iter().map(Row::from).collect(), None);
                 }
@@ -548,14 +548,42 @@ pub(crate) fn render(report: &Report, format: Format) -> String {
     }
 }
 
+/// Writes a text table indented under its heading. Each column is as wide as
+/// its widest cell, heading included; columns marked in `right` line up on the
+/// right, the rest on the left.
+fn write_table<S: AsRef<str>>(out: &mut String, headers: &[S], right: &[bool], rows: &[Vec<S>]) {
+    let mut widths: Vec<usize> = headers
+        .iter()
+        .map(|cell| cell.as_ref().chars().count())
+        .collect();
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.as_ref().chars().count());
+        }
+    }
+    for row in std::iter::once(headers).chain(rows.iter().map(Vec::as_slice)) {
+        let mut line = String::new();
+        for (column, ((cell, width), right)) in row.iter().zip(&widths).zip(right).enumerate() {
+            let gap = if column == 0 { "" } else { "  " };
+            let cell = cell.as_ref();
+            let _ = if *right {
+                write!(line, "{gap}{cell:>width$}")
+            } else {
+                write!(line, "{gap}{cell:<width$}")
+            };
+        }
+        let _ = writeln!(out, "    {}", line.trim_end());
+    }
+}
+
 fn write_tables(out: &mut String, project: &ProjectAttribution) {
     for (heading, rows) in tables(project) {
         let _ = writeln!(out, "  {heading}");
-        let header = std::iter::once(HEADINGS);
-        let cells = rows.iter().map(|row| row.each_ref().map(String::as_str));
-        for [step, date, movement, edits] in header.chain(cells) {
-            let _ = writeln!(out, "    {step:28}  {date:16}  {movement:>10}  {edits:>5}");
-        }
+        let rows: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|row| row.iter().map(String::as_str).collect())
+            .collect();
+        write_table(out, &HEADINGS, &[false, false, true, true], &rows);
     }
 }
 
@@ -588,11 +616,9 @@ fn text(report: &Report) -> String {
                     "  {}",
                     ranking.summary(step.kind, step.finish.moved_hours)
                 );
-                let (headers, rows) = ranking.table(&step.milestones);
+                let (headers, right, rows) = ranking.table(&step.milestones);
                 if !rows.is_empty() {
-                    for row in std::iter::once(headers).chain(rows) {
-                        let _ = writeln!(out, "    {}", row.join("  "));
-                    }
+                    write_table(&mut out, &headers, &right, &rows);
                 }
             }
         }
