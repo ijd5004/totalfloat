@@ -58,6 +58,13 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
                 continue;
             };
             let mut options = options;
+            // Time-limited leveling never refuses for room: work that fits
+            // nowhere goes at its late start (TF-043, item 14).
+            options.leveling = Leveling::TimeLimited;
+            let limited = schedule(&project, &options)
+                .unwrap_or_else(|e| panic!("file {index}: time-limited leveling refused: {e}"));
+            let over = limited.leveling.map_or(0, |l| l.overloads.len());
+            eprintln!("file {index}: time-limited leaves {over} resource days over");
             options.leveling = Leveling::ResourceLimited;
             let began = Instant::now();
             let result = schedule(&project, &options);

@@ -7,7 +7,7 @@ use totalfloat_model::{ActivityId, DateTime, Minutes, ProjectId, RelationshipId,
 use crate::{DateField, DateProvenance, LevelingReport};
 
 /// The result of scheduling one project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScheduleResult {
     /// Project-level results.
     pub project: ProjectResult,
