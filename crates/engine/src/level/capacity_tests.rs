@@ -246,7 +246,10 @@ fn a_seven_day_activity_with_a_five_day_resource_skips_the_weekend() {
     task(&mut s, 1, 24).calendar = SEVEN_DAY;
     assign(&mut s, 1, 1, Some(1), 24.0);
     let (model, work) = leveling_of(&s, 1);
-    assert!(model.work_week.0[0].is_empty() && model.work_week.0[6].is_empty());
+    assert_eq!(
+        (model.work_week.0[0].len(), model.work_week.0[6].len()),
+        (0, 0)
+    );
     assert_eq!(model.work_week.0[1], s.calendars[&SEVEN_DAY].work_week.0[1]);
     // Friday, then Monday and Tuesday.
     let start = at("2026-01-09 08:00");
@@ -276,7 +279,7 @@ fn the_days_left_keep_the_activity_s_hours() {
         model.work_week.0[1],
         s.calendars[&CalendarId(3)].work_week.0[1]
     );
-    assert!(model.work_week.0[0].is_empty());
+    assert_eq!(model.work_week.0[0].len(), 0);
 }
 
 /// TF-043, items 9 and 10: a resource with no calendar of its own uses the
@@ -288,7 +291,10 @@ fn a_resource_with_no_calendar_uses_the_project_default() {
     task(&mut s, 1, 24).calendar = SEVEN_DAY;
     assign(&mut s, 1, 1, Some(1), 24.0);
     let (model, _) = leveling_of(&s, 1);
-    assert!(model.work_week.0[0].is_empty() && model.work_week.0[6].is_empty());
+    assert_eq!(
+        (model.work_week.0[0].len(), model.work_week.0[6].len()),
+        (0, 0)
+    );
     assert_eq!(
         pool(&s).calendar(ResourceId(1)).map(|c| c.id),
         Some(FIVE_DAY)
@@ -323,8 +329,8 @@ fn a_role_only_assignment_adds_no_calendar() {
     assign(&mut s, 1, 1, None, 24.0);
     let pool = pool(&s);
     let activity = &s.activities[&ActivityId(1)];
-    assert!(resource_calendars(&s, activity, &pool).is_empty());
-    assert!(uses(&s, activity).is_empty());
+    assert_eq!(resource_calendars(&s, activity, &pool).len(), 0);
+    assert_eq!(uses(&s, activity).len(), 0);
     let (model, _) = leveling_of(&s, 1);
     assert_eq!(model, s.calendars[&SEVEN_DAY]);
 }
