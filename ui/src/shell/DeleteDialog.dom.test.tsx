@@ -26,4 +26,12 @@ describe("the delete confirmation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
+
+  it("names an empty WBS node in place of activities", () => {
+    const wbs = { path: "P.Q", ref: "Q", code: "Q", name: "Quarry" };
+    expect(deleteWords({ codes: [], links: 0, assignments: 0, wbs })).toBe("Delete WBS node Q Quarry?");
+    render(<DeleteDialog deleting={{ codes: [], links: 0, assignments: 0, wbs }} onDelete={vi.fn()} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("alertdialog", { name: "Delete WBS node Q Quarry?" });
+    expect(dialog.textContent).toContain("It holds no activities and no nodes.");
+  });
 });

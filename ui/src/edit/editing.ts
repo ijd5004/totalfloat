@@ -30,7 +30,7 @@ export interface Change {
   adds?: NewActivity;
   /** The project it's in (`proj_id`): a request names one at most. */
   project?: number;
-  /** For a WBS node added or renamed: its path, and its code and name as they'll be. */
+  /** For a WBS node added, renamed or deleted: its path, and its code and name as they'll be. */
   wbs?: { path: string; code?: string; name?: string };
   /** For an activity moved to another WBS node: the node's path. */
   moves?: string;
@@ -129,6 +129,7 @@ function codeMade(edit: Edit): string | null {
 export function wbsNamed(edit: Edit): string | null {
   if (edit.op === "add_activity" || edit.op === "set_wbs" || edit.op === "rename_wbs") return edit.wbs;
   if (edit.op === "add_wbs") return edit.parent;
+  if (edit.op === "delete_wbs") return edit.wbs;
   return null;
 }
 

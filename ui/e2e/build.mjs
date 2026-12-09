@@ -10,6 +10,8 @@
 //     with it;
 //   - F2 on its band renames it, and Alt+M moves Install fence into it;
 //   - deleting one of its activities, then Ctrl+Z, puts it back;
+//   - an empty node, recorded, then Delete on its band asks, the band hides
+//     while the delete waits, Apply deletes it, and Ctrl+Z puts it back;
 //   - Delete on Excavate and Pour slab asks, with the counts of activities,
 //     links and assignments; Apply deletes them, and Ctrl+Z puts them back
 //     with their links and assignment;
@@ -20,7 +22,8 @@
 //   node ui/e2e/build.mjs [--bin target/release/totalfloat] [--screenshot build] [--validate]
 //
 // --screenshot PREFIX writes PREFIX-adding-light.png, PREFIX-adding-dark.png,
-// PREFIX-wbs-light.png, PREFIX-wbs-dark.png, PREFIX-move-light.png and
+// PREFIX-wbs-light.png, PREFIX-wbs-dark.png, PREFIX-move-light.png,
+// PREFIX-delete-wbs-light.png, PREFIX-delete-wbs-dark.png and
 // PREFIX-delete-light.png. Exits non-zero if a check fails.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -273,6 +276,34 @@ try {
   evaluate('(document.querySelector(".grid-body").focus(), true)');
   cli("press", "Control+z");
   check("Ctrl+Z puts it back, in its node", waitFor(`(${NOTICE}).startsWith("Took out ") && ${shows("A11")}`) && wbsOf().get("A11") === "3", evaluate(NOTICE));
+
+  // An empty node, recorded, then deleted from its band and put back.
+  goToLine(0);
+  cli("press", "Alt+Insert");
+  waitFor(`document.activeElement?.getAttribute("aria-label") === "New WBS node's code"`);
+  cli("type", "4");
+  cli("press", "Tab");
+  cli("type", "Spare");
+  cli("press", "Enter");
+  check("an empty node waits", waitFor(`(${PENDING}).startsWith("1 edit pending") && ${band("WBS Spare")}`), evaluate(PENDING));
+  apply();
+  check("and is recorded", waitFor(`(${NOTICE}).startsWith("Recorded ") && ${band("WBS Spare")}`), evaluate(NOTICE));
+  goToLine(lineOf("WBS Spare"));
+  cli("press", "Delete");
+  const asksWbs = 'document.querySelector(".delete-dialog h2")?.textContent ?? null';
+  check("Delete on its band asks", waitFor(`(${asksWbs}) === "Delete WBS node 4 Spare?"`), evaluate(asksWbs));
+  check("with Cancel focused", evaluate('document.activeElement?.textContent === "Cancel"'));
+  screenshot("delete-wbs", "light");
+  screenshot("delete-wbs", "dark");
+  cli("run-code", 'async (page) => { await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click(); }');
+  check("the delete waits, and the band hides", waitFor(`(${PENDING}).startsWith("1 edit pending") && !${band("WBS Spare")}`), evaluate(PENDING));
+  changesets = log().length;
+  apply();
+  check("Apply deletes it", waitFor(`(${NOTICE}).startsWith("Recorded ") && !${band("WBS Spare")}`), evaluate(NOTICE));
+  check("from the file", /Deleted WBS 4$/.test(log()[0] ?? "") && log().length === changesets + 1, log()[0]);
+  evaluate('(document.querySelector(".grid-body").focus(), true)');
+  cli("press", "Control+z");
+  check("Ctrl+Z puts the node back", waitFor(`(${NOTICE}).startsWith("Took out ") && ${band("WBS Spare")}`), evaluate(NOTICE));
 
   // Delete A2 and A3, Excavate and Pour slab: asked first, with the counts.
   // Between them they have 2 links (A2 to A3, A3 to A5) and the one assignment.

@@ -127,11 +127,14 @@ export interface WbsShown {
 
 /**
  * The WBS with `changes`: each node added after its siblings, with its name
- * and code, and each renamed node's new name and code. A node keeps its path
- * while a new code waits, as its activities' do; edits name it by the new one.
+ * and code, each renamed node's new name and code, and each node deleted left
+ * out. A node keeps its path while a new code waits, as its activities' do;
+ * edits name it by the new one.
  */
 export function wbsWith(shown: WbsShown, changes: readonly Change[] | undefined): WbsShown {
-  const made = (changes ?? []).filter((c) => c.wbs !== undefined && (c.edit.op === "add_wbs" || c.edit.op === "rename_wbs"));
+  const made = (changes ?? []).filter(
+    (c) => c.wbs !== undefined && (c.edit.op === "add_wbs" || c.edit.op === "rename_wbs" || c.edit.op === "delete_wbs"),
+  );
   if (made.length === 0 || !shown.order || !shown.refs) return shown;
   const order = new Map(shown.order);
   const names = new Map(shown.names ?? []);
@@ -141,6 +144,12 @@ export function wbsWith(shown: WbsShown, changes: readonly Change[] | undefined)
   for (const { edit, wbs, project } of made) {
     if (!wbs) continue;
     const was = refs.get(wbs.path);
+    if (edit.op === "delete_wbs") {
+      order.delete(wbs.path);
+      names.delete(wbs.path);
+      refs.delete(wbs.path);
+      continue;
+    }
     if (edit.op === "add_wbs") {
       order.set(wbs.path, next++);
       refs.set(wbs.path, { project: project ?? was?.project ?? 0, code: wbs.code ?? "", ref: null });

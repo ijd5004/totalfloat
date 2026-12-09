@@ -395,7 +395,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const [moving, setMoving] = useState<{ codes: string[]; project: number | undefined } | null>(null);
   // Asks where the selected activities move to; kept current for the command.
   const startMove = useRef<() => void>(() => {});
-  // Deletes the selected activities, after asking; kept current for the command.
+  // Deletes the selected activities, or the empty WBS node selected, after asking; kept current for the command.
   const startDelete = useRef<() => Promise<void>>(async () => {});
   // What's printed: the grid's lines and columns as they were when Print was chosen.
   const [printing, setPrinting] = useState<{
@@ -879,11 +879,57 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setMoving({ codes: ids.map((id) => rows.code[index.get(id) ?? -1] ?? "").filter((code) => code !== ""), project });
   };
 
+  /** Asks before the WBS node at `path` is deleted, when it's empty as the grid shows it. */
+  const startDeleteWbs = (path: string) => {
+    if (!shown.summary?.writable || !shown.summary.head) {
+      editing.say("This schedule is read-only here.");
+      return;
+    }
+    const node = wbsShown.refs?.get(path);
+    if (!node) {
+      editing.say("The WBS couldn't be read; reload the page.");
+      return;
+    }
+    const code = node.code;
+    if (node.projectNode) {
+      editing.say(`WBS ${code} is the project's own node, which goes only with the project.`);
+      return;
+    }
+    // A node still waiting to be added is taken out of the changes instead.
+    if (node.id === undefined) {
+      if (editing.state().busy) {
+        editing.say("Wait for the preview to finish, then delete again.");
+        return;
+      }
+      void editing.drop(changeKey("add-wbs", path));
+      return;
+    }
+    if (node.ref === null) {
+      editing.say(`WBS ${path} can't be named alone: another node has its code, and another its ID as a code.`);
+      return;
+    }
+    // Empty as the grid shows it, with the edits waiting; the server checks again.
+    const under = `${path}.`;
+    const activities = (rowsShown?.wbs_path ?? []).filter((at) => at === path || at?.startsWith(under)).length;
+    const nodes = [...(wbsShown.order?.keys() ?? [])].filter((at) => at.startsWith(under) && !at.slice(under.length).includes(".")).length;
+    if (activities > 0 || nodes > 0) {
+      const held = [activities > 0 ? counted(activities, "activity", "activities") : "", nodes > 0 ? counted(nodes, "WBS node", "WBS nodes") : ""];
+      editing.say(`WBS ${code} still holds ${held.filter((part) => part !== "").join(" and ")}.`, "bad", "Move or delete them first, so nothing is deleted with it.");
+      return;
+    }
+    setDeleting({ codes: [], links: 0, assignments: 0, project: node.project, wbs: { path, ref: node.ref, code, name: wbsShown.names?.get(path) ?? "" } });
+  };
+
   startDelete.current = async () => {
     const rows = rowsShown;
     const ids = gridActions.current?.selected() ?? [];
+    const band = ids.length === 0 ? (gridActions.current?.band() ?? null) : null;
+    if (band !== null) {
+      startDeleteWbs(band);
+      return;
+    }
     if (!rows || ids.length === 0) {
-      editing.say("Select the activities to delete first.");
+      editing.say("Select the activities, or an empty WBS band, to delete first.");
       return;
     }
     const head = shown.summary?.head;
@@ -1160,8 +1206,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       }),
       registry.register({
         id: "edit.delete-activities",
-        name: "Delete the selected activities",
-        label: "Delete activities",
+        name: "Delete the selected activities, or the empty WBS node selected",
+        label: "Delete…",
         group: "Edit",
         keys: ["delete"],
         // On the schedule, where the selection is.
@@ -1693,6 +1739,21 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             document.querySelector<HTMLElement>(".grid-body")?.focus();
           }}
           onDelete={() => {
+            const { wbs } = deleting;
+            if (wbs) {
+              void editing.change([
+                {
+                  key: changeKey("delete-wbs", wbs.path),
+                  edit: { op: "delete_wbs" as const, wbs: wbs.ref },
+                  words: `Delete WBS ${wbs.code}${wbs.name ? ` ${wbs.name}` : ""}`,
+                  ...(deleting.project !== undefined ? { project: deleting.project } : {}),
+                  wbs: { path: wbs.path },
+                },
+              ]);
+              setDeleting(null);
+              document.querySelector<HTMLElement>(".grid-body")?.focus();
+              return;
+            }
             const names = new Map((rowsShown?.code ?? []).map((code, i) => [code, rowsShown?.name[i] ?? ""]));
             void editing.change(
               deleting.codes.map((activity) => ({
