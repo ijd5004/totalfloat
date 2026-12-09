@@ -795,6 +795,7 @@ mod against_mcp {
                 "/api/1/history/attribute?from=main&rank=true&top=x",
                 "bad-limit",
             ),
+            ("/api/1/history/attribute?from=main&top=3", "bad-query"),
         ] {
             let (status, refused) = call(&store, "GET", path, None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {refused}");

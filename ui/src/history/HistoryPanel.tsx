@@ -354,7 +354,7 @@ export function HistoryPanel({
       setTo(b);
       setDiff(null);
       const point = (ref: string) => (ref === NOW ? now.current : ref);
-      setComparedPoints({ from: point(a), to: point(b) });
+      setComparedPoints(null);
       let answer: HistoryDiff | { message: string; hint: string };
       try {
         // Every item, so the grid's Before and After cover every changed activity.
@@ -364,6 +364,9 @@ export function HistoryPanel({
       }
       if (ticket !== asked.current) return;
       loading.current = false;
+      // Measured between the changesets compared, so a branch that moves
+      // meanwhile can't make the two disagree.
+      setComparedPoints("diff" in answer ? { from: answer.from, to: answer.to } : null);
       setDiff(answer);
     },
     [api],
@@ -417,7 +420,7 @@ export function HistoryPanel({
       registry.register({
         id: "history.why-finish",
         name: "Why the finish moved: show or hide it under Compare",
-        group: "History",
+        group: "View",
         keys: ["alt+w"],
         enabled: () => compared.current,
         run: () => setWhyOpen((open) => !open),
@@ -425,7 +428,7 @@ export function HistoryPanel({
       registry.register({
         id: "history.rank-steps",
         name: "Why the finish moved: rank the changes in every step",
-        group: "History",
+        group: "View",
         keys: ["alt+k"],
         enabled: () => compared.current,
         run: () => {

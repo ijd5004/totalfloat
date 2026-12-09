@@ -51,7 +51,7 @@ describe("the waterfall", () => {
     expect(barsOf(still).map((bar) => bar.kind)).not.toContain("residual");
     const undated = { ...project, finish: { ...project.finish, calculated_from: null }, steps: project.steps.slice(0, 1) };
     const [first] = barsOf({ ...undated, finish: { ...undated.finish, residual_hours: null } });
-    expect(must(first).width).toBe(0);
+    expect(must(first).dated).toBe(false);
   });
 
   it("reads civil dates and names ranked subjects", () => {

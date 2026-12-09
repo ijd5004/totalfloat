@@ -131,6 +131,20 @@ async function panel(summary: Summary = SUMMARY, options: Parameters<typeof serv
 const entry = (text: string) => screen.getByRole("button", { name: new RegExp(text) });
 
 describe("the history panel", () => {
+  it("measures why the finish moved between the changesets the comparison resolved", async () => {
+    const { asked } = await panel();
+    fireEvent.click(entry("Crane late"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Compare with now" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Why the finish moved" }));
+    await settle();
+    // "now" is the branch, which can move; the section asks of what the diff compared.
+    expect(asked.find((a) => a.url.startsWith("/api/1/history/attribute"))?.url).toBe(
+      `/api/1/history/attribute?from=${diffAnswer.from}&to=${diffAnswer.to}`,
+    );
+  });
+
   it("lists the branch's changes newest first, with who, when and what kind", async () => {
     await panel();
     const items = within(screen.getByRole("list", { name: "Changes, newest first" })).getAllByRole("listitem");

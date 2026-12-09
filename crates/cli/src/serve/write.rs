@@ -562,9 +562,16 @@ pub async fn attribute(
                     .collect()
             })
             .unwrap_or_default();
+        if top.is_some() && !rank {
+            return Err(CliError::new(
+                "bad-query",
+                "top lists ranked changes, so it needs rank=true",
+                "add rank=true, or leave out top",
+            ));
+        }
         let options = crate::attribute::Options {
             rank,
-            top: top.filter(|_| rank),
+            top,
             measure: None,
         };
         crate::attribute::report(&read(from)?, &read(to)?, None, &milestones, options)

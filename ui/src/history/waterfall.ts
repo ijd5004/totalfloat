@@ -22,6 +22,8 @@ export interface Bar {
   before: string | null;
   after: string | null;
   way: Way;
+  /** Whether both its dates are known, so it has a bar. */
+  dated: boolean;
   /** Left edge and width, as shares of the scale from 0 to 1. */
   x: number;
   width: number;
@@ -48,7 +50,7 @@ function wayOf(hours: number | null): Way {
  * of those dates to the latest; a row whose dates aren't known has no bar.
  */
 export function barsOf(project: ProjectAttribution): Bar[] {
-  const rows: Omit<Bar, "x" | "width">[] = [];
+  const rows: Omit<Bar, "x" | "width" | "dated">[] = [];
   let before = project.finish.calculated_from ?? null;
   for (const step of project.steps) {
     const after = step.finish.date ?? null;
@@ -68,8 +70,9 @@ export function barsOf(project: ProjectAttribution): Bar[] {
   return rows.map((row) => {
     const a = minutesOf(row.before);
     const b = minutesOf(row.after);
-    if (a === null || b === null || span === 0) return { ...row, x: 0, width: 0 };
-    return { ...row, x: (Math.min(a, b) - low) / span, width: Math.abs(b - a) / span };
+    if (a === null || b === null) return { ...row, dated: false, x: 0, width: 0 };
+    if (span === 0) return { ...row, dated: true, x: 0, width: 0 };
+    return { ...row, dated: true, x: (Math.min(a, b) - low) / span, width: Math.abs(b - a) / span };
   });
 }
 

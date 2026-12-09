@@ -24,18 +24,21 @@ export interface Points {
 
 type Answer = Attribution | { message: string; hint: string };
 
-/** The most common working day among a project's activities, in hours, as its finish is measured in. */
+/**
+ * The working day, in hours, to show a project's finish movement in days:
+ * the one every activity of the project shown shares. Attribution measures
+ * in working hours on the project's default calendar, which the app doesn't
+ * know, so where the activities' days differ it's shown in hours.
+ */
 export function dayOf(rows: Rows | null, summary: Summary | null, code: string): number | null {
   if (!rows?.hours_per_day) return null;
   const id = summary?.inspect.projects.find((p) => p.short_name === code)?.id;
-  const counts = new Map<number, number>();
+  const days = new Set<number | null | undefined>();
   rows.hours_per_day.forEach((day, k) => {
-    if (!day || (id !== undefined && rows.project[k] !== id)) return;
-    counts.set(day, (counts.get(day) ?? 0) + 1);
+    if (id === undefined || rows.project[k] === id) days.add(day);
   });
-  let best: number | null = null;
-  for (const [day, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = day;
-  return best;
+  const [only] = [...days];
+  return days.size === 1 && only ? only : null;
 }
 
 /** A movement in words, in the units the app shows: "2 days later", "4 h earlier", "no change". */
@@ -86,7 +89,10 @@ export function WhyFinish({
         if (asked.current === key) setReport(answer);
       },
       (error: unknown) => {
-        if (asked.current === key) setReport(failure(error, "The finish movement couldn't be measured."));
+        if (asked.current !== key) return;
+        // Asked again when the section next opens.
+        asked.current = null;
+        setReport(failure(error, "The finish movement couldn't be measured."));
       },
     );
   }, [open, key, api, points.from, points.to]);
@@ -100,7 +106,9 @@ export function WhyFinish({
         if (rankAsked.current === key) setRanked(answer);
       },
       (error: unknown) => {
-        if (rankAsked.current === key) setRanked(failure(error, "The changes couldn't be ranked."));
+        if (rankAsked.current !== key) return;
+        rankAsked.current = null;
+        setRanked(failure(error, "The changes couldn't be ranked."));
       },
     );
   }, [wantRanking, key, api, points.from, points.to]);
@@ -174,10 +182,12 @@ export function WhyFinish({
                     {bar.edits !== null && <span className="muted">, {bar.edits === 1 ? "1 edit" : `${bar.edits} edits`}</span>}
                   </span>
                   <span className="why-track" aria-hidden="true">
+                    {bar.dated && (
                     <span
                       className={`why-bar why-${bar.way}`}
                       style={{ left: `${(bar.x * 100).toFixed(2)}%`, width: `${(bar.width * 100).toFixed(2)}%` }}
                     />
+                    )}
                   </span>
                 </div>
                 {isOpen && (
@@ -194,8 +204,8 @@ export function WhyFinish({
                           {ranking.note} Measured {ranking.measured}
                           {ranking.unmeasured > 0 ? `, ${ranking.unmeasured} more not measured` : ""}.
                         </p>
-                        {ranking.shown.length === 0 ? (
-                          <p className="muted">No change in this step moved the finish alone.</p>
+                        {ranking.measured === 0 ? (
+                          <p className="muted">The edits in this step have no activity or link to rank.</p>
                         ) : (
                           <ul className="history-changes" aria-label={`Ranked changes: ${label}`}>
                             {ranking.shown.map((item) => (
@@ -232,7 +242,7 @@ export function WhyFinish({
             <p className="muted">Differences the steps couldn't carry:</p>
             <ul className="why-not-carried" aria-label={`Not carried for ${code}`}>
               {attribution.not_carried.map((item) => (
-                <li key={`${item.kind}/${item.name}`}>
+                <li key={`${item.kind}/${item.name}/${item.reason}`}>
                   {item.kind} {item.name}: {item.reason}
                 </li>
               ))}
