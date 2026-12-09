@@ -826,7 +826,7 @@ fn first_day_off(
     start: DateTime,
     finish: DateTime,
 ) -> Option<Date> {
-    if own.id == theirs.id {
+    if own.id == theirs.id || start >= finish {
         return None;
     }
     let mut day = start.date();

@@ -614,3 +614,18 @@ fn a_holiday_on_the_resource_s_calendar_is_listed() {
     let check = check(&s, "resource-calendar-days");
     assert_eq!(check.listed, ["A1 on Authored: R1 on Crew from 2026-01-07"]);
 }
+
+/// No work falls between equal or reversed dates: a milestone, or work that
+/// finishes before the data date.
+#[test]
+fn no_work_between_the_dates_is_never_listed() {
+    let mut s = crew(Some(CalendarId(1)));
+    let a = activity(&mut s, 1);
+    a.stored.remaining_early_start = Some(at("2026-01-10 09:00"));
+    a.stored.remaining_early_finish = Some(at("2026-01-10 09:00"));
+    assert_eq!(check(&s, "resource-calendar-days").offenders, 0);
+    s.project.data_date = Some(at("2026-01-10 10:00"));
+    let a = activity(&mut s, 1);
+    a.stored.remaining_early_start = Some(at("2026-01-10 08:00"));
+    assert_eq!(check(&s, "resource-calendar-days").offenders, 0);
+}
