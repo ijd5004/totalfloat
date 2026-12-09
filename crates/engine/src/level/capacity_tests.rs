@@ -150,6 +150,7 @@ fn demand_follows_a_curve_and_a_typed_spread() {
     assert_eq!(curve.len(), 1);
     assert!(close(curve[0].1, 16.0), "{curve:?}");
     let typed = days_of(&demand, 2);
+    assert_eq!(typed.len(), 2);
     assert!(
         close(typed[0].1, 12.0) && close(typed[1].1, 4.0),
         "{typed:?}"
@@ -319,6 +320,20 @@ fn a_holiday_on_the_resource_s_calendar_removes_the_day() {
     assert_eq!(finish, at("2026-01-08 16:00"));
     let mut pool = pool(&s);
     assert_eq!(pool.limit(ResourceId(1), day("2026-01-07")), Some(0.0));
+}
+
+/// TF-043, item 10: an assigned resource with no calendar to measure its
+/// limit on is refused, rather than left unchecked.
+#[test]
+fn a_resource_with_a_missing_calendar_is_refused() {
+    let mut s = project();
+    resource(&mut s, 1, Some(CalendarId(99)), Some(1.0));
+    task(&mut s, 1, 8);
+    assign(&mut s, 1, 1, Some(1), 8.0);
+    assert!(matches!(
+        Pool::new(&[&s]),
+        Err(EngineError::InvalidInput(_))
+    ));
 }
 
 /// TF-043, item 9: an assignment by role alone adds no calendar.

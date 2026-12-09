@@ -10,6 +10,7 @@ use totalfloat_model::{
     WorkInterval, WorkWeek,
 };
 
+use crate::EngineError;
 use crate::spread::{
     Distribution, Period, SpreadError, next_period, remaining_distribution, spread,
 };
@@ -94,7 +95,8 @@ pub(crate) fn shifts_on(calendar: &Calendar, day: Date) -> &[WorkInterval] {
 /// with the working time of every day removed on which one of `theirs`, the
 /// calendars of the resources assigned to it, has none. On the days left it
 /// keeps `own`'s hours. It keeps `own`'s ID and name, since its hours are
-/// `own`'s.
+/// `own`'s, so it must never be stored or looked up by that ID: two
+/// activities on one calendar can have different leveling calendars.
 ///
 /// With no resource calendars, or only `own`, it is `own`.
 #[must_use]
@@ -145,32 +147,30 @@ pub(crate) fn resource_calendar<'a>(
         .get(&id)?
         .calendar
         .map_or_else(|| holder.project.default_calendar, Some)?;
+    let mut by_id: Vec<&&Schedule> = projects.iter().collect();
+    by_id.sort_by_key(|s| s.project.id);
     holder
         .calendars
         .get(&calendar)
-        .or_else(|| projects.iter().find_map(|s| s.calendars.get(&calendar)))
+        .or_else(|| by_id.iter().find_map(|s| s.calendars.get(&calendar)))
 }
 
 /// One resource as leveling checks it.
 pub(crate) struct Supply<'a> {
     resource: &'a Resource,
     /// The calendar its limit is set by, and the model it was compiled from.
-    pub calendar: Option<(&'a Calendar, WorkCalendar)>,
+    calendar: (&'a Calendar, WorkCalendar),
     /// Limits worked out so far, by day.
     limits: BTreeMap<Date, Option<f64>>,
 }
 
 impl Supply<'_> {
-    /// The resource's limit on `day`, or `None` with no maximum in force or no
-    /// calendar to measure it on.
+    /// The resource's limit on `day`, or `None` with no maximum in force.
     fn limit(&mut self, day: Date) -> Option<f64> {
         if let Some(known) = self.limits.get(&day) {
             return *known;
         }
-        let limit = self
-            .calendar
-            .as_ref()
-            .and_then(|(_, work)| resource_limit(self.resource, work, day, Period::Day));
+        let limit = resource_limit(self.resource, &self.calendar.1, day, Period::Day);
         self.limits.insert(day, limit);
         limit
     }
@@ -187,8 +187,11 @@ impl<'a> Pool<'a> {
     ///
     /// # Errors
     ///
-    /// A resource calendar that doesn't compile.
-    pub fn new(projects: &[&'a Schedule]) -> Result<Self, totalfloat_calendar::CalendarError> {
+    /// [`EngineError::InvalidInput`] for an assigned resource with no calendar
+    /// to measure its limit on: one that names a calendar no project in
+    /// `projects` holds, or has none in a project with no default calendar.
+    /// [`EngineError::Calendar`] for one that doesn't compile.
+    pub fn new(projects: &[&'a Schedule]) -> Result<Self, EngineError> {
         let assigned: BTreeSet<ResourceId> = projects
             .iter()
             .flat_map(|s| s.assignments.values().filter_map(|a| a.resource))
@@ -203,10 +206,10 @@ impl<'a> Pool<'a> {
             else {
                 continue;
             };
-            let calendar = match resource_calendar(projects, id) {
-                Some(model) => Some((model, WorkCalendar::new(model)?)),
-                None => None,
-            };
+            let model = resource_calendar(projects, id).ok_or(EngineError::InvalidInput(
+                "assigned resource with no calendar to measure its limit on",
+            ))?;
+            let calendar = (model, WorkCalendar::new(model)?);
             supplies.insert(
                 id,
                 Supply {
@@ -226,7 +229,7 @@ impl<'a> Pool<'a> {
 
     /// The calendar the resource's limit is set by.
     pub fn calendar(&self, id: ResourceId) -> Option<&'a Calendar> {
-        self.supplies.get(&id)?.calendar.as_ref().map(|(c, _)| *c)
+        self.supplies.get(&id).map(|s| s.calendar.0)
     }
 
     /// The moments the resource's limit changes: its rates' start dates.
