@@ -193,6 +193,25 @@ pub(crate) fn units_percent(schedule: &Schedule, id: ActivityId) -> Option<f64> 
     }
 }
 
+/// The lowest units percent a progress edit can give an activity, to the
+/// hundredth above, when recorded overtime makes part of a counted
+/// assignment's units actual already. Overtime stays as it is, so no
+/// assignment can go below its overtime share (TF-004, item 3).
+pub(crate) fn lowest_percent(schedule: &Schedule, id: ActivityId) -> Option<f64> {
+    schedule
+        .assignments
+        .values()
+        .filter(|a| a.activity == id && counts_hours(schedule, a.resource))
+        .filter_map(|a| {
+            let overtime = a.amounts.actual_overtime_units.unwrap_or(0.0);
+            let total = a.amounts.actual_units.unwrap_or(0.0)
+                + overtime
+                + a.amounts.remaining_units.unwrap_or(0.0);
+            (overtime > 0.0 && total > 0.0).then(|| overtime / total * 100.0)
+        })
+        .reduce(f64::max)
+}
+
 /// Remaining units per hour over the remaining duration, if there is any.
 fn per_remaining_hour(units: Option<f64>, remaining: Minutes) -> Option<f64> {
     let time = hours(remaining);

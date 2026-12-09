@@ -3768,6 +3768,58 @@ fn a_units_percent_splits_each_assignment_s_units() {
 }
 
 #[test]
+fn a_units_percent_below_recorded_overtime_is_refused() {
+    // CREW holds 16 overtime units of 40 at completion: 40% is the lowest it can be.
+    let mut s = by_units();
+    let crew = s.assignments.get_mut(&AssignmentId(100)).unwrap();
+    crew.amounts.actual_overtime_units = Some(16.0);
+    crew.amounts.remaining_units = Some(24.0);
+    refused(
+        &s,
+        progress(&serde_json::json!({"percent": 25.0})),
+        "percent-below-overtime",
+    );
+    let error = apply(
+        &mut s.clone(),
+        &edit(progress(&serde_json::json!({"percent": 25.0}))),
+        &mut ids(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.hint,
+        "give 40% or more, or set the assignment's units directly"
+    );
+    run(&mut s, progress(&serde_json::json!({"percent": 40.0}))).unwrap();
+    let crew = &s.assignments[&AssignmentId(100)].amounts;
+    assert_eq!(
+        (
+            crew.actual_units,
+            crew.actual_overtime_units,
+            crew.remaining_units
+        ),
+        (Some(0.0), Some(16.0), Some(24.0))
+    );
+    assert_eq!(units_of(&s, 101), (Some(4.0), Some(6.0)));
+
+    // A share a hair above 40% names 40%, and 40% is accepted.
+    let mut s = by_units();
+    let crew = s.assignments.get_mut(&AssignmentId(100)).unwrap();
+    crew.amounts.actual_overtime_units = Some(16.000_000_1);
+    crew.amounts.remaining_units = Some(23.999_999_9);
+    let error = apply(
+        &mut s.clone(),
+        &edit(progress(&serde_json::json!({"percent": 39.0}))),
+        &mut ids(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.hint,
+        "give 40% or more, or set the assignment's units directly"
+    );
+    run(&mut s, progress(&serde_json::json!({"percent": 40.0}))).unwrap();
+}
+
+#[test]
 fn a_units_percent_on_work_not_started_moves_no_units() {
     let mut s = by_units();
     run(

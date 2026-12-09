@@ -3575,6 +3575,7 @@ fn set_progress(
         );
     }
     fits_suspension(a, code, start)?;
+    below_overtime(schedule, a, progress.percent, (start, finish))?;
     let remaining = progress_remaining(schedule, a, progress, finish, start.is_some())?.or(linked);
     let a = find_mut(schedule, code)?;
     a.actual_start = start;
@@ -3610,6 +3611,44 @@ fn set_progress(
         "{code} is {status}, with {} remaining",
         hours(a.remaining_duration)
     ))
+}
+
+/// Refuses a new units percent on work under way that is below the share
+/// recorded overtime already makes actual on a counted assignment, since
+/// overtime stays as it is (docs/rules/TF-004-units-percent-complete.md, item 3).
+fn below_overtime(
+    schedule: &Schedule,
+    a: &Activity,
+    percent: Option<f64>,
+    (start, finish): (Option<DateTime>, Option<DateTime>),
+) -> Result<(), EditError> {
+    let Some(percent) = percent else {
+        return Ok(());
+    };
+    let splits = a.percent_complete_type == PercentCompleteType::Units
+        && start.is_some()
+        && finish.is_none()
+        && !a.activity_type.is_milestone()
+        && a.physical_percent_complete
+            .is_none_or(|was| (was - percent).abs() >= 0.005);
+    let Some(lowest) = units::lowest_percent(schedule, a.id).filter(|_| splits) else {
+        return Ok(());
+    };
+    // Within a millionth of a percent, the split's own rounding absorbs it.
+    if percent + 1e-6 >= lowest {
+        return Ok(());
+    }
+    // At least `lowest` less that millionth, so the hint is always accepted.
+    let allowed = (lowest * 100.0 - 1e-4).ceil() / 100.0;
+    refuse(
+        "percent-below-overtime",
+        format!(
+            "{}'s recorded overtime units already make {allowed}% of its units actual, \
+             so it can't be {percent}% complete",
+            a.code
+        ),
+        format!("give {allowed}% or more, or set the assignment's units directly"),
+    )
 }
 
 /// Suspends an activity in progress until its resume date. Both dates are
