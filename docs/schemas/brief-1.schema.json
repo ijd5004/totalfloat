@@ -1,0 +1,610 @@
+{
+  "$defs": {
+    "Against": {
+      "properties": {
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variance_hours": {
+          "description": "Baseline less current, in working hours on the project calendar.\nNegative is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Critical": {
+      "properties": {
+        "joined": {
+          "description": "Activities that joined the critical path, as `diff` counts them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "left": {
+          "description": "Activities that left it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lowest_float_hours": {
+          "description": "Lowest total float among unfinished work, in hours, as `trend` reports it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "negative_float": {
+          "description": "Unfinished activities with negative total float.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "previous_lowest_float_hours": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "previous_negative_float": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "joined",
+        "left"
+      ],
+      "type": "object"
+    },
+    "Due": {
+      "description": "Work the previous update forecast to start or finish before the current\ndata date that hasn't.",
+      "properties": {
+        "finishes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "late_finishes": {
+          "items": {
+            "$ref": "#/$defs/Late"
+          },
+          "type": "array"
+        },
+        "late_starts": {
+          "description": "Least total float first.",
+          "items": {
+            "$ref": "#/$defs/Late"
+          },
+          "type": "array"
+        },
+        "starts": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "starts",
+        "finishes",
+        "late_starts",
+        "late_finishes"
+      ],
+      "type": "object"
+    },
+    "FailingCheck": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "measure": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "measure"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "description": "A change to look at. Not necessarily wrong.",
+      "properties": {
+        "detail": {
+          "description": "What happened.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/Suspicion",
+          "description": "Why it was flagged."
+        },
+        "subject": {
+          "description": "The activity or relationship.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "subject",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "Finish": {
+      "description": "The stored project finish, as `variance` measures it.",
+      "properties": {
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Against"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when no baseline was given."
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variance_hours": {
+          "description": "Previous less current, in working hours on the project calendar.\nNegative is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "progress",
+        "calendars",
+        "activities",
+        "logic",
+        "durations",
+        "constraints",
+        "other",
+        "edits",
+        "changeset"
+      ],
+      "type": "string"
+    },
+    "Late": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "forecast": {
+          "description": "The previous update's forecast date.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "total_float_hours": {
+          "description": "Current total float, in hours.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Milestones": {
+      "description": "Milestones that slipped since the previous update, latest first.",
+      "properties": {
+        "listed": {
+          "items": {
+            "$ref": "#/$defs/Slip"
+          },
+          "type": "array"
+        },
+        "slipped": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "Milestones in both updates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "slipped",
+        "listed"
+      ],
+      "type": "object"
+    },
+    "Next": {
+      "description": "Unfinished work due to start in the `look-ahead` report's window.",
+      "properties": {
+        "activities": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window_end": {
+          "description": "21 days after the data date.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "activities",
+        "critical"
+      ],
+      "type": "object"
+    },
+    "NotCarried": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ProjectBrief": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "critical": {
+          "$ref": "#/$defs/Critical"
+        },
+        "data_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "due": {
+          "$ref": "#/$defs/Due"
+        },
+        "finish": {
+          "$ref": "#/$defs/Finish"
+        },
+        "milestones": {
+          "$ref": "#/$defs/Milestones"
+        },
+        "next": {
+          "$ref": "#/$defs/Next"
+        },
+        "previous_data_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "$ref": "#/$defs/Why"
+        },
+        "worth_a_look": {
+          "$ref": "#/$defs/WorthALook"
+        }
+      },
+      "required": [
+        "code",
+        "finish",
+        "why",
+        "milestones",
+        "critical",
+        "due",
+        "worth_a_look",
+        "next"
+      ],
+      "type": "object"
+    },
+    "Slip": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variance_hours": {
+          "description": "Previous less current, in working hours on the milestone's calendar.\nNegative is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Suspicion": {
+      "description": "Why a change deserves a look.",
+      "oneOf": [
+        {
+          "const": "critical-duration-cut",
+          "description": "A critical activity got shorter with no progress to explain it.",
+          "type": "string"
+        },
+        {
+          "const": "critical-logic-deleted",
+          "description": "Logic was removed from a critical activity.",
+          "type": "string"
+        },
+        {
+          "const": "new-constraint",
+          "description": "An activity gained a constraint.",
+          "type": "string"
+        },
+        {
+          "const": "critical-calendar-change",
+          "description": "Critical work moved to another calendar.",
+          "type": "string"
+        },
+        {
+          "const": "actual-changed",
+          "description": "An actual date recorded earlier now reads differently.",
+          "type": "string"
+        }
+      ]
+    },
+    "Why": {
+      "description": "How progress and each kind of revision moved the calculated finish, as\n`attribute` reports it.",
+      "properties": {
+        "not_carried": {
+          "description": "Differences the edits couldn't express, counted in full.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "not_carried_listed": {
+          "items": {
+            "$ref": "#/$defs/NotCarried"
+          },
+          "type": "array"
+        },
+        "refusal": {
+          "description": "Why the steps couldn't be measured, when they couldn't.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "residual_hours": {
+          "description": "Working hours from the last step to the current calculated finish.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "The steps with edits, in replay order.",
+          "items": {
+            "$ref": "#/$defs/WhyStep"
+          },
+          "type": "array"
+        },
+        "total_hours": {
+          "description": "Working hours from the previous calculated finish to the last step.\nPositive is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "steps",
+        "not_carried",
+        "not_carried_listed"
+      ],
+      "type": "object"
+    },
+    "WhyStep": {
+      "properties": {
+        "date": {
+          "description": "Calculated finish after the step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "edits": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "moved_hours": {
+          "description": "Working hours since the previous step. Positive is later.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "edits"
+      ],
+      "type": "object"
+    },
+    "WorthALook": {
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/FailingCheck"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "flagged": {
+          "description": "Changes `diff` flags for a look.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "newly_failing": {
+          "description": "Checks that fail now and didn't in the previous update.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "newly_failing",
+        "checks",
+        "flagged",
+        "findings"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.brief/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "baseline": {
+      "description": "Absent when no baseline was given.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "current": {
+      "type": "string"
+    },
+    "incomplete": {
+      "description": "Projects left out because a file lost some of their rows when read.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "previous": {
+      "type": "string"
+    },
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/ProjectBrief"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.brief/1",
+      "type": "string"
+    },
+    "top": {
+      "description": "The most items in each list.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unmatched_current": {
+      "description": "Projects only in the current update.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unmatched_previous": {
+      "description": "Projects only in the previous update.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "current",
+    "previous",
+    "top",
+    "projects",
+    "unmatched_current",
+    "unmatched_previous",
+    "incomplete"
+  ],
+  "title": "totalfloat.brief/1",
+  "type": "object"
+}

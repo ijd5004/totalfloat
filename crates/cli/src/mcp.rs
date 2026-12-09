@@ -23,8 +23,8 @@ use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
-    attribute, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio, query,
-    report, risk, schedule, trend, variance,
+    attribute, brief, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio,
+    query, report, risk, schedule, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -494,6 +494,24 @@ struct AttributeParams {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct BriefParams {
+    /// The handle of the current update.
+    current: Option<String>,
+    /// The handle of the previous update.
+    previous: Option<String>,
+    /// The handle of a baseline, or with a store, a baseline's name in it.
+    baseline: Option<String>,
+    /// A history store, optionally STORE@BRANCH, instead of handles: its head
+    /// is the current update and the point `trend` lists before it the previous.
+    store: Option<String>,
+    /// The most items in each list. Default 5; counts are always complete.
+    top: Option<usize>,
+    /// `markdown` or `html` for the brief as a document. Default is JSON.
+    format: Option<page::Format>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct TrendParams {
     /// A history store, optionally with @BRANCH.
     store: Option<String>,
@@ -508,6 +526,8 @@ struct TrendParams {
     milestones: Vec<String>,
     /// Count unfinished work with at most this much total float.
     near_critical: Option<totalfloat_edit::Span>,
+    /// HTML document with charts. Default is JSON.
+    format: Option<trend::DocumentFormat>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1614,8 +1634,80 @@ impl Server {
     }
 
     #[tool(
+        description = "One digest of an update against the previous one, small enough to read \
+        whole: the finish and its variance, the attribution steps that moved it, milestone slips, \
+        critical path and float, work due and not done, newly failing checks and flagged changes, \
+        and work starting in the next 21 days. Give current and previous handles, with an optional \
+        baseline handle, or a store. Example: {\"current\": \"s2\", \"previous\": \"s1\"}."
+    )]
+    async fn brief(&self, Parameters(params): Parameters<BriefParams>) -> CallToolResult {
+        let BriefParams {
+            current,
+            previous,
+            baseline,
+            store,
+            top,
+            format,
+        } = params;
+        let top = top.unwrap_or(5);
+        let document = move |report: brief::Report| match format {
+            Some(format) => Written::Document(brief::render(&report, format)),
+            None => Written::Json(report),
+        };
+        if let (Some(store), None, None) = (&store, &current, &previous) {
+            let store = PathBuf::from(store);
+            if !matches!(
+                crate::location::locate(&store),
+                crate::location::Located::Store { .. }
+            ) {
+                return answer::<brief::Report>(Err(CliError::new(
+                    "brief-inputs",
+                    format!("{} isn't a history store", store.display()),
+                    "give a .tfdb path as store, or current and previous handles",
+                )));
+            }
+            return written(
+                Self::run(move || {
+                    let baseline = baseline.map(PathBuf::from);
+                    brief::inputs(&store, None, baseline.as_deref(), top).map(document)
+                })
+                .await,
+            );
+        }
+        let (Some(current), Some(previous), None) = (current, previous, store) else {
+            return answer::<brief::Report>(Err(CliError::new(
+                "brief-inputs",
+                "give current and previous handles, or a store",
+                "open both updates and pass their handles, or pass store",
+            )));
+        };
+        let sessions = self.session(&current).and_then(|now| {
+            let was = self.session(&previous)?;
+            let base = baseline.as_deref().map(|b| self.session(b)).transpose()?;
+            Ok((now, was, base))
+        });
+        written(
+            Self::run(move || {
+                let (now, was, base) = sessions?;
+                let report = brief::report(
+                    (&now.path.display().to_string(), &now.loaded),
+                    (&was.path.display().to_string(), &was.loaded),
+                    base.as_ref()
+                        .map(|base| (base.path.display().to_string(), &base.loaded))
+                        .as_ref()
+                        .map(|(label, loaded)| (label.as_str(), *loaded)),
+                    top,
+                );
+                Ok(document(report))
+            })
+            .await,
+        )
+    }
+
+    #[tool(
         description = "Report stored finish, milestones, progress, critical work and float across \
         updates. Give a history store path (optionally STORE@BRANCH), or a list of open handles. \
+        Use format html for a self-contained page with charts. \
         Example: {\"handles\": [\"s1\", \"s2\"], \"milestones\": [\"M1\"], \"near_critical\": \"10d\"}."
     )]
     async fn trend(&self, Parameters(params): Parameters<TrendParams>) -> CallToolResult {
@@ -1626,16 +1718,25 @@ impl Server {
             handles,
             milestones,
             near_critical,
+            format,
         } = params;
+        let document = move |report, milestones: &[String]| {
+            if let Some(trend::DocumentFormat::Html) = format {
+                Written::Document(trend::document(&report, milestones, page::Format::Html))
+            } else {
+                Written::Json(report)
+            }
+        };
         if let (Some(store), None) = (&store, &handles) {
             let store = PathBuf::from(store);
-            return answer(
+            return written(
                 Self::run(move || {
                     let options = trend::Options {
                         milestones: &milestones,
                         near_critical,
                     };
-                    trend::history(&store, (from.as_deref(), to.as_deref()), options)
+                    let report = trend::history(&store, (from.as_deref(), to.as_deref()), options)?;
+                    Ok(document(report, &milestones))
                 })
                 .await,
             );
@@ -1645,20 +1746,21 @@ impl Server {
         {
             let sessions: Result<Vec<_>, _> =
                 handles.iter().map(|handle| self.session(handle)).collect();
-            return answer(
+            return written(
                 Self::run(move || {
                     let sessions = sessions?;
                     let inputs = handles
                         .iter()
                         .zip(&sessions)
                         .map(|(handle, session)| (handle.as_str(), &session.loaded));
-                    Ok(trend::handles(
+                    let report = trend::handles(
                         inputs,
                         trend::Options {
                             milestones: &milestones,
                             near_critical,
                         },
-                    ))
+                    );
+                    Ok(document(report, &milestones))
                 })
                 .await,
             );

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
@@ -17,12 +17,6 @@ pub struct Asked {
     /// Refuse production dependencies whose licenses `deny.toml` doesn't
     /// allow.
     pub licenses: bool,
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 /// `pnpm`: a `.cmd` script on Windows, and elsewhere started through `sh`,
@@ -54,8 +48,7 @@ fn pnpm_in(ui: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
 /// # Errors
 ///
 /// pnpm missing or failing, or a dependency with a license not allowed.
-pub fn run(asked: Asked) -> Result<(), Box<dyn Error>> {
-    let root = root();
+pub fn run(root: &Path, asked: Asked) -> Result<(), Box<dyn Error>> {
     let ui = root.join("ui");
     pnpm_in(&ui, &["install", "--frozen-lockfile", "--prefer-offline"])?;
     if asked.licenses {
@@ -303,7 +296,8 @@ mod tests {
     use super::*;
 
     fn allowed() -> BTreeSet<String> {
-        allow_list(&std::fs::read_to_string(root().join("deny.toml")).unwrap()).unwrap()
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../deny.toml");
+        allow_list(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     #[test]

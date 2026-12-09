@@ -58,6 +58,7 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | `explain` | Walks a date, or total float, back to its origin |
 | `check` | Runs the DCMA 14-point assessment and seven more checks, listing up to 50 offenders each. `format` `markdown` or `html` returns the report as a document instead of JSON |
 | `diff` | Compares two handles, usually consecutive updates. `counts` is complete, and each list keeps 100 items |
+| `brief` | One digest of an update against the previous one: the finish and why it moved, slipped milestones, critical path and float, work due and not done, newly failing checks, flagged changes, and the next 21 days. Lists keep 5 items unless `top` says otherwise, and counts are complete |
 | `trend` | Reports stored finishes, milestones, progress and float across open handles or a history branch |
 | `variance` | Measures a handle against a baseline handle: the finish and milestone variance, the largest slips and float losses, and critical path changes. `format` `markdown` or `html` returns the report as a document instead of JSON |
 | `export` | Writes the handle's file to a new path. An existing file is never replaced |

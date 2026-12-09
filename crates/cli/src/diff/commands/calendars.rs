@@ -3,6 +3,7 @@
 
 use totalfloat_edit::{Day, Edit, Period};
 use totalfloat_model::{Calendar, CalendarId, CalendarType, Minutes, Schedule, WorkInterval};
+use totalfloat_xer::{RawXer, calendar_data::CalendarData, patch_all, to_model, typed::RowRef};
 
 use super::Replay;
 
@@ -47,9 +48,7 @@ pub(super) fn address(schedule: &Schedule, id: CalendarId) -> String {
     }
 }
 
-/// Whether the calendar is built on another or is the base of one. Such a
-/// calendar holds copies of its base's exceptions, so an edit can't tell its
-/// own exceptions apart, and one batch can't change it with its base.
+/// Whether the calendar is built on another or has a dependent.
 pub(super) fn in_base_chain(schedule: &Schedule, calendar: &Calendar) -> bool {
     calendar.base.is_some()
         || schedule
@@ -58,16 +57,40 @@ pub(super) fn in_base_chain(schedule: &Schedule, calendar: &Calendar) -> bool {
             .any(|c| c.base == Some(calendar.id))
 }
 
+fn payload<'a>(raw: &'a RawXer, calendar: &Calendar) -> Option<&'a str> {
+    let at = RowRef::from_source_ref(calendar.source?)?;
+    let table = raw.tables().get(at.table)?;
+    table
+        .rows
+        .get(at.row)?
+        .get(table.field_index("clndr_data")?)
+}
+
+/// Compare local overrides even when both calendars' effective exceptions agree.
+pub(super) fn local_exceptions_equal(
+    (before, after): (&Calendar, &Calendar),
+    sources: Option<(&RawXer, &RawXer)>,
+) -> bool {
+    if before.base.is_none() && after.base.is_none() {
+        return true;
+    }
+    let Some((a, b)) = sources.and_then(|(a, b)| Some((payload(a, before)?, payload(b, after)?)))
+    else {
+        return true;
+    };
+    a == b || CalendarData::decode(a).exceptions() == CalendarData::decode(b).exceptions()
+}
+
 impl Replay {
     /// Differences the edits can't express stay for the final comparison to name.
-    pub(super) fn calendar_edits(&mut self, to: &Schedule) {
+    pub(super) fn calendar_edits(&mut self, to: &Schedule, with_source: bool) {
         for b in to.calendars.values() {
-            if in_base_chain(to, b) {
+            if b.base.is_some() || !with_source && in_base_chain(to, b) {
                 continue;
             }
             let id = match held(&self.schedule, to, b) {
                 Some(id) => id,
-                None if b.kind == CalendarType::Project => {
+                None if b.kind == CalendarType::Project && !in_base_chain(to, b) => {
                     let copy_of = closest(&self.schedule, b);
                     let added = Edit::AddCalendar {
                         name: b.name.clone(),
@@ -83,11 +106,59 @@ impl Replay {
                 }
                 None => continue,
             };
-            if in_base_chain(&self.schedule, &self.schedule.calendars[&id]) {
+            let a = &self.schedule.calendars[&id];
+            if a.base.is_some() || !with_source && in_base_chain(&self.schedule, a) {
                 continue;
             }
             self.match_calendar(id, b);
         }
+    }
+
+    /// Read inherited exceptions with the same patch and mapping that edit uses.
+    /// The temporary patch changes only the roots, so dependent rows keep their
+    /// local definitions even when an override equals the old base exception.
+    pub(super) fn reinherit_calendars(&mut self, before: &Schedule, raw: &RawXer) -> bool {
+        if !before.calendars.values().any(|c| c.base.is_some()) {
+            return true;
+        }
+        let roots: Vec<_> = self
+            .schedule
+            .calendars
+            .values()
+            .filter(|c| {
+                c.base.is_none()
+                    && before
+                        .calendars
+                        .get(&c.id)
+                        .is_some_and(|old| old.exceptions != c.exceptions)
+            })
+            .collect();
+        if roots.is_empty() {
+            return true;
+        }
+        let mut edited = before.clone();
+        for root in roots {
+            edited.calendars.insert(root.id, root.clone());
+        }
+        let Ok(patched) = patch_all(raw, std::slice::from_ref(before), &[edited]) else {
+            return false;
+        };
+        let (mapped, _) = to_model(&patched);
+        let Some(project) = mapped.iter().find(|s| s.project.id == before.project.id) else {
+            return false;
+        };
+        for calendar in self
+            .schedule
+            .calendars
+            .values_mut()
+            .filter(|c| c.base.is_some())
+        {
+            let Some(resolved) = project.calendars.get(&calendar.id) else {
+                return false;
+            };
+            calendar.exceptions.clone_from(&resolved.exceptions);
+        }
+        true
     }
 
     fn match_calendar(&mut self, id: CalendarId, b: &Calendar) {

@@ -90,6 +90,9 @@ pub struct Diagnostics {
     /// either represented in a schedule or listed here, never silently dropped
     /// and never rounded into place.
     pub omitted: BTreeSet<RowRef>,
+    /// The finding that left out each row in `omitted`, uncapped, so a
+    /// refusal can name the field and value behind every row it lists.
+    pub omissions: BTreeMap<RowRef, Diagnostic>,
 }
 
 /// A scheduling input couldn't be read, so its row is left out.
@@ -115,13 +118,17 @@ impl Diagnostics {
             }
             *self.skipped_fields.entry(field.to_owned()).or_default() += 1;
         }
+        let diagnostic = Diagnostic {
+            kind,
+            source,
+            field: field.to_owned(),
+            message: message.into(),
+        };
+        if let (true, Some(row)) = (newly_omitted, source) {
+            self.omissions.insert(row, diagnostic.clone());
+        }
         if self.details.len() < 1000 {
-            self.details.push(Diagnostic {
-                kind,
-                source,
-                field: field.to_owned(),
-                message: message.into(),
-            });
+            self.details.push(diagnostic);
         } else {
             self.suppressed += 1;
         }

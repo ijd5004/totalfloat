@@ -18,6 +18,7 @@
     - [Compare two updates](guide/diff.md)
     - [Follow a schedule across updates](guide/trend.md)
     - [Explain why the finish moved](guide/attribute.md)
+    - [Get a digest of an update](guide/brief.md)
     - [Keep projects in an EPS](guide/portfolio.md)
     - [Run a schedule risk analysis](guide/risk.md)
     - [Keep a schedule's history](guide/history.md)

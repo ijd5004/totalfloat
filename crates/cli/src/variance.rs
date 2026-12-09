@@ -66,13 +66,13 @@ struct ProjectVariance {
 
 /// An activity and how far a date moved against the baseline.
 #[derive(Debug, Serialize)]
-struct Moved {
-    code: String,
-    name: String,
-    baseline: Option<String>,
-    current: Option<String>,
+pub(crate) struct Moved {
+    pub(crate) code: String,
+    pub(crate) name: String,
+    pub(crate) baseline: Option<String>,
+    pub(crate) current: Option<String>,
     /// Baseline less current, in working hours. Negative is late.
-    variance_hours: Option<f64>,
+    pub(crate) variance_hours: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -115,7 +115,7 @@ fn hours(minutes: Minutes) -> f64 {
 }
 
 /// Baseline less current on calendar `id` of `schedule`, in hours.
-fn variance(
+pub(crate) fn variance(
     (schedule, id): (&Schedule, Option<CalendarId>),
     (was, now): (Option<DateTime>, Option<DateTime>),
     calendars: &mut Calendars,
@@ -150,7 +150,7 @@ fn named(names: &BTreeMap<&str, &str>, codes: &[String]) -> Vec<Named> {
 
 /// Milestones and slips, latest first. Activities that span others, level of
 /// effort and WBS summary, follow the work they span, so they aren't slips.
-fn moves(
+pub(crate) fn moves(
     matched: &[(&Activity, &Activity)],
     now: &Schedule,
     calendars: &mut Calendars,

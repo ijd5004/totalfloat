@@ -39,9 +39,8 @@ const NOT_RULES: [&str; 5] = [
 
 /// Checks every rule in the repository and prints one line, or every
 /// problem found.
-pub fn run() -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let (checked, problems) = check_dir(&root.join(DIR), &root)?;
+pub fn run(root: &Path) -> Result<(), Box<dyn Error>> {
+    let (checked, problems) = check_dir(&root.join(DIR), root)?;
     if problems.is_empty() {
         println!("rules: {checked} rules in {DIR} checked, no problems");
         return Ok(());

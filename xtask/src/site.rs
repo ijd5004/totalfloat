@@ -37,9 +37,8 @@ const NOT_YET: &[&str] = &[];
 
 /// Builds the site with `mdbook` and checks it. Prints one line per page that
 /// isn't there yet, and one line, or every problem found, at the end.
-pub fn run(mdbook: &Path) -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let problems = summary_problems(&root)?;
+pub fn run(root: &Path, mdbook: &Path) -> Result<(), Box<dyn Error>> {
+    let problems = summary_problems(root)?;
     if !problems.is_empty() {
         for problem in &problems {
             eprintln!("{problem}");
@@ -55,7 +54,7 @@ pub fn run(mdbook: &Path) -> Result<(), Box<dyn Error>> {
         return Err(format!("{} build failed: {status}", mdbook.display()).into());
     }
     let out = root.join(OUT);
-    let report = check(&out, &root, NOT_YET)?;
+    let report = check(&out, root, NOT_YET)?;
     for page in &report.not_yet {
         println!("site: {page} doesn't exist yet; links to it are left as they are");
     }
