@@ -12,7 +12,7 @@ use super::replay::replay;
 use super::{open, store_error};
 use crate::error::{CliError, exit, read_xer_bytes};
 use crate::loaded::Loaded;
-use crate::output::print_line;
+use crate::output::{counted, print_line};
 
 /// Replays one edit changeset on its parent's file and compares the result
 /// with what was recorded: `None` if the same, else why not.
@@ -142,11 +142,20 @@ pub fn run(path: &Path, with_replay: bool, json: bool) -> Result<u8, CliError> {
     if with_replay && damage.is_empty() {
         let checked = replayed["checked"].as_u64().unwrap_or(0);
         if differing.is_empty() {
-            lines.push(format!("All {checked} edits replay to the files recorded"));
-        } else {
             lines.push(format!(
-                "{} of {checked} edits replay differently today:",
-                differing.len()
+                "All {} replay to the files recorded",
+                counted(checked, "edit", "edits")
+            ));
+        } else {
+            let verb = if differing.len() == 1 {
+                "replays"
+            } else {
+                "replay"
+            };
+            lines.push(format!(
+                "{} of {} {verb} differently today:",
+                differing.len(),
+                counted(checked, "edit", "edits")
             ));
             for d in &differing {
                 lines.push(format!(

@@ -22,7 +22,7 @@ pub mod capacity;
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
-use crate::output::{create_new_text, print_line};
+use crate::output::{counted, create_new_text, print_line};
 
 /// The schema a portfolio file names.
 pub const SCHEMA: &str = "totalfloat.portfolio/1";
@@ -948,10 +948,10 @@ pub fn run_new(files: &[PathBuf], output: &Path) -> Result<u8, CliError> {
     }
     create_new_text(&out, output)?;
     print_line(&format!(
-        "Wrote {}: {} projects under {} EPS nodes",
+        "Wrote {}: {} under {}",
         output.display(),
-        placed.len(),
-        nodes.len() + 1
+        counted(placed.len(), "project", "projects"),
+        counted(nodes.len() + 1, "EPS node", "EPS nodes")
     ));
     Ok(exit::OK)
 }

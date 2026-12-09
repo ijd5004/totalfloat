@@ -4,6 +4,8 @@
 
 import { useEffect, useRef } from "react";
 
+import { counted } from "../words";
+
 /** What a delete takes away, as its dry run counted it. */
 export interface Deleting {
   codes: string[];
@@ -13,11 +15,10 @@ export interface Deleting {
   project?: number;
 }
 
-const many = (n: number, one: string, more: string) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 
 /** The question, in words: "Delete 2 activities, with 3 links and 1 assignment?" */
 export function deleteWords({ codes, links, assignments }: Deleting): string {
-  return `Delete ${many(codes.length, "activity", "activities")}, with ${many(links, "link", "links")} and ${many(assignments, "assignment", "assignments")}?`;
+  return `Delete ${counted(codes.length, "activity", "activities")}, with ${counted(links, "link", "links")} and ${counted(assignments, "assignment", "assignments")}?`;
 }
 
 export function DeleteDialog({ deleting, onDelete, onClose }: { deleting: Deleting; onDelete: () => void; onClose: () => void }) {

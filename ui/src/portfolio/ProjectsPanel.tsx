@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { type Api, type CapacityReport, type PortfolioReport, failure } from "../api";
 import { amount, barsOf } from "./capacity";
 import { dateText } from "../dates";
+import { counted } from "../words";
 
 const WIDTH = 320;
 const HEIGHT = 100;
@@ -30,7 +31,7 @@ function span(t: Figures): string {
 }
 
 function figures(t: Figures): string {
-  return `${t.activities} activities, ${span(t)}, ${t.critical} critical, ${t.negative_float} negative float`;
+  return `${counted(t.activities, "activity", "activities")}, ${span(t)}, ${t.critical} critical, ${t.negative_float} negative float`;
 }
 
 /** What a node's figures say when some of its projects couldn't be calculated. */

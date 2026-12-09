@@ -11,6 +11,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Api, type RiskInputs, type RiskReport, failure } from "../api";
 import { dateText } from "../dates";
 import type { View } from "../view";
+import { counted } from "../words";
 import { histogramOf, percent, tornadoOf, xOf } from "./chart";
 
 const WIDTH = 320;
@@ -265,7 +266,8 @@ function Results({ report, view, onShow }: { report: RiskReport; view: View; onS
   return (
     <div className="risk-results" aria-live="polite">
       <p className="risk-summary">
-        {report.project}: {report.iterations} iterations, seed {report.seed}, {report.sampled_activities} activities drawn.
+        {report.project}: {counted(report.iterations, "iteration", "iterations")}, seed {report.seed},{" "}
+        {counted(report.sampled_activities, "activity", "activities")} drawn.
         The deterministic finish, {dateText(report.deterministic_finish)}, is met in {percent(report.deterministic_probability)}.
         {report.target && ` Finish by ${dateText(report.target.date)}: ${percent(report.target.probability)}.`}
       </p>

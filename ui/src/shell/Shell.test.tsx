@@ -10,7 +10,7 @@ import proposals from "../api/golden/history-proposals-1.json";
 import { golden } from "../api/schemas/golden";
 import { inspectOf } from "../api/testing";
 import { sample } from "../edit/fixture";
-import { Shell, litOf, orderOf } from "./Shell";
+import { Shell, litOf, orderOf, pathWords } from "./Shell";
 
 /** `/api/1/wbs` with no projects. */
 const NO_WBS = { schema: "totalfloat.wbs/1", projects: [] };
@@ -571,5 +571,13 @@ describe("the WBS order", () => {
   it("is read from the server's answer", () => {
     const order = orderOf(golden["wbs-1"]);
     expect(order?.size).toBeGreaterThan(0);
+  });
+});
+
+describe("what the shell says of a driving path", () => {
+  it("counts one activity in the singular", () => {
+    expect(pathWords("A3", 1, "constraint")).toBe("Driving path to A3: 1 activity, from the constraint.");
+    expect(pathWords("A3", 2, "data-date")).toBe("Driving path to A3: 2 activities, from the data date.");
+    expect(pathWords("A3", 0, null)).toBe("Driving path to A3: 0 activities, from its start.");
   });
 });

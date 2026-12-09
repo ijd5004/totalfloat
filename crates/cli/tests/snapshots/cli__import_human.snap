@@ -2,7 +2,7 @@
 source: crates/cli/tests/cli.rs
 expression: stdout
 ---
-Project Plant & Yard Upgrade: 5 activities, 4 relationships, 3 WBS nodes, 2 calendars, 1 resources
+Project Plant & Yard Upgrade: 5 activities, 4 relationships, 3 WBS nodes, 2 calendars, 1 resource
 finish: 2026-03-18 17:00
 didn't translate exactly:
   1 x an effort-driven task keeps its duration, so its work won't drive it: Pour slab

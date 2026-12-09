@@ -16,7 +16,7 @@ use totalfloat_xer::fresh::{FreshOptions, seed_of, write};
 use crate::edit;
 use crate::error::{CliError, exit, parse_date};
 use crate::loaded::Loaded;
-use crate::output::{create_new, print_line, refuse_existing};
+use crate::output::{counted, create_new, print_line, refuse_existing};
 
 /// What a new schedule starts from.
 #[derive(Debug, Clone, Copy)]
@@ -210,8 +210,12 @@ pub fn human(r: &Report) -> String {
     let mut lines = r.applied.clone();
     lines.extend(r.warnings.iter().map(|w| format!("warning: {w}")));
     lines.push(format!(
-        "Project {} \"{}\": data date {}, {} activities, {} relationships",
-        r.code, r.name, r.data_date, r.activities, r.relationships
+        "Project {} \"{}\": data date {}, {}, {}",
+        r.code,
+        r.name,
+        r.data_date,
+        counted(r.activities, "activity", "activities"),
+        counted(r.relationships, "relationship", "relationships")
     ));
     if let Some(finish) = &r.finish {
         lines.push(format!("finish: {finish}"));

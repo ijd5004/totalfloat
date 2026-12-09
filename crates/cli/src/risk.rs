@@ -17,7 +17,7 @@ use totalfloat_risk::{
 
 use crate::error::{CliError, exit, parse_date};
 use crate::loaded::Loaded;
-use crate::output::print_line;
+use crate::output::{counted, print_line};
 
 /// The schema an inputs file may name.
 pub const INPUTS_SCHEMA: &str = "totalfloat.risk-inputs/1";
@@ -767,12 +767,12 @@ fn human(report: &Report) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "Project {} ({}): {} iterations, seed {}, {} activities sampled",
+        "Project {} ({}): {}, seed {}, {} sampled",
         report.project,
         report.project_id,
-        report.iterations,
+        counted(report.iterations, "iteration", "iterations"),
         report.seed,
-        report.sampled_activities
+        counted(report.sampled_activities, "activity", "activities")
     );
     let _ = writeln!(
         out,

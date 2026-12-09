@@ -11,7 +11,7 @@ use totalfloat_model::{Activity, DateTime, Minutes, Schedule};
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
-use crate::output::{hours_of, print};
+use crate::output::{counted, hours_of, print};
 use crate::query::{constraint_label, link_label, type_label};
 
 fn date(value: Option<DateTime>) -> String {
@@ -170,7 +170,8 @@ pub fn run(file: &Path) -> Result<u8, CliError> {
     let omitted = loaded.diagnostics.omitted.len();
     if omitted > 0 {
         eprintln!(
-            "textconv: {omitted} rows of {} aren't shown; `totalfloat inspect` says why",
+            "textconv: {} of {} aren't shown; `totalfloat inspect` says why",
+            counted(omitted, "row", "rows"),
             file.display()
         );
     }
