@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use totalfloat_engine::{EngineError, ScheduleResult, schedule};
+use totalfloat_engine::{DateField, EngineError, ScheduleResult, schedule};
 use totalfloat_model::{ActivityStatus, ActivityType, ConstraintType, Leveling, Schedule};
 
 /// Whether some assigned resource has a maximum units per hour.
@@ -70,7 +70,21 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
         result.project.leveled_finish >= plain.project.network_finish,
         "file {index}: leveling finished the project before its CPM finish"
     );
+    // Every leveled date records what set it (TF-043, item 18); a sample
+    // is explained, since a long project's chains are long.
+    for &id in result.activities.keys().take(EXPLAINED) {
+        for field in [DateField::LeveledStart, DateField::LeveledFinish] {
+            let explained = totalfloat_engine::explain(project, result, id, field);
+            assert!(
+                explained.is_ok_and(|e| !e.steps.is_empty()),
+                "file {index}: a leveled date with no explanation"
+            );
+        }
+    }
 }
+
+/// Activities explained per leveled project.
+const EXPLAINED: usize = 200;
 
 #[test]
 fn leveling_levels_or_refuses_every_corpus_project_with_limits() {

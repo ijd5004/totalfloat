@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Context, Dates, Shape, spans_impl};
+use super::{Context, Dates, Shape, adjust, spans_impl};
 use crate::level::capacity::{
     Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars_of, rounded,
     shifts_on, uses_of,
@@ -360,11 +360,22 @@ fn record(
         result.leveled_start = None;
         result.leveled_finish = None;
         result.level_float = None;
+        result.provenance.remove(&DateField::LeveledStart);
+        result.provenance.remove(&DateField::LeveledFinish);
         let (Some(dates), Some(from)) = (&leveled[i], earliest[i]) else {
             continue;
         };
         result.leveled_start = Some(dates.start);
         result.leveled_finish = Some(dates.finish);
+        let local = |id| input.activities.contains_key(&id);
+        result.provenance.insert(
+            DateField::LeveledStart,
+            leveled_cause(dates.start_cause.clone(), &local),
+        );
+        result.provenance.insert(
+            DateField::LeveledFinish,
+            leveled_cause(dates.finish_cause.clone(), &local),
+        );
         if a.status == ActivityStatus::Completed {
             continue;
         }
@@ -442,9 +453,7 @@ fn place(
     // Under `time_limited`, the search stops at the remaining late start
     // (item 14).
     let time_limited = ctx.options.leveling == Leveling::TimeLimited;
-    let mut profile = Profile::default();
-    // When placed work stops using each resource.
-    let mut last_use: BTreeMap<ResourceId, DateTime> = BTreeMap::new();
+    let mut load = Load::default();
     let (anchor, cause) = ctx.project_anchor()?;
     while let Some((_, i)) = ready.pop_first() {
         let setup = &setups[i];
@@ -480,21 +489,20 @@ fn place(
                 zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
                 data_date,
             };
-            let end = search_end(found.start, setup, &last_use, pool)?;
+            let end = search_end(found.start, setup, &load.last_use, pool)?;
             let stop = setup.rank.1.filter(|_| time_limited);
-            let (dates, late) = delay(a.id, &mover, found, (end, stop), (&profile, pool))?;
+            let (dates, late) = delay(
+                (a.id, ctx.calendar_ids[i]),
+                &mover,
+                found,
+                (end, stop),
+                (&load.profile, &load.users, pool),
+            )?;
             over[i] = late;
             dates
         };
         if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
-            let span = (leveled.start, leveled.finish.max(leveled.start));
-            let units = demand(&setup.uses, span, calendar, data_date)
-                .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
-            profile.add(&units);
-            for one in &setup.uses {
-                let last = last_use.entry(one.resource).or_insert(span.1);
-                *last = (*last).max(span.1);
-            }
+            load.add(a.id, &setup.uses, (&leveled, calendar), data_date)?;
         }
         dates[i] = Some(leveled);
         done[i] = true;
@@ -518,8 +526,46 @@ fn place(
         leveled,
         earliest,
         over,
-        profile,
+        profile: load.profile,
     })
+}
+
+/// The demand placed so far, and who placed it.
+#[derive(Default)]
+struct Load {
+    /// The demand placed (item 15).
+    profile: Profile,
+    /// When placed work stops using each resource.
+    last_use: BTreeMap<ResourceId, DateTime>,
+    /// Which placed activities use each resource on each day.
+    users: Users,
+}
+
+impl Load {
+    /// Adds `activity`'s demand at its leveled `dates` on `calendar`.
+    fn add(
+        &mut self,
+        activity: ActivityId,
+        uses: &[Use<'_>],
+        (dates, calendar): (&Dates, &WorkCalendar),
+        data_date: Option<DateTime>,
+    ) -> Result<(), EngineError> {
+        let span = (dates.start, dates.finish.max(dates.start));
+        let units = demand(uses, span, calendar, data_date)
+            .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+        self.profile.add(&units);
+        for &(day, resource) in units.keys() {
+            self.users
+                .entry((resource, day))
+                .or_default()
+                .insert(activity);
+        }
+        for one in uses {
+            let last = self.last_use.entry(one.resource).or_insert(span.1);
+            *last = (*last).max(span.1);
+        }
+        Ok(())
+    }
 }
 
 /// Work that may not move, at the dates the forward-pass rules give it on
@@ -549,13 +595,14 @@ fn on_leveling_calendar(
 /// `found` and before `end`, at which it fits. Under `time_limited`, the
 /// search stops at `stop`, its late start; with no fit by then, it goes at
 /// the later of its late start and its earliest start, read on its leveling
-/// calendar, and says whether that is over a limit.
+/// calendar, and says whether that is over a limit. The start records what
+/// set it (item 18).
 fn delay(
-    activity: ActivityId,
+    (activity, own): (ActivityId, CalendarId),
     mover: &Mover<'_>,
     found: Dates,
     (end, stop): (DateTime, Option<DateTime>),
-    (profile, pool): (&Profile, &mut Pool<'_>),
+    (profile, users, pool): (&Profile, &Users, &mut Pool<'_>),
 ) -> Result<(Dates, bool), EngineError> {
     let window = match stop {
         Some(stop) => end.min(stop.checked_add(Minutes(1)).unwrap_or(stop)),
@@ -578,15 +625,102 @@ fn delay(
         } else {
             finish
         };
+    let read = mover.calendar.next_work_instant(found.start)?;
+    let start_cause = if over {
+        match mover.fits(start, profile, pool)? {
+            Err(misfit) => DateProvenance::LateStartReached {
+                resource: misfit.resource,
+                day: misfit.day,
+            },
+            Ok(()) => adjust(found.start_cause, found.start, start, own),
+        }
+    } else if start == read {
+        // At its earliest start, read on its leveling calendar: that start's
+        // own cause.
+        adjust(found.start_cause, found.start, start, own)
+    } else {
+        // Started a working minute earlier, the first day of its work
+        // without room.
+        let before = mover
+            .calendar
+            .prev_work_instant(start)?
+            .checked_add(Minutes(-1))
+            .ok_or(EngineError::Calendar(
+                totalfloat_calendar::CalendarError::OutOfRange,
+            ))?;
+        match mover.fits(before, profile, pool)? {
+            Err(misfit) => DateProvenance::ResourceLimit {
+                resource: misfit.resource,
+                day: misfit.day,
+                using: users
+                    .get(&(misfit.resource, misfit.day))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .collect(),
+            },
+            Ok(()) => adjust(found.start_cause, found.start, start, own),
+        }
+    };
     let dates = Dates {
         start,
         finish,
-        start_cause: found.start_cause,
+        start_cause,
         finish_cause: DateProvenance::Duration {
             from_date: DateField::EarlyStart,
         },
     };
     Ok((dates, over))
+}
+
+/// The placed activities using each resource on each day.
+type Users = BTreeMap<(ResourceId, Date), BTreeSet<ActivityId>>;
+
+/// `cause` with the early dates it reads on this project's activities read
+/// as their leveled dates, as leveling reads them (item 18).
+fn leveled_cause(cause: DateProvenance, local: &impl Fn(ActivityId) -> bool) -> DateProvenance {
+    let field = |field: DateField| match field {
+        DateField::EarlyStart | DateField::RemainingEarlyStart => DateField::LeveledStart,
+        DateField::EarlyFinish | DateField::RemainingEarlyFinish => DateField::LeveledFinish,
+        other => other,
+    };
+    match cause {
+        DateProvenance::Relationship {
+            relationship,
+            from,
+            from_date,
+            kind,
+            lag,
+            lag_calendar,
+        } => DateProvenance::Relationship {
+            relationship,
+            from,
+            from_date: if local(from) {
+                field(from_date)
+            } else {
+                from_date
+            },
+            kind,
+            lag,
+            lag_calendar,
+        },
+        DateProvenance::Duration { from_date } => DateProvenance::Duration {
+            from_date: field(from_date),
+        },
+        DateProvenance::CalendarAdjustment {
+            unadjusted,
+            calendar,
+            cause,
+        } => DateProvenance::CalendarAdjustment {
+            unadjusted,
+            calendar,
+            cause: Box::new(leveled_cause(*cause, local)),
+        },
+        DateProvenance::AsLateAsPossible { cause } => DateProvenance::AsLateAsPossible {
+            cause: Box::new(leveled_cause(*cause, local)),
+        },
+        other => other,
+    }
 }
 
 /// Where the search for an activity's start ends (item 13): seven days of
