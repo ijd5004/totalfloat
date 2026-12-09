@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use totalfloat_model::{
     Activity, ActivityId, Assignment, AssignmentId, Calendar, CalendarId, CalendarType, Date,
-    DateTime, HoursPerPeriod, Minutes, Project, ProjectId, Resource, ResourceId, ResourceRate,
-    Relationship, RelationshipId, RelationshipType, ResourceRateId, ResourceType, Schedule,
+    DateTime, HoursPerPeriod, Minutes, Project, ProjectId, Relationship, RelationshipId,
+    RelationshipType, Resource, ResourceId, ResourceRate, ResourceRateId, ResourceType, Schedule,
     TimeOfDay, WbsId, WorkInterval, WorkWeek,
 };
 

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
-    Activity, Calendar, CalendarId, Date, DateTime, Resource, ResourceId, Schedule, TimeOfDay,
+    Assignment, Calendar, CalendarId, Date, DateTime, Resource, ResourceId, Schedule, TimeOfDay,
     WorkInterval, WorkWeek,
 };
 
@@ -255,11 +255,25 @@ pub(crate) struct Use<'a> {
 /// The remaining units `activity`'s assignments put on resources. Assignments
 /// that name a role and no resource, or have no remaining units, add none
 /// (TF-043, item 11).
-pub(crate) fn uses<'a>(schedule: &'a Schedule, activity: &Activity) -> Vec<Use<'a>> {
-    schedule
+#[cfg(test)]
+pub(crate) fn uses<'a>(
+    schedule: &'a Schedule,
+    activity: &totalfloat_model::Activity,
+) -> Vec<Use<'a>> {
+    let assigned = schedule
         .assignments
         .values()
-        .filter(|a| a.activity == activity.id)
+        .filter(|a| a.activity == activity.id);
+    uses_of(schedule, assigned)
+}
+
+/// [`uses`], from the activity's assignments.
+pub(crate) fn uses_of<'a>(
+    schedule: &'a Schedule,
+    assigned: impl IntoIterator<Item = &'a Assignment>,
+) -> Vec<Use<'a>> {
+    assigned
+        .into_iter()
         .filter_map(|a| {
             let resource = a.resource?;
             let units = a.amounts.remaining_units.unwrap_or(0.0);
@@ -350,6 +364,7 @@ impl Profile {
     }
 
     /// The resources and days with demand placed, by resource and day.
+    #[cfg(test)]
     pub fn days(&self) -> impl Iterator<Item = (ResourceId, Date, f64)> + '_ {
         self.placed
             .iter()
@@ -383,15 +398,26 @@ impl Profile {
 /// The calendars a resource assigned to `activity` adds to its leveling
 /// calendar, by resource ID: those of resources it names, as `pool` sets
 /// their limits by. Role-only assignments add none (TF-043, item 9).
+#[cfg(test)]
 pub(crate) fn resource_calendars<'a>(
     schedule: &Schedule,
-    activity: &Activity,
+    activity: &totalfloat_model::Activity,
     pool: &Pool<'a>,
 ) -> BTreeMap<ResourceId, &'a Calendar> {
-    schedule
+    let assigned = schedule
         .assignments
         .values()
-        .filter(|a| a.activity == activity.id)
+        .filter(|a| a.activity == activity.id);
+    resource_calendars_of(assigned, pool)
+}
+
+/// [`resource_calendars`], from the activity's assignments.
+pub(crate) fn resource_calendars_of<'a, 'b>(
+    assigned: impl IntoIterator<Item = &'b Assignment>,
+    pool: &Pool<'a>,
+) -> BTreeMap<ResourceId, &'a Calendar> {
+    assigned
+        .into_iter()
         .filter_map(|a| {
             let id = a.resource?;
             Some((id, pool.calendar(id)?))

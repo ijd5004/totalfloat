@@ -25,7 +25,6 @@ use crate::spread::Shape;
 /// outside.
 const TRIES: usize = 4;
 
-
 /// An activity being placed.
 pub(crate) struct Mover<'a> {
     /// Its remaining units on resources.
@@ -50,20 +49,25 @@ fn spread_error(_: crate::SpreadError) -> EngineError {
 }
 
 fn midnight(day: Date) -> Result<DateTime, EngineError> {
-    day.at(TimeOfDay::MIDNIGHT)
-        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))
+    day.at(TimeOfDay::MIDNIGHT).ok_or(EngineError::Calendar(
+        totalfloat_calendar::CalendarError::OutOfRange,
+    ))
 }
 
 fn next_day(day: Date) -> Result<Date, EngineError> {
-    day.checked_add_days(1)
-        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))
+    day.checked_add_days(1).ok_or(EngineError::Calendar(
+        totalfloat_calendar::CalendarError::OutOfRange,
+    ))
 }
 
 impl Mover<'_> {
     /// Its finish when it starts at `start`.
     pub fn finish(&self, start: DateTime) -> Result<DateTime, EngineError> {
         if self.zero_task {
-            return self.calendar.prev_work_instant(start).map_err(calendar_error);
+            return self
+                .calendar
+                .prev_work_instant(start)
+                .map_err(calendar_error);
         }
         self.calendar
             .add_work(start, self.duration)
@@ -94,7 +98,10 @@ impl Mover<'_> {
         profile: &Profile,
         pool: &mut Pool<'_>,
     ) -> Result<Option<DateTime>, EngineError> {
-        let mut first = self.calendar.next_work_instant(from).map_err(calendar_error)?;
+        let mut first = self
+            .calendar
+            .next_work_instant(from)
+            .map_err(calendar_error)?;
         while first < end {
             if self.fits(first, profile, pool)?.is_ok() {
                 return Ok(Some(first));

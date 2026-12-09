@@ -284,6 +284,11 @@ impl Shape {
             Self::Even => done / total,
             Self::Curve(points, sum) => {
                 let scaled = done * SEGMENTS as f64 / total;
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "`done` is between 0 and `total`, so this is 0 to 19"
+                )]
                 let segment = (scaled.floor() as usize).min(19);
                 let part = scaled - segment as f64;
                 let placed: f64 = points[..=segment].iter().sum();

@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::{
     ActivityId, CalendarId, CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar,
-    Leveling, OutOfSequenceMode, ProjectCodeId, ProjectCodeTypeId, ProjectId, SourceRef, UdfTypeId, UdfValue,
+    Leveling, OutOfSequenceMode, ProjectCodeId, ProjectCodeTypeId, ProjectId, SourceRef, UdfTypeId,
+    UdfValue,
 };
 
 /// One project (schedule). XER: a `PROJECT` row.

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use totalfloat_engine::{EngineError, schedule};
-use totalfloat_model::{ActivityType, Leveling, Schedule};
+use totalfloat_model::{ActivityType, ConstraintType, Leveling, Schedule};
 
 /// Whether some assigned resource has a maximum units per hour.
 fn has_limits(schedule: &Schedule) -> bool {
@@ -77,7 +77,12 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
                         );
                         // Leveling changes no plain CPM date (TF-043, item 1).
                         assert_eq!(activity.values, plain.activities[id].values);
-                        if !spans {
+                        // An as-late-as-possible activity's lower bound
+                        // is its plain CPM start, from #70 on.
+                        let alap = project.activities[id]
+                            .primary_constraint
+                            .is_some_and(|c| c.kind == ConstraintType::AsLateAsPossible);
+                        if !spans && !alap {
                             assert!(
                                 activity.leveled_start >= activity.values.early_start,
                                 "file {index}: a leveled start before its early start"

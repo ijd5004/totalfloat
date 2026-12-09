@@ -7,9 +7,8 @@ use std::collections::BTreeMap;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
     Activity, ActivityStatus, ActivityType, CalendarId, DateTime, FloatType, LagCalendar, Leveling,
-    Minutes,
-    OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule, ScheduleOptions,
-    StoredResults,
+    Minutes, OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule,
+    ScheduleOptions, StoredResults,
 };
 
 #[derive(Clone, PartialEq)]
@@ -1000,7 +999,6 @@ impl<'a> Context<'a> {
                 float_path: float_paths[i].map(|(path, _)| path),
                 float_path_order: float_paths[i].map(|(_, order)| order),
             };
-            let provenance = provenance_of(a, e, l);
             let result = ActivityResult {
                 actual_start: a.actual_start,
                 actual_finish: a.actual_finish,
@@ -1008,7 +1006,8 @@ impl<'a> Context<'a> {
                 critical: Some(self.critical(i, total_float, on_path)),
                 driving_relationships: std::mem::take(&mut driving[i]),
                 true_total_float,
-                provenance,
+                provenance: provenance_of(a, e, l),
+                ..ActivityResult::default()
             };
             output.push((a.id, result));
         }
@@ -1203,12 +1202,12 @@ pub(crate) fn calculate_reusing(
 mod constraints_impl;
 #[path = "external.rs"]
 mod external_impl;
+#[path = "level/place.rs"]
+mod level_impl;
 #[path = "paths.rs"]
 mod paths_impl;
 #[path = "progress.rs"]
 mod progress_impl;
-#[path = "level/place.rs"]
-mod level_impl;
 #[path = "resource.rs"]
 mod resource_impl;
 pub(crate) use resource_impl::calendar_of;

@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Context, Dates, Shape, spans_impl};
 use crate::level::capacity::{
-    Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars, shifts_on,
-    uses,
+    Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars_of, shifts_on,
+    uses_of,
 };
 use crate::level::search::Mover;
 use crate::level::{CalendarWarning, LevelingReport};
@@ -123,8 +123,9 @@ fn week_works(calendar: &Calendar) -> bool {
 }
 
 fn midnight(day: Date) -> Result<DateTime, EngineError> {
-    day.at(TimeOfDay::MIDNIGHT)
-        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))
+    day.at(TimeOfDay::MIDNIGHT).ok_or(EngineError::Calendar(
+        totalfloat_calendar::CalendarError::OutOfRange,
+    ))
 }
 
 /// Levels the project whose plain CPM result is `output`, with `plain` the
@@ -144,6 +145,13 @@ pub(in crate::cpm) fn level(
     let mut models: Vec<Calendar> = Vec::new();
     let mut known: BTreeMap<(CalendarId, Vec<CalendarId>), usize> = BTreeMap::new();
     let mut of = Vec::with_capacity(count);
+    let mut assigned: BTreeMap<ActivityId, Vec<&totalfloat_model::Assignment>> = BTreeMap::new();
+    for assignment in input.assignments.values() {
+        assigned
+            .entry(assignment.activity)
+            .or_default()
+            .push(assignment);
+    }
     for i in 0..count {
         let a = ctx.graph.activities[i];
         let own_id = ctx.calendar_ids[i];
@@ -151,14 +159,15 @@ pub(in crate::cpm) fn level(
             .calendars
             .get(&own_id)
             .ok_or(EngineError::InvalidInput("missing activity calendar"))?;
-        let theirs = resource_calendars(input, a, &pool);
+        let mine = assigned.get(&a.id).map_or(&[][..], Vec::as_slice);
+        let theirs = resource_calendars_of(mine.iter().copied(), &pool);
         let ids = calendar_ids(theirs.values().copied());
         let key = (own_id, ids.clone());
         let index = if let Some(&index) = known.get(&key) {
             index
         } else {
-            let mine: Vec<&Calendar> = theirs.values().copied().collect();
-            let model = leveling_calendar(own, &mine);
+            let calendars_of: Vec<&Calendar> = theirs.values().copied().collect();
+            let model = leveling_calendar(own, &calendars_of);
             let index = calendars.len();
             // A week with no work can't be compiled; the activity is refused
             // below if leveling needs its calendar.
@@ -182,7 +191,9 @@ pub(in crate::cpm) fn level(
         let values = &output
             .activities
             .get(&a.id)
-            .ok_or(EngineError::InvalidInput("activity missing from the result"))?
+            .ok_or(EngineError::InvalidInput(
+                "activity missing from the result",
+            ))?
             .values;
         let kind = kind_of(a);
         setups.push(Setup {
@@ -193,7 +204,7 @@ pub(in crate::cpm) fn level(
                 values.total_float,
                 a.id,
             ),
-            uses: uses(input, a),
+            uses: uses_of(input, mine.iter().copied()),
             theirs,
             last_exception: models[index].exceptions.keys().next_back().copied(),
         });
@@ -212,6 +223,20 @@ pub(in crate::cpm) fn level(
     let placed = place(ctx, plain, &setups, &mut pool);
     ctx.level = None;
     let (leveled, earliest) = placed?;
+    let warnings = record(ctx, &setups, (&leveled, &earliest), output);
+    output.leveling = Some(LevelingReport { warnings });
+    Ok(())
+}
+
+/// Writes each activity's leveled dates into `output`, and returns the
+/// calendar warnings (item 16).
+fn record(
+    ctx: &Context<'_>,
+    setups: &[Setup<'_>],
+    (leveled, earliest): (&[Option<Dates>], &[Option<DateTime>]),
+    output: &mut ScheduleResult,
+) -> Vec<CalendarWarning> {
+    let input = ctx.input;
     let mut warnings = Vec::new();
     for (i, a) in ctx.graph.activities.iter().enumerate() {
         let setup = &setups[i];
@@ -242,8 +267,7 @@ pub(in crate::cpm) fn level(
             }
         }
     }
-    output.leveling = Some(LevelingReport { warnings });
-    Ok(())
+    warnings
 }
 
 /// Each activity's leveled dates and the earliest start it was placed from,
@@ -395,7 +419,9 @@ fn search_end(
     let end = latest
         .date()
         .checked_add_days(1 + 7)
-        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))?;
+        .ok_or(EngineError::Calendar(
+            totalfloat_calendar::CalendarError::OutOfRange,
+        ))?;
     midnight(end)
 }
 
@@ -413,7 +439,9 @@ fn refusal(
         .calendar
         .prev_work_instant(end)?
         .checked_add(Minutes(-1))
-        .ok_or(EngineError::Calendar(totalfloat_calendar::CalendarError::OutOfRange))?;
+        .ok_or(EngineError::Calendar(
+            totalfloat_calendar::CalendarError::OutOfRange,
+        ))?;
     match mover.fits(last, profile, pool)? {
         Err(misfit) => Ok(EngineError::NoRoom {
             activity,

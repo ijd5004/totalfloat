@@ -15,7 +15,11 @@ fn leveling_of(s: &Schedule, pool: &Pool<'_>, id: u64) -> WorkCalendar {
     let theirs: Vec<&Calendar> = resource_calendars(s, activity, pool)
         .into_values()
         .collect();
-    WorkCalendar::new(&leveling_calendar(&s.calendars[&activity.calendar], &theirs)).unwrap()
+    WorkCalendar::new(&leveling_calendar(
+        &s.calendars[&activity.calendar],
+        &theirs,
+    ))
+    .unwrap()
 }
 
 /// The first working minute at or after `from` and before `end` at which
@@ -125,10 +129,7 @@ fn a_curve_makes_a_later_minute_fit() {
     let window = (at("2026-01-05 08:00"), at("2026-01-20 00:00"));
     let found = mover.search(window, &profile, &mut pool).unwrap();
     assert_eq!(found, Some(at("2026-01-05 12:00")));
-    assert_eq!(
-        found,
-        minute_by_minute(&mover, window, &profile, &mut pool)
-    );
+    assert_eq!(found, minute_by_minute(&mover, window, &profile, &mut pool));
 }
 
 /// TF-043, item 13: the search tries no minute at or after its end.
@@ -155,9 +156,15 @@ fn the_search_stops_at_its_end() {
     // Two units an hour on a resource with one doesn't fit at a day's
     // start; started at noon, it puts eight units on each of two days.
     assert_eq!(found, Some(at("2026-01-05 12:00")));
-    assert_eq!(found, minute_by_minute(&mover, window, &Profile::default(), &mut pool));
+    assert_eq!(
+        found,
+        minute_by_minute(&mover, window, &Profile::default(), &mut pool)
+    );
     let early = (at("2026-01-05 08:00"), at("2026-01-05 12:00"));
-    assert_eq!(mover.search(early, &Profile::default(), &mut pool).unwrap(), None);
+    assert_eq!(
+        mover.search(early, &Profile::default(), &mut pool).unwrap(),
+        None
+    );
 }
 
 /// A curve, a typed spread or none.

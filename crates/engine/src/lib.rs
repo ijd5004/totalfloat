@@ -39,9 +39,9 @@ mod provenance;
 mod result;
 mod spread;
 
-pub use level::{CalendarWarning, LevelingReport};
 pub use explain::{ExplainError, ExplainStep, Explanation, RENDERED_ENDS, explain};
 pub use level::capacity::{period_limit, resource_limit};
+pub use level::{CalendarWarning, LevelingReport};
 pub use provenance::{DateField, DateProvenance};
 pub use result::{ActivityResult, ChainLink, ProjectResult, ScheduleResult};
 pub use spread::{

@@ -44,9 +44,15 @@ fn the_second_activity_waits_for_the_resource() {
     crewed(&mut s, 1, 8, 1.0);
     crewed(&mut s, 2, 8, 1.0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 1), dates("2026-01-05 08:00", "2026-01-05 16:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
     // Tuesday 08:00 is also a start at the day's start on its calendar.
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
     // The plain CPM dates don't change (item 1).
     let plain = schedule(&s, &s.project.options).unwrap();
     assert_eq!(
@@ -70,10 +76,16 @@ fn a_start_inside_a_day_where_no_work_ends() {
     task(&mut s, 3, 8);
     link(&mut s, 1, 1, 3, RelationshipType::FinishToStart, 0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 1), dates("2026-01-05 08:00", "2026-01-06 12:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-05 08:00", "2026-01-06 12:00")
+    );
     // Any start Monday puts 8 units on Tuesday, which has room for 6. From
     // Tuesday 10:00 it puts 6 on Tuesday, 8 on Wednesday and 2 on Thursday.
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 10:00", "2026-01-08 10:00"));
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 10:00", "2026-01-08 10:00")
+    );
 }
 
 /// TF-043, item 6: the order is late start, then total float, then ID.
@@ -125,7 +137,10 @@ fn two_resources_on_one_activity_are_checked_together() {
     assign(&mut s, 3, 3, Some(1), 8.0);
     assign(&mut s, 4, 3, Some(2), 8.0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 3), dates("2026-01-07 08:00", "2026-01-07 16:00"));
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-07 08:00", "2026-01-07 16:00")
+    );
 }
 
 /// TF-043, item 10: a limit that rises during the project.
@@ -144,7 +159,10 @@ fn a_limit_that_rises() {
     // Wednesday.
     crewed(&mut s, 2, 8, 3.0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 13:20", "2026-01-07 13:20"));
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 13:20", "2026-01-07 13:20")
+    );
 }
 
 /// TF-043, item 8: an activity starts at its own calendar's first working
@@ -164,8 +182,14 @@ fn a_start_at_a_day_s_start_on_the_activity_s_calendar() {
     task(&mut s, 2, 10).calendar = CalendarId(3);
     assign(&mut s, 2, 2, Some(1), 8.0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 1), dates("2026-01-05 07:00", "2026-01-05 17:00"));
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 07:00", "2026-01-06 17:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-05 07:00", "2026-01-05 17:00")
+    );
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 07:00", "2026-01-06 17:00")
+    );
 }
 
 /// TF-043, items 3 and 6: movable work is fitted around the demand of work
@@ -183,8 +207,14 @@ fn movable_work_is_fitted_around_work_in_progress() {
     a1.status = ActivityStatus::InProgress;
     a1.actual_start = Some(at("2026-01-02 08:00"));
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 1), dates("2026-01-05 08:00", "2026-01-05 16:00"));
-    assert_eq!(leveled(&r, 2), dates("2026-01-06 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, items 2 and 3: leveling doesn't move a mandatory date, and links
@@ -196,14 +226,23 @@ fn a_mandatory_date_doesn_t_move() {
     crewed(&mut s, 1, 8, 1.0);
     task(&mut s, 3, 8);
     crewed(&mut s, 2, 8, 1.0);
-    s.activities.get_mut(&ActivityId(2)).unwrap().primary_constraint = Some(Constraint {
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
         kind: ConstraintType::MandatoryStart,
         date: Some(at("2026-01-05 08:00")),
     });
     link(&mut s, 1, 3, 2, RelationshipType::FinishToStart, 0);
     let r = level(&s).unwrap();
-    assert_eq!(leveled(&r, 2), dates("2026-01-05 08:00", "2026-01-05 16:00"));
-    assert_eq!(leveled(&r, 1), dates("2026-01-06 08:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, item 3: a milestone follows a delayed predecessor.
@@ -217,7 +256,10 @@ fn a_milestone_follows_a_delayed_predecessor() {
     link(&mut s, 1, 2, 3, RelationshipType::FinishToStart, 0);
     let r = level(&s).unwrap();
     assert_eq!(leveled(&r, 2).1, at("2026-01-06 16:00"));
-    assert_eq!(leveled(&r, 3), dates("2026-01-06 16:00", "2026-01-06 16:00"));
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-06 16:00", "2026-01-06 16:00")
+    );
 }
 
 /// TF-043, item 7: a start-to-start link with a negative lag reads its
@@ -232,7 +274,10 @@ fn a_start_to_start_link_with_a_negative_lag() {
     link(&mut s, 1, 2, 3, RelationshipType::StartToStart, -4);
     let r = level(&s).unwrap();
     assert_eq!(leveled(&r, 2).0, at("2026-01-06 08:00"));
-    assert_eq!(leveled(&r, 3), dates("2026-01-05 12:00", "2026-01-06 12:00"));
+    assert_eq!(
+        leveled(&r, 3),
+        dates("2026-01-05 12:00", "2026-01-06 12:00")
+    );
 }
 
 /// TF-043, item 13: an activity that fits at no working minute refuses the
@@ -271,7 +316,10 @@ fn a_seven_day_activity_with_a_five_day_resource_skips_the_weekend() {
         r.activities[&ActivityId(1)].values.early_finish,
         Some(at("2026-01-11 16:00"))
     );
-    assert_eq!(leveled(&r, 1), dates("2026-01-09 08:00", "2026-01-13 16:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-09 08:00", "2026-01-13 16:00")
+    );
     assert_eq!(
         r.leveling.unwrap().warnings,
         [CalendarWarning {
@@ -302,7 +350,10 @@ fn a_mandatory_start_on_the_resource_s_day_off() {
         r.activities[&ActivityId(1)].values.early_start,
         Some(at("2026-01-10 08:00"))
     );
-    assert_eq!(leveled(&r, 1), dates("2026-01-12 08:00", "2026-01-12 16:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-12 08:00", "2026-01-12 16:00")
+    );
     let warnings = r.leveling.unwrap().warnings;
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].first_day, day("2026-01-10"));
@@ -325,7 +376,10 @@ fn in_progress_work_skips_the_resource_s_days_off() {
         r.activities[&ActivityId(1)].values.remaining_early_finish,
         Some(at("2026-01-10 16:00"))
     );
-    assert_eq!(leveled(&r, 1), dates("2026-01-09 08:00", "2026-01-12 16:00"));
+    assert_eq!(
+        leveled(&r, 1),
+        dates("2026-01-09 08:00", "2026-01-12 16:00")
+    );
     assert_eq!(r.leveling.unwrap().warnings[0].first_day, day("2026-01-10"));
 }
 
@@ -334,10 +388,8 @@ fn in_progress_work_skips_the_resource_s_days_off() {
 #[test]
 fn a_leveling_calendar_with_no_working_time_is_refused() {
     let mut s = project();
-    s.calendars.insert(
-        CalendarId(3),
-        calendar(3, "Weekends", &[0, 6], (8, 16)),
-    );
+    s.calendars
+        .insert(CalendarId(3), calendar(3, "Weekends", &[0, 6], (8, 16)));
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
     crewed(&mut s, 1, 8, 1.0);
     s.activities.get_mut(&ActivityId(1)).unwrap().calendar = CalendarId(3);
@@ -464,8 +516,11 @@ proptest! {
         }
         for (resource, day, units) in profile.days() {
             let limit = pool.limit(resource, day).unwrap();
+            // Units summed in another order than placement's can differ in
+            // the last bits, which decides a total of exactly half a
+            // hundredth over the limit.
             prop_assert!(
-                super::capacity::rounded(units) <= super::capacity::rounded(limit),
+                super::capacity::rounded(units - 1e-9) <= super::capacity::rounded(limit),
                 "{resource:?} on {day}: {units} over {limit}"
             );
         }
