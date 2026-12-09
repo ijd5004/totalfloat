@@ -55,6 +55,9 @@ describe("the waterfall", () => {
     expect(finishesOf(project)).toEqual({ from: 0, to: 1 });
     const undated = { ...project, finish: { ...project.finish, calculated_to: null } };
     expect(finishesOf(undated).to).toBeNull();
+    // A finish past every step's date, with no residual row to reach it, is still on the scale.
+    const past = { ...project, finish: { ...project.finish, residual_hours: 0, calculated_to: "2026-01-19 17:00" } };
+    expect(finishesOf(past)).toEqual({ from: 0, to: 1 });
   });
 
   it("shows a step with edits or movement, and leaves out one with neither", () => {

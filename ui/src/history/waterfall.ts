@@ -101,7 +101,14 @@ function scaleOf(project: ProjectAttribution): { rows: Row[]; share: (date: stri
     const after = project.finish.calculated_to ?? null;
     rows.push({ kind: "residual", edits: null, hours: residual, before: project.finish.replayed ?? before, after, way: wayOf(residual) });
   }
-  const known = rows.flatMap((row) => [minutesOf(row.before), minutesOf(row.after)]).filter((m): m is number => m !== null);
+  // Both finishes compared are on the scale, as the steps' dates may not reach them.
+  const known = [
+    ...rows.flatMap((row) => [row.before, row.after]),
+    project.finish.calculated_from,
+    project.finish.calculated_to,
+  ]
+    .map(minutesOf)
+    .filter((m): m is number => m !== null);
   const low = known.length ? Math.min(...known) : 0;
   const high = known.length ? Math.max(...known) : 0;
   const span = high - low;

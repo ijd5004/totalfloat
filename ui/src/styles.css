@@ -2441,6 +2441,7 @@ button.inspector-value.refused {
  * red, earlier is green, no change a graphite tick; the words say the same.
  * Steps with no edits and no movement aren't shown. */
 .why-finish {
+  container: why / inline-size;
   /* Label and movement columns, shared by the steps and their ranked changes. */
   --why-label: minmax(104px, 260px);
   --why-effect: minmax(84px, 110px);
@@ -2510,6 +2511,22 @@ button.inspector-value.refused {
   font-size: 11px;
   white-space: nowrap;
 }
+/* The two finish dates, each over its diamond; in a narrow section, or
+ * when they're close, one label says both. */
+.why-joined {
+  display: none;
+}
+@container why (max-width: 600px) {
+  .why-end {
+    display: none;
+  }
+  .why-joined {
+    display: block;
+    right: 0;
+    left: auto !important;
+    transform: none !important;
+  }
+}
 .view-page button.why-row,
 .right-column button.why-row {
   height: auto;
@@ -2539,6 +2556,11 @@ button.why-row:focus-visible {
 }
 .why-label > .why-chevron {
   margin-left: -16px;
+}
+.why-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .why-finish-row .why-label,
 .why-finish-row .why-effect {
@@ -2628,7 +2650,7 @@ button.why-row:focus-visible {
 /* A ranked change: its subject under the step's label, its movement under the step's. */
 .why-change {
   display: grid;
-  grid-template-columns: var(--why-label) var(--why-effect) 1fr;
+  grid-template-columns: var(--why-label) var(--why-effect) 58px minmax(96px, 1fr);
   align-items: baseline;
   column-gap: 10px;
   width: 100%;
@@ -2660,6 +2682,7 @@ button.why-row:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .why-refusal {
+  grid-column: 3 / -1;
   color: var(--muted);
   font-size: 11px;
 }

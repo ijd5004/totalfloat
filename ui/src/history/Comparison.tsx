@@ -145,7 +145,7 @@ export function Comparison({
                   return (
                     <li key={changed.code}>
                       <button type="button" className="history-activity" onClick={() => select(code, changed.code)}>
-                        <Named code={changed.code} name={nameIn(rows, summary, code, changed.code)} />
+                        <Named code={changed.code} name={at >= 0 ? (rows?.name[at] ?? null) : null} />
                         {changed.changes.map((c) => (
                           <span key={c.field}>
                             {fieldWords(c.field)}: {valuePair(c.from, c.to, perDay).join(" → ")}

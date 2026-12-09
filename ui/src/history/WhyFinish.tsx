@@ -72,12 +72,15 @@ const placed = (share: number) => ({ left: percent(share), transform: `translate
 /** A ranked change's subject: each activity's ID, then its name when the schedule shown has it. */
 function Subject({ item, name }: { item: Ranked; name: (id: string) => string | null }) {
   const subject = item.subject;
-  const end = (id: string) => (
-    <>
-      <span className="why-id">{id}</span>
-      {name(id) && <span className="why-name"> {name(id)}</span>}
-    </>
-  );
+  const end = (id: string) => {
+    const named = name(id);
+    return (
+      <>
+        <span className="why-id">{id}</span>
+        {named && <span className="why-name"> {named}</span>}
+      </>
+    );
+  };
   return (
     <span className="why-label">
       {subject.kind === "activity" ? (
@@ -210,23 +213,23 @@ export function WhyFinish({
         {many && <h5>{code}</h5>}
         <div className="why-scale" aria-hidden="true">
           <span className="why-track">
-            {at.from !== null && at.to !== null && Math.abs(at.to - at.from) < 0.3 ? (
-              <span className="why-date" style={placed((at.from + at.to) / 2)}>
-                {fromDate} to {toDate}
-              </span>
-            ) : (
+            {at.from !== null && at.to !== null && Math.abs(at.to - at.from) >= 0.3 && (
               <>
-                {at.from !== null && (
-                  <span className="why-date" style={placed(at.from)}>
-                    {fromDate}
-                  </span>
-                )}
-                {at.to !== null && (
-                  <span className="why-date" style={placed(at.to)}>
-                    {toDate}
-                  </span>
-                )}
+                <span className="why-date why-end" style={placed(at.from)}>
+                  {fromDate}
+                </span>
+                <span className="why-date why-end" style={placed(at.to)}>
+                  {toDate}
+                </span>
               </>
+            )}
+            {(at.from !== null || at.to !== null) && (
+              <span
+                className={`why-date${at.from !== null && at.to !== null && Math.abs(at.to - at.from) >= 0.3 ? " why-joined" : ""}`}
+                style={placed(((at.from ?? at.to ?? 0) + (at.to ?? at.from ?? 0)) / 2)}
+              >
+                {[...new Set([fromDate, toDate].filter(Boolean))].join(" to ")}
+              </span>
             )}
           </span>
         </div>
@@ -264,7 +267,7 @@ export function WhyFinish({
               <>
                 <span className="why-label">
                   {opens && <Icon name="right" size={12} className="why-chevron" />}
-                  {label}
+                  <span className="why-text">{label}</span>
                 </span>
                 <span className={`why-effect why-${bar.way}`}>{movedWords(bar.hours, perDay)}</span>
                 <span className="why-edits">{bar.edits ? (bar.edits === 1 ? "1 edit" : `${bar.edits} edits`) : ""}</span>

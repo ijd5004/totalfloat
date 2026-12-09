@@ -108,6 +108,19 @@ describe("why the finish moved", () => {
     expect(within(must(rows[1])).getByRole("button").getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("names the two finishes over the scale, once when they're the same", async () => {
+    const { show } = await section();
+    await show(true);
+    const dates = () => [...document.querySelectorAll(".why-date")].map((d) => d.textContent);
+    expect(dates()).toEqual(["13 Jan 26", "16 Jan 26", "13 Jan 26 to 16 Jan 26"]);
+    const still = attribution();
+    must(still.projects[0]).finish.calculated_to = "2026-01-13 17:00";
+    cleanup();
+    const same = await section(still);
+    await same.show(true);
+    expect(dates()).toEqual(["13 Jan 26"]);
+  });
+
   it("shows the residual and what wasn't carried only when there are any", async () => {
     const { show } = await section();
     await show(true);
