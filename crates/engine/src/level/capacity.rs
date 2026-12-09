@@ -271,8 +271,8 @@ pub(crate) type Demand = BTreeMap<(Date, ResourceId), f64>;
 
 /// The demand of `uses` with the activity from `start` to `finish`, each
 /// spread by day on `calendar`, its leveling calendar, in place of the
-/// calendar TF-039 gives it (TF-043, item 11). Days before the data date are
-/// left out.
+/// calendar TF-039 gives it (TF-043, item 11). Days before the data date,
+/// and days with no units, are left out.
 ///
 /// # Errors
 ///
@@ -296,7 +296,7 @@ pub(crate) fn demand(
             calendar,
             Period::Day,
         )? {
-            if first.is_some_and(|first| day.start < first) {
+            if first.is_some_and(|first| day.start < first) || day.units.abs() <= NONE {
                 continue;
             }
             *demand.entry((day.start, one.resource)).or_default() += day.units;

@@ -58,6 +58,8 @@ fn a_rate_taking_effect_mid_day_limits_the_rest_of_the_day() {
     let r = resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
     r.rates
         .push(rate(11, Some(at("2026-01-06 12:00")), Some(2.0)));
+    task(&mut s, 1, 8);
+    assign(&mut s, 1, 1, Some(1), 8.0);
     let mut pool = pool(&s);
     let r1 = ResourceId(1);
     assert_eq!(pool.limit(r1, day("2026-01-05")), Some(8.0));
@@ -143,9 +145,10 @@ fn demand_follows_a_curve_and_a_typed_spread() {
         ..TypedSpread::default()
     });
     let demand = demand_of(&s, 1, "2026-01-05 08:00", "2026-01-06 16:00");
+    // Tuesday gets none of the curve's units, so it isn't listed.
     let curve = days_of(&demand, 1);
-    assert_eq!(curve.len(), 2);
-    assert!(close(curve[0].1, 16.0) && close(curve[1].1, 0.0), "{curve:?}");
+    assert_eq!(curve.len(), 1);
+    assert!(close(curve[0].1, 16.0), "{curve:?}");
     let typed = days_of(&demand, 2);
     assert!(close(typed[0].1, 12.0) && close(typed[1].1, 4.0), "{typed:?}");
 }
@@ -194,6 +197,8 @@ fn two_resources_are_checked_together() {
 fn demand_and_limit_compare_at_hundredths() {
     let mut s = project();
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut s, 1, 8);
+    assign(&mut s, 1, 1, Some(1), 8.0);
     let mut pool = pool(&s);
     let monday = day("2026-01-05");
     let r1 = ResourceId(1);
@@ -219,6 +224,8 @@ fn demand_and_limit_compare_at_hundredths() {
 fn a_day_with_no_units_needs_no_room() {
     let mut s = project();
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut s, 1, 8);
+    assign(&mut s, 1, 1, Some(1), 8.0);
     let mut pool = pool(&s);
     let monday = day("2026-01-05");
     let mut profile = Profile::default();

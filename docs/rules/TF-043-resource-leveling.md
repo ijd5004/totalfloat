@@ -108,7 +108,7 @@ Leveling then moves dates for a reason the activity's own calendar doesn't show,
 
 ## Tests
 
-Leveling isn't implemented yet, so no test is written from this rule. The implementation issues under [#51](https://github.com/ijd5004/totalfloat/issues/51) add tests beside the engine's, such as `crates/engine/src/tests.rs`, and list them here.
+- `crates/engine/src/level/capacity_tests.rs`: a day's limit, with a rate taking effect during the day, no maximum, and a day the resource's calendar doesn't work (item 10); demand by a curve and a typed spread, with days before the data date left out (item 11); two resources checked together, a day with no units, and the comparison at hundredths (item 12); the leveling calendar of a seven-day activity with a five-day resource, the activity's own hours on the days left, a resource with no calendar of its own, a holiday on the resource's calendar, and a role-only assignment (item 9); and a property test that an activity's demand sums to its remaining units and puts none on a day its resource doesn't work (items 9 and 11).
 
 ## Differences
 
