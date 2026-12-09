@@ -368,14 +368,14 @@ fn record(
         result.leveled_start = Some(dates.start);
         result.leveled_finish = Some(dates.finish);
         let local = |id| input.activities.contains_key(&id);
-        result.provenance.insert(
-            DateField::LeveledStart,
-            leveled_cause(dates.start_cause.clone(), &local),
-        );
-        result.provenance.insert(
-            DateField::LeveledFinish,
-            leveled_cause(dates.finish_cause.clone(), &local),
-        );
+        let own = &input.calendars[&ctx.calendar_ids[i]];
+        for (field, cause) in [
+            (DateField::LeveledStart, &dates.start_cause),
+            (DateField::LeveledFinish, &dates.finish_cause),
+        ] {
+            let cause = blame(leveled_cause(cause.clone(), &local), own, &setup.theirs);
+            result.provenance.insert(field, cause);
+        }
         if a.status == ActivityStatus::Completed {
             continue;
         }
@@ -703,6 +703,35 @@ fn delay(
         finish_cause,
     };
     Ok((dates, over))
+}
+
+/// `cause`, with a move to working time that the activity's own calendar
+/// didn't make put down to the first resource calendar, in resource ID
+/// order, with no working time that day: the leveling calendar made it
+/// (item 9).
+fn blame(
+    cause: DateProvenance,
+    own: &Calendar,
+    theirs: &BTreeMap<ResourceId, &Calendar>,
+) -> DateProvenance {
+    let DateProvenance::CalendarAdjustment {
+        unadjusted,
+        calendar,
+        cause,
+    } = cause
+    else {
+        return cause;
+    };
+    let day = unadjusted.date();
+    let off = theirs
+        .values()
+        .find(|c| shifts_on(c, day).is_empty())
+        .filter(|_| calendar == own.id && !shifts_on(own, day).is_empty());
+    DateProvenance::CalendarAdjustment {
+        unadjusted,
+        calendar: off.map_or(calendar, |c| c.id),
+        cause,
+    }
 }
 
 /// The placed activities using each resource on each day.

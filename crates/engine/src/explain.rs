@@ -345,7 +345,8 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
             }
         }
         DateProvenance::LateStartReached { resource, day } => format!(
-            "reached its late start with no room: resource {} is over its limit on {day}",
+            "fit at no working minute up to its late start: resource {} is over its limit on \
+             {day}",
             names.resource(*resource)
         ),
         DateProvenance::CalendarAdjustment {

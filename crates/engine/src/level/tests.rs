@@ -932,6 +932,28 @@ fn an_as_late_as_possible_floor_reads_plain_dates() {
     );
 }
 
+/// TF-043, items 9 and 18: a start moved off the resource's day off puts
+/// the move down to the resource's calendar.
+#[test]
+fn a_move_off_a_resource_s_day_off_names_its_calendar() {
+    let mut s = project();
+    s.project.planned_start = Some(at("2026-01-10 08:00"));
+    s.project.data_date = s.project.planned_start;
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    s.activities.get_mut(&ActivityId(1)).unwrap().calendar = SEVEN_DAY;
+    let r = level(&s).unwrap();
+    assert_eq!(leveled(&r, 1).0, at("2026-01-12 08:00"));
+    assert_eq!(
+        r.activities[&ActivityId(1)].provenance[&DateField::LeveledStart],
+        DateProvenance::CalendarAdjustment {
+            unadjusted: at("2026-01-10 08:00"),
+            calendar: FIVE_DAY,
+            cause: Box::new(DateProvenance::DataDate),
+        }
+    );
+}
+
 /// TF-043, item 18: a leveled start held by one activity on the resource.
 #[test]
 fn a_leveled_start_held_by_one_activity() {
@@ -1030,8 +1052,8 @@ fn a_time_limited_start_at_the_late_start() {
     assert_eq!(
         lines,
         [
-            "A2 leveled start 2026-01-05 08:00: reached its late start with no room: resource R1 \
-          is over its limit on 2026-01-05"
+            "A2 leveled start 2026-01-05 08:00: fit at no working minute up to its late start: \
+         resource R1 is over its limit on 2026-01-05"
         ]
     );
 }
