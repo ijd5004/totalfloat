@@ -232,16 +232,27 @@ pub(in crate::cpm) fn level(
     });
     let placed = place(ctx, plain, &setups, &mut pool);
     ctx.level = None;
-    let (mut leveled, mut earliest) = placed?;
-    // Spans are measured from the work they span (item 4), from their
-    // leveled start.
+    let (leveled, earliest) = placed?;
+    finish(ctx, plain, &setups, (leveled, earliest), output)
+}
+
+/// Measures spans from the leveled dates of the work they span (item 4),
+/// and writes the leveled dates, level float, the project's leveled finish
+/// and the report into `output`.
+fn finish(
+    ctx: &Context<'_>,
+    plain: &[Dates],
+    setups: &[Setup<'_>],
+    (mut leveled, mut earliest): Placed,
+    output: &mut ScheduleResult,
+) -> Result<(), EngineError> {
     ctx.measure_leveled_spans(&mut leveled, plain)?;
     for (i, setup) in setups.iter().enumerate() {
         if setup.kind == Kind::Span {
             earliest[i] = leveled[i].as_ref().map(|d| d.start);
         }
     }
-    let warnings = record(ctx, &setups, (&leveled, &earliest), output)?;
+    let warnings = record(ctx, setups, (&leveled, &earliest), output)?;
     output.project.leveled_finish = output
         .activities
         .values()
