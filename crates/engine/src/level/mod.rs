@@ -37,7 +37,8 @@ pub struct Overload {
 pub struct OverloadUse {
     /// The activity.
     pub activity: ActivityId,
-    /// Its units on the resource that day, to hundredths.
+    /// Its units on the resource that day, to hundredths. Each is rounded
+    /// on its own, so they can differ from the demand in the last hundredth.
     pub units: f64,
     /// Why leveling left it there; `None` for work leveling placed where it
     /// fit.

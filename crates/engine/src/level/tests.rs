@@ -483,12 +483,14 @@ fn a_leveling_calendar_with_no_working_time_is_refused() {
 fn leveling_several_projects_is_refused() {
     let s = project();
     let mut options = s.project.options.clone();
-    options.leveling = Leveling::ResourceLimited;
     let other = project_with_id(2);
-    assert!(matches!(
-        crate::schedule_with_projects(&s, &options, &[s.clone(), other]),
-        Err(EngineError::Unsupported(_))
-    ));
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        options.leveling = leveling;
+        assert!(matches!(
+            crate::schedule_with_projects(&s, &options, &[s.clone(), other.clone()]),
+            Err(EngineError::Unsupported(_))
+        ));
+    }
 }
 
 /// TF-043: leveling one of several projects open together is refused until

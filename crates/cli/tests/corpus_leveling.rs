@@ -1,5 +1,6 @@
-//! On every corpus project with resource limits: resource-limited leveling
-//! either levels it or refuses it with a named reason (TF-043). Skips when
+//! On every corpus project with resource limits: leveling, under both
+//! values, either levels it or refuses it with a named reason, and
+//! time-limited leveling never refuses for room (TF-043). Skips when
 //! `TOTALFLOAT_CORPUS` is unset.
 
 #![allow(clippy::unwrap_used, reason = "test")]
@@ -8,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use totalfloat_engine::{EngineError, schedule};
-use totalfloat_model::{ActivityType, Leveling, Schedule};
+use totalfloat_engine::{EngineError, ScheduleResult, schedule};
+use totalfloat_model::{ActivityStatus, ActivityType, ConstraintType, Leveling, Schedule};
 
 /// Whether some assigned resource has a maximum units per hour.
 fn has_limits(schedule: &Schedule) -> bool {
@@ -31,6 +32,46 @@ fn reason(error: &EngineError) -> String {
     }
 }
 
+/// What holds for every leveled project: every activity has leveled dates,
+/// no plain CPM date changes (TF-043, item 1), work leveling may move starts
+/// no earlier than its early start, and the project finishes no earlier than
+/// its plain CPM finish.
+fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &ScheduleResult) {
+    for (id, activity) in &result.activities {
+        // Work leveling may move (TF-043, item 2) only waits. Work that may
+        // not move can start earlier than its plain start, where a finish
+        // date or link counts its start back on a leveling calendar with
+        // fewer working days (item 9).
+        let a = &project.activities[id];
+        let movable = a.status == ActivityStatus::NotStarted
+            && matches!(
+                a.activity_type,
+                ActivityType::TaskDependent | ActivityType::ResourceDependent
+            )
+            && !a.primary_constraint.is_some_and(|c| {
+                matches!(
+                    c.kind,
+                    ConstraintType::MandatoryStart | ConstraintType::MandatoryFinish
+                )
+            });
+        assert!(
+            activity.leveled_start.is_some(),
+            "file {index}: a leveled start for every activity"
+        );
+        assert_eq!(activity.values, plain.activities[id].values);
+        if movable {
+            assert!(
+                activity.leveled_start >= activity.values.early_start,
+                "file {index}: a leveled start before its early start"
+            );
+        }
+    }
+    assert!(
+        result.project.leveled_finish >= plain.project.network_finish,
+        "file {index}: leveling finished the project before its CPM finish"
+    );
+}
+
 #[test]
 fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
     let Some(root) = std::env::var_os("TOTALFLOAT_CORPUS") else {
@@ -44,7 +85,10 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
         }
     }
     files.sort();
-    let (mut leveled, mut refused) = (0, BTreeMap::<String, usize>::new());
+    let (mut leveled, mut refused) = (
+        BTreeMap::<String, usize>::new(),
+        BTreeMap::<String, usize>::new(),
+    );
     for (index, file) in files.iter().enumerate() {
         let Ok(raw) = totalfloat_xer::raw::read(std::fs::read(file).unwrap()) else {
             continue;
@@ -57,63 +101,53 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
             let Ok(plain) = schedule(&project, &options) else {
                 continue;
             };
-            let mut options = options;
-            // Time-limited leveling never refuses for room: work that fits
-            // nowhere goes at its late start (TF-043, item 14).
-            options.leveling = Leveling::TimeLimited;
-            let limited = schedule(&project, &options)
-                .unwrap_or_else(|e| panic!("file {index}: time-limited leveling refused: {e}"));
-            let over = limited.leveling.map_or(0, |l| l.overloads.len());
-            eprintln!("file {index}: time-limited leaves {over} resource days over");
-            options.leveling = Leveling::ResourceLimited;
-            let began = Instant::now();
-            let result = schedule(&project, &options);
-            let took = began.elapsed();
-            match result {
-                Ok(result) => {
-                    leveled += 1;
-                    for (id, activity) in &result.activities {
-                        let spans = matches!(
-                            project.activities[id].activity_type,
-                            ActivityType::LevelOfEffort | ActivityType::WbsSummary
+            for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+                let mut options = options.clone();
+                options.leveling = leveling;
+                let began = Instant::now();
+                let result = schedule(&project, &options);
+                let took = began.elapsed();
+                match result {
+                    Ok(result) => {
+                        *leveled.entry(format!("{leveling:?}")).or_default() += 1;
+                        check(index, &project, &plain, &result);
+                        let report = result.leveling.unwrap_or_default();
+                        eprintln!(
+                            "file {index}: {leveling:?} leveled {} activities in {took:.1?}, \
+                             {} resource days over, {} calendar warnings",
+                            result.activities.len(),
+                            report.overloads.len(),
+                            report.warnings.len()
+                        );
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "file {index}: {leveling:?} refused in {took:.1?}: {}",
+                            reason(&error)
+                        );
+                        // Time-limited leveling never refuses for room: work
+                        // that fits nowhere goes at its late start (TF-043,
+                        // item 14).
+                        assert!(
+                            !(leveling == Leveling::TimeLimited
+                                && matches!(error, EngineError::NoRoom { .. })),
+                            "file {index}: time-limited leveling refused for room"
                         );
                         assert!(
-                            activity.leveled_start.is_some(),
-                            "file {index}: a leveled start for every activity"
+                            !matches!(error, EngineError::InvalidInput(_)),
+                            "file {index}: leveling failed without a named reason: {error}"
                         );
-                        // Leveling changes no plain CPM date (TF-043, item 1).
-                        assert_eq!(activity.values, plain.activities[id].values);
-                        if !spans {
-                            assert!(
-                                activity.leveled_start >= activity.values.early_start,
-                                "file {index}: a leveled start before its early start"
-                            );
-                        }
+                        *refused
+                            .entry(format!("{leveling:?}: {}", reason(&error)))
+                            .or_default() += 1;
                     }
-                    assert!(
-                        result.project.leveled_finish >= plain.project.network_finish,
-                        "file {index}: leveling finished the project before its CPM finish"
-                    );
-                    eprintln!(
-                        "file {index}: leveled {} activities in {took:.1?}, {} calendar warnings",
-                        result.activities.len(),
-                        result.leveling.map_or(0, |l| l.warnings.len())
-                    );
-                }
-                Err(error) => {
-                    eprintln!("file {index}: refused in {took:.1?}: {}", reason(&error));
-                    assert!(
-                        !matches!(error, EngineError::InvalidInput(_)),
-                        "file {index}: leveling failed without a named reason: {error}"
-                    );
-                    *refused.entry(reason(&error)).or_default() += 1;
                 }
             }
         }
     }
-    eprintln!("leveled {leveled} projects; refused {refused:?}");
+    eprintln!("leveled {leveled:?}; refused {refused:?}");
     assert!(
-        leveled + refused.values().sum::<usize>() > 0,
+        leveled.values().sum::<usize>() + refused.values().sum::<usize>() > 0,
         "the corpus has projects with resource limits"
     );
 }

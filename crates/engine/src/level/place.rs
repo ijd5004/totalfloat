@@ -246,6 +246,7 @@ fn finish(
         mut leveled,
         mut earliest,
         over,
+        profile,
     } = placed;
     ctx.measure_leveled_spans(&mut leveled, plain)?;
     for (i, setup) in setups.iter().enumerate() {
@@ -259,7 +260,7 @@ fn finish(
         .values()
         .filter_map(|a| a.leveled_finish)
         .max();
-    let overloads = overloads(ctx, (setups, level), (&leveled, &over), pool)?;
+    let overloads = overloads(ctx, (setups, level), (&leveled, &over), (profile, pool))?;
     output.leveling = Some(LevelingReport {
         overloads,
         warnings,
@@ -273,7 +274,7 @@ fn overloads(
     ctx: &Context<'_>,
     (setups, level): (&[Setup<'_>], &LevelCalendars),
     (leveled, over): (&[Option<Dates>], &[bool]),
-    pool: &mut Pool<'_>,
+    (mut profile, pool): (Profile, &mut Pool<'_>),
 ) -> Result<Vec<Overload>, EngineError> {
     let data_date = ctx.input.project.data_date;
     let mut users: BTreeMap<(ResourceId, Date), Vec<OverloadUse>> = BTreeMap::new();
@@ -288,22 +289,24 @@ fn overloads(
         let span = (dates.start, dates.finish.max(dates.start));
         let units = demand(&setup.uses, span, level.calendar(i), data_date)
             .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+        // Spans weren't placed; their demand joins the placed demand here.
+        if setup.kind == Kind::Span {
+            profile.add(&units);
+        }
+        // In ID order, since the graph holds activities in ID order.
         for ((day, resource), units) in units {
-            // In ID order, since the graph holds activities in ID order.
-            let using = users.entry((resource, day)).or_default();
-            match using.last_mut() {
-                Some(last) if last.activity == a.id => last.units += units,
-                _ => using.push(OverloadUse {
-                    activity: a.id,
-                    units,
-                    held,
-                }),
-            }
+            users.entry((resource, day)).or_default().push(OverloadUse {
+                activity: a.id,
+                units,
+                held,
+            });
         }
     }
     let mut overloads = Vec::new();
     for ((resource, day), using) in users {
-        let demand: f64 = using.iter().map(|u| u.units).sum();
+        // Totals as placement summed them, so the report and the fit checks
+        // agree at a hundredth's edge.
+        let demand = profile.on(resource, day);
         let Some(limit) = pool.limit(resource, day) else {
             continue;
         };
@@ -397,6 +400,8 @@ struct Placed {
     /// Under `time_limited`, placed at its late start, or its later earliest
     /// start, over a limit (item 14).
     over: Vec<bool>,
+    /// The demand placed, summed in the order the fit checks read it.
+    profile: Profile,
 }
 
 /// Places every activity but spans, in order (items 5 to 15).
@@ -513,6 +518,7 @@ fn place(
         leveled,
         earliest,
         over,
+        profile,
     })
 }
 
