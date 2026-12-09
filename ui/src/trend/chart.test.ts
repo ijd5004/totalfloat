@@ -46,6 +46,25 @@ describe("the milestone trend chart", () => {
     expect(must(m1).labelY).toBe(18);
   });
 
+  it("keeps labels within the plot where lines end together at the bottom", () => {
+    const low = threeUpdates();
+    // The finish ends at the lowest forecast, with M1 and M2 there too.
+    for (const point of must(low.projects[0]).points) {
+      point.milestones = [
+        { code: "M1", date: "2026-01-01 08:00", total_float_hours: 0 },
+        { code: "M2", date: "2026-01-01 08:00", total_float_hours: 0 },
+      ];
+    }
+    must(must(low.projects[0]).points[2]).finish = "2026-01-01 08:00";
+    const ys = chartOf(must(low.projects[0]), ["M1", "M2"], 200, 160)
+      .lines.map((line) => must(line.labelY))
+      .sort((a, b) => a - b);
+    const [a, b, c] = [must(ys[0]), must(ys[1]), must(ys[2])];
+    expect(c).toBeLessThanOrEqual(164);
+    expect(b - a).toBeGreaterThanOrEqual(14);
+    expect(c - b).toBeGreaterThanOrEqual(14);
+  });
+
   it("centres a single point", () => {
     const [finish] = chartOf(must(onePoint().projects[0]), [], 200, 160).lines;
     expect(must(finish).dots).toEqual([

@@ -101,11 +101,20 @@ export function chartOf(project: ProjectTrend, milestones: string[], width: numb
   // below the one above.
   const ends = lines.filter((line) => line.dots.length > 0).sort((a, b) => (a.dots.at(-1)?.y ?? 0) - (b.dots.at(-1)?.y ?? 0));
   let below = -Infinity;
-  for (const line of ends) {
-    const y = Math.max((line.dots.at(-1)?.y ?? 0) + LABEL_DROP, below + LABEL_GAP);
-    line.labelY = round(y);
-    below = y;
+  const placed = ends.map((line) => {
+    below = Math.max((line.dots.at(-1)?.y ?? 0) + LABEL_DROP, below + LABEL_GAP);
+    return below;
+  });
+  // Then up from the bottom, so none goes past the plot's foot.
+  let above = height + LABEL_DROP;
+  for (let k = placed.length - 1; k >= 0; k--) {
+    above = Math.min(placed[k] ?? above, above);
+    placed[k] = above;
+    above -= LABEL_GAP;
   }
+  ends.forEach((line, k) => {
+    line.labelY = round(placed[k] ?? 0);
+  });
   const text = (minutes: number[], dates: string[]) => {
     if (minutes.length === 0) return null;
     const low = Math.min(...minutes);

@@ -849,11 +849,9 @@ mod against_mcp {
             milestones: &[],
             near_critical: None,
         };
-        let expected = crate::trend::handles([("plant.xer", &stored)], options);
-        let mut expected = serde_json::to_value(&expected).unwrap();
-        expected["projects"][0]["points"][0]["source"] =
-            one["projects"][0]["points"][0]["source"].clone();
-        assert_eq!(one, expected);
+        let label = file.display().to_string();
+        let expected = crate::trend::handles([(label.as_str(), &stored)], options);
+        assert_eq!(one, serde_json::to_value(&expected).unwrap());
         assert_eq!(one["projects"][0]["points"].as_array().unwrap().len(), 1);
         for (location, path) in [
             (&store, "/api/1/trend?near_critical=soon"),
