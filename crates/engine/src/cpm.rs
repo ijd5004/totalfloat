@@ -1193,7 +1193,15 @@ pub(crate) fn calculate_reusing(
     )?;
     output.activities = activities;
     if let Some(plain) = plain {
-        level_impl::level(&mut ctx, &plain, &mut output)?;
+        if projects.iter().any(|p| p.project.id != input.project.id) {
+            level_impl::level_together(input, options, (projects, opened_finish), &mut output)?;
+        } else {
+            level_impl::level(&mut [level_impl::Unit {
+                ctx: &mut ctx,
+                plain: &plain,
+                output: &mut output,
+            }])?;
+        }
     }
     let kept = kept.map(|exact| ctx.kept(opened_finish, exact, finish, worked_out));
     Ok((output, kept))

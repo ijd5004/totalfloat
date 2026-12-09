@@ -480,23 +480,8 @@ fn a_leveling_calendar_with_no_working_time_is_refused() {
     );
 }
 
-/// TF-043: leveling several projects isn't implemented yet.
-#[test]
-fn leveling_several_projects_is_refused() {
-    let s = project();
-    let mut options = s.project.options.clone();
-    let other = project_with_id(2);
-    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
-        options.leveling = leveling;
-        assert!(matches!(
-            crate::schedule_with_projects(&s, &options, &[s.clone(), other.clone()]),
-            Err(EngineError::Unsupported(_))
-        ));
-    }
-}
-
-/// TF-043: leveling one of several projects open together is refused until
-/// it levels them as one network, even when only their finish is given.
+/// TF-043, item 19: a project opened with others that aren't loaded, known
+/// only by their finish, is refused: their demand can't be counted.
 #[test]
 fn leveling_with_other_projects_open_is_refused() {
     let mut s = project();
@@ -1089,6 +1074,197 @@ fn a_leveled_finish_moved_out_by_a_resource_calendar() {
     // The plain dates' explanations give no warning.
     let plain = crate::explain(&s, &r, ActivityId(1), DateField::EarlyFinish).unwrap();
     assert_eq!(plain.warnings.len(), 0);
+}
+
+/// Writes `s`'s plain CPM results into its activities, as scheduling
+/// projects together does, so a link from another project can read them.
+fn store(s: &mut Schedule) {
+    let r = schedule(s, &s.project.options).unwrap();
+    for (id, a) in &mut s.activities {
+        a.stored = r.activities[id].values.clone();
+    }
+}
+
+/// Links `pred` in project `from` to `succ` in `s`.
+fn cross_link(s: &mut Schedule, id: u64, (from, pred): (u64, u64), succ: u64) {
+    link(s, id, pred, succ, RelationshipType::FinishToStart, 0);
+    s.relationships
+        .get_mut(&totalfloat_model::RelationshipId(id))
+        .unwrap()
+        .predecessor_project = totalfloat_model::ProjectId(from);
+}
+
+/// Levels `s` opened with `projects`.
+fn level_with(s: &Schedule, projects: &[Schedule]) -> ScheduleResult {
+    let mut options = s.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    crate::schedule_with_projects(s, &options, projects).unwrap()
+}
+
+/// Project 1 with A1 on resource R1, and project 2 with A101 on it.
+fn two_projects() -> (Schedule, Schedule) {
+    let mut p1 = project();
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut p1, 1, 8, 1.0);
+    let mut p2 = project_with_id(2);
+    resource(&mut p2, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut p2, 101, 8);
+    assign(&mut p2, 101, 101, Some(1), 8.0);
+    (p1, p2)
+}
+
+/// TF-043, item 19: two projects opened together share a resource, and work
+/// in one waits for work in the other.
+#[test]
+fn two_projects_share_a_resource() {
+    let (mut p1, mut p2) = two_projects();
+    store(&mut p1);
+    store(&mut p2);
+    let all = [p1.clone(), p2.clone()];
+    let r1 = level_with(&p1, &all);
+    let r2 = level_with(&p2, &all);
+    assert_eq!(
+        leveled(&r1, 1),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
+    assert_eq!(
+        leveled(&r2, 101),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+    // Each project's leveled finish comes from its own work.
+    assert_eq!(r1.project.leveled_finish, Some(at("2026-01-05 16:00")));
+    assert_eq!(r2.project.leveled_finish, Some(at("2026-01-06 16:00")));
+    let (cause, _) = why(&p2, &r2, 101, DateField::LeveledStart);
+    assert_eq!(
+        cause,
+        DateProvenance::ResourceLimit {
+            resource: ResourceId(1),
+            day: day("2026-01-05"),
+            using: vec![ActivityId(1)],
+        }
+    );
+}
+
+/// TF-043, item 19: a link between projects carries a resource delay
+/// upstream through to the other project.
+#[test]
+fn a_link_between_projects_carries_a_delay() {
+    let mut p1 = project();
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut p1, 1, 8, 1.0);
+    crewed(&mut p1, 2, 8, 1.0);
+    store(&mut p1);
+    let mut p2 = project_with_id(2);
+    task(&mut p2, 101, 8);
+    cross_link(&mut p2, 1, (1, 2), 101);
+    store_with(&mut p2, &[p1.clone()]);
+    let all = [p1.clone(), p2.clone()];
+    let r1 = level_with(&p1, &all);
+    let r2 = level_with(&p2, &all);
+    assert_eq!(
+        leveled(&r1, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+    assert_eq!(
+        r2.activities[&ActivityId(101)].values.early_start,
+        Some(at("2026-01-06 08:00"))
+    );
+    assert_eq!(
+        leveled(&r2, 101),
+        dates("2026-01-07 08:00", "2026-01-07 16:00")
+    );
+    let (cause, _) = why(&p2, &r2, 101, DateField::LeveledStart);
+    assert!(matches!(
+        cause.driver(),
+        DateProvenance::Relationship {
+            from: ActivityId(2),
+            from_date: DateField::LeveledFinish,
+            ..
+        }
+    ));
+}
+
+/// [`store`] for a project linked to others.
+fn store_with(s: &mut Schedule, others: &[Schedule]) {
+    let r = crate::schedule_with_projects(s, &s.project.options, others).unwrap();
+    for (id, a) in &mut s.activities {
+        a.stored = r.activities[id].values.clone();
+    }
+}
+
+/// TF-043, item 19: demand from a project that isn't opened isn't counted.
+#[test]
+fn demand_from_a_project_that_isnt_opened_isnt_counted() {
+    let (mut p1, mut p2) = two_projects();
+    store(&mut p1);
+    store(&mut p2);
+    // Project 3 uses R1 all Monday, but isn't opened.
+    let mut p3 = project_with_id(3);
+    resource(&mut p3, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut p3, 201, 8);
+    assign(&mut p3, 201, 201, Some(1), 8.0);
+    let opened = [p1.clone(), p2.clone()];
+    let r2 = level_with(&p2, &opened);
+    assert_eq!(leveled(&r2, 101).0, at("2026-01-06 08:00"));
+    let r1 = level_with(&p1, &opened);
+    assert_eq!(leveled(&r1, 1).0, at("2026-01-05 08:00"));
+}
+
+/// TF-043, item 19: the result is the same whichever project is listed
+/// first, and each project keeps its own data date.
+#[test]
+fn the_order_projects_are_listed_in_doesnt_matter() {
+    let (mut p1, mut p2) = two_projects();
+    // Project 2's data date is Tuesday.
+    p2.project.planned_start = Some(at("2026-01-06 08:00"));
+    p2.project.data_date = p2.project.planned_start;
+    crewed(&mut p1, 2, 8, 1.0);
+    store(&mut p1);
+    store(&mut p2);
+    let forward = [p1.clone(), p2.clone()];
+    let backward = [p2.clone(), p1.clone()];
+    for s in [&p1, &p2] {
+        assert_eq!(level_with(s, &forward), level_with(s, &backward));
+    }
+    // A1 and A2 have the earliest late start, Monday, and go first; A101
+    // can't start before its project's Tuesday data date, and waits for A2.
+    let r1 = level_with(&p1, &forward);
+    let r2 = level_with(&p2, &forward);
+    assert_eq!(leveled(&r1, 1).0, at("2026-01-05 08:00"));
+    assert_eq!(leveled(&r1, 2).0, at("2026-01-06 08:00"));
+    assert_eq!(leveled(&r2, 101).0, at("2026-01-07 08:00"));
+    assert_eq!(
+        r2.activities[&ActivityId(101)].values.early_start,
+        Some(at("2026-01-06 08:00"))
+    );
+}
+
+/// TF-043, item 19: a loop of links between projects opened together is
+/// refused, naming the loop.
+#[test]
+fn a_loop_between_projects_is_refused() {
+    let (mut p1, mut p2) = two_projects();
+    cross_link(&mut p2, 1, (1, 1), 101);
+    cross_link(&mut p1, 2, (2, 101), 1);
+    // Stored dates, as a file holds them, stand in for each other end.
+    for s in [&mut p1, &mut p2] {
+        for a in s.activities.values_mut() {
+            a.stored.early_start = Some(at("2026-01-05 08:00"));
+            a.stored.early_finish = Some(at("2026-01-05 16:00"));
+        }
+    }
+    let all = [p1.clone(), p2.clone()];
+    let mut options = p1.project.options.clone();
+    options.leveling = Leveling::ResourceLimited;
+    assert!(crate::schedule_with_projects(&p1, &p1.project.options, &all).is_ok());
+    assert_eq!(
+        crate::schedule_with_projects(&p1, &options, &all),
+        Err(EngineError::Cycle(vec![
+            ActivityId(101),
+            ActivityId(1),
+            ActivityId(101)
+        ]))
+    );
 }
 
 /// One activity of a random network: its hours, whether it uses the
