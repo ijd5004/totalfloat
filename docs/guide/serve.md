@@ -127,7 +127,7 @@ The **Network** view (Alt+Shift+W) shows every activity the grid shows. Activiti
 
 ## A portfolio
 
-`totalfloat serve plan.portfolio.toml` serves a portfolio file ([Keep projects in an EPS](portfolio.md)): its first schedule is shown, and the project picker (click the project's name, or Alt+Shift+E) shows the EPS, each node's and project's figures, and a capacity chart by resource. Click a project to show its schedule. A portfolio's schedules are shown read-only. `GET /api/1/portfolio` gives `portfolio show` as JSON with each file calculated as the grid shows it, `GET /api/1/portfolio/capacity?by=month` gives `portfolio capacity`, and `POST /api/1/portfolio/open` with `{"file": "plant.xer"}` shows another of its files.
+`totalfloat serve plan.portfolio.toml` serves a portfolio file ([Keep projects in an EPS](portfolio.md)): its first schedule is shown, and the project picker (click the project's name, or Alt+Shift+E) shows the EPS, each node's and project's figures, and a capacity chart by resource. Click a project to show its schedule. A portfolio's schedules are shown read-only. `GET /api/1/portfolio` gives `portfolio show` as JSON with each file calculated as the grid shows it, `GET /api/1/portfolio/capacity?by=month` gives `portfolio capacity` with each file calculated the same way, and `POST /api/1/portfolio/open` with `{"file": "plant.xer"}` shows another of its files.
 
 ## Resource usage
 
