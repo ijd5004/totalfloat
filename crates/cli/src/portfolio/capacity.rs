@@ -16,11 +16,12 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 use totalfloat_calendar::WorkCalendar;
+use totalfloat_engine::period_limit;
 use totalfloat_model::{Date, ResourceType, Schedule};
 
 use super::Portfolio;
 use crate::error::CliError;
-use crate::usage::{By, limit_by, next, spread_assignment};
+use crate::usage::{By, next, spread_assignment};
 
 /// Two decimal places, and never a negative zero.
 fn rounded(value: f64) -> f64 {
@@ -337,17 +338,19 @@ impl Supply {
     /// The most it can do in the period starting `day`.
     fn at(&self, (day, by): (Date, By)) -> Option<f64> {
         match &self.holder {
-            Holder::Resource(r) => limit_by(
+            Holder::Resource(r) => period_limit(
                 r.rates.iter().filter_map(|x| x.effective),
                 |when| r.rate_at(Some(when))?.max_units_per_hour,
                 &self.calendar,
-                (day, by),
+                day,
+                by.period(),
             ),
-            Holder::Role(r) => limit_by(
+            Holder::Role(r) => period_limit(
                 r.rates.iter().filter_map(|x| x.effective),
                 |when| r.rate_at(Some(when))?.max_units_per_hour,
                 &self.calendar,
-                (day, by),
+                day,
+                by.period(),
             ),
         }
     }
