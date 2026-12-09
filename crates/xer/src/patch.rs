@@ -863,9 +863,16 @@ impl<'a> Patcher<'a> {
         for node in gone {
             self.remove
                 .insert(row_of(node.source, &format!("WBS {}", node.id))?);
-            for note in node.notes.values() {
-                let entity = format!("{} {}", WBS_NOTES.table, note.id);
-                self.remove.insert(row_of(note.source, &entity)?);
+        }
+        // Every note row, those the mapping left out of the model too.
+        for (t, table) in self.raw.tables().iter().enumerate() {
+            let column = table
+                .field_index("wbs_id")
+                .filter(|_| table.name == "WBSMEMO");
+            for (r, row) in table.rows.iter().enumerate() {
+                if number(column.and_then(|c| row.get(c))).is_some_and(|id| ids.contains(&id)) {
+                    self.remove.insert(RowRef { table: t, row: r });
+                }
             }
         }
         let removed = BTreeMap::from([("PROJWBS", ids)]);

@@ -95,6 +95,22 @@ fn an_empty_node_goes_with_its_notes() {
     assert_eq!(read_back.validate(), []);
 }
 
+/// A note the mapping leaves out, under a topic the file lacks, goes too.
+#[test]
+fn an_empty_node_goes_with_notes_the_model_left_out() {
+    let mut raw = read("notebooks.xer");
+    let t = raw.table_index("WBSMEMO").unwrap();
+    let column = raw.tables()[t].field_index("memo_type_id").unwrap();
+    raw.set_cell(t, 0, column, "99").unwrap();
+    let raw = raw::read(bytes(&raw)).unwrap();
+    let (emptied, without) = emptied(&raw);
+    assert!(emptied.wbs[&NODE].notes.is_empty());
+    let before = raw::read(bytes(&patch(&raw, &emptied).unwrap())).unwrap();
+    assert_eq!(rows_naming(&before, "WBSMEMO", "wbs_id", NODE.0), 1);
+    let back = raw::read(bytes(&patch(&before, &without).unwrap())).unwrap();
+    assert_eq!(rows_naming(&back, "WBSMEMO", "wbs_id", NODE.0), 0);
+}
+
 #[test]
 fn a_node_something_still_names_isn_t_written_away() {
     let raw = read("model-mapping.xer");
