@@ -30,8 +30,11 @@ fn in_progress(s: &mut Schedule, id: u64) {
     a.actual_start = Some(at("2026-01-02 08:00"));
 }
 
-/// The overloads as (resource, day, demand, limit, [(activity, held)]).
-fn overloads(r: &ScheduleResult) -> Vec<(u64, Date, f64, f64, Vec<(u64, Option<Held>)>)> {
+/// An overload as (resource, day, demand, limit, [(activity, held)]).
+type Over = (u64, Date, f64, f64, Vec<(u64, Option<Held>)>);
+
+/// The overloads.
+fn overloads(r: &ScheduleResult) -> Vec<Over> {
     r.leveling
         .as_ref()
         .unwrap()
