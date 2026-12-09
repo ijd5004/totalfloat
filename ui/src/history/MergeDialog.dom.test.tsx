@@ -162,6 +162,24 @@ describe("the merge dialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("records the message the empty box shows, Merge and the branch", async () => {
+    const merged = { ...mergeAnswer, recorded: { id: "5".repeat(64), short_id: "5555555555", branch: "main" } };
+    const { asked } = dialog(() => new Response(JSON.stringify(merged)));
+    await settle();
+    const box = screen.getByLabelText("Message (optional)") as HTMLInputElement;
+    expect(box.value).toBe("");
+    expect(box.placeholder).toBe("Merge what-if");
+    // Spaces alone are no message either.
+    fireEvent.change(box, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Merge what-if into main" }));
+    await settle();
+    expect(asked.find((a) => a.url === "/api/1/history/merge" && !a.body?.dry_run)?.body).toEqual({
+      branch: "what-if",
+      reason: "Merge what-if",
+      head: "h1",
+    });
+  });
+
   it("lists each clash with both values and the changes that set them, selects its activity, and changes nothing", async () => {
     const refused = {
       schema: "totalfloat.error/1",
@@ -241,7 +259,7 @@ describe("the merge dialog", () => {
     expect(merge().disabled).toBe(false);
     fireEvent.click(merge());
     await settle();
-    expect(asked.find((a) => a.url === "/api/1/history/merge" && !a.body?.dry_run)?.body).toEqual({ branch: "what-if", head: "h2" });
+    expect(asked.find((a) => a.url === "/api/1/history/merge" && !a.body?.dry_run)?.body).toEqual({ branch: "what-if", reason: "Merge what-if", head: "h2" });
   });
 
   it("keeps focus inside while it's open", async () => {
