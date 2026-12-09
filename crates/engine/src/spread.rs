@@ -281,7 +281,7 @@ fn period_start(day: Date, period: Period) -> Option<Date> {
 }
 
 /// The first day of the period after the one beginning on `first`.
-fn next_period(first: Date, period: Period) -> Option<Date> {
+pub(crate) fn next_period(first: Date, period: Period) -> Option<Date> {
     match period {
         Period::Day => first.checked_add_days(1),
         Period::Week { .. } => first.checked_add_days(7),

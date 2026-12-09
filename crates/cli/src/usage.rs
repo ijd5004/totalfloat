@@ -15,11 +15,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_engine::{
-    Distribution, Period, assignment_calendar, remaining_distribution, spread,
+    Distribution, Period, assignment_calendar, remaining_distribution, resource_limit, spread,
 };
 use totalfloat_model::{
     Activity, Assignment, CalendarId, Date, DateTime, Resource, ResourceId, ResourceType, Schedule,
-    TimeOfDay, Weekday,
+    Weekday,
 };
 
 use crate::error::CliError;
@@ -39,7 +39,7 @@ pub enum By {
 }
 
 impl By {
-    const fn period(self) -> Period {
+    pub(crate) const fn period(self) -> Period {
         match self {
             Self::Week => Period::Week {
                 starts_on: Weekday::Monday,
@@ -290,45 +290,7 @@ fn limit(
     (first, by): (Date, By),
 ) -> Option<f64> {
     let resource = schedule.resources.get(&id)?;
-    limit_by(
-        resource.rates.iter().filter_map(|r| r.effective),
-        |when| resource.rate_at(Some(when))?.max_units_per_hour,
-        calendar?,
-        (first, by),
-    )
-}
-
-/// A limit in the period beginning on `first`: the maximum units per hour
-/// in force at each moment, over `calendar`'s work hours to the next period.
-/// Rates take effect at `effective`; one taking effect within the period
-/// limits the rest of it. `None` if no maximum is in force.
-pub(crate) fn limit_by(
-    effective: impl Iterator<Item = DateTime>,
-    per_hour_at: impl Fn(DateTime) -> Option<f64>,
-    calendar: &WorkCalendar,
-    (first, by): (Date, By),
-) -> Option<f64> {
-    let at = |day: Date| day.at(TimeOfDay::MIDNIGHT);
-    let start = at(first)?;
-    let end = at(next(first, by)?)?;
-    let mut cuts: Vec<DateTime> = effective
-        .filter(|when| *when > start && *when < end)
-        .collect();
-    cuts.sort_unstable();
-    cuts.dedup();
-    let mut total = 0.0;
-    let mut from = start;
-    for to in cuts.into_iter().chain([end]) {
-        let per_hour = per_hour_at(from)?;
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "work minutes are far below 2^52"
-        )]
-        let hours = calendar.work_between(from, to).get() as f64 / 60.0;
-        total += per_hour * hours;
-        from = to;
-    }
-    Some(total)
+    resource_limit(resource, calendar?, first, by.period())
 }
 
 /// The resource's usage over the projects in reach.
