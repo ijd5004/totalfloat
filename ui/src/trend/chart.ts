@@ -23,6 +23,8 @@ export interface Line {
   /** `finish`, or a milestone's Activity ID. */
   key: string;
   label: string;
+  /** Where its label's baseline goes, moved apart from the others' where they'd meet. */
+  labelY: number | null;
   dots: Dot[];
   /** An SVG path through the dots, broken where a point has no date. */
   path: string;
@@ -36,6 +38,10 @@ export interface Chart {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+
+/** A label's baseline below its line's end, and the least room between two labels, in pixels. */
+const LABEL_DROP = 4;
+const LABEL_GAP = 14;
 
 /**
  * The lines of `project`'s trend in a plot `width` by `height` pixels: data
@@ -89,8 +95,17 @@ export function chartOf(project: ProjectTrend, milestones: string[], width: numb
       path += `${pen ? "L" : "M"}${dot.x} ${dot.y} `;
       pen = true;
     }
-    return { key: s.key, label: s.label, dots, path: path.trim() };
+    return { key: s.key, label: s.label, labelY: null as number | null, dots, path: path.trim() };
   });
+  // Labels at the lines' ends, top to bottom, each at least a line of text
+  // below the one above.
+  const ends = lines.filter((line) => line.dots.length > 0).sort((a, b) => (a.dots.at(-1)?.y ?? 0) - (b.dots.at(-1)?.y ?? 0));
+  let below = -Infinity;
+  for (const line of ends) {
+    const y = Math.max((line.dots.at(-1)?.y ?? 0) + LABEL_DROP, below + LABEL_GAP);
+    line.labelY = round(y);
+    below = y;
+  }
   const text = (minutes: number[], dates: string[]) => {
     if (minutes.length === 0) return null;
     const low = Math.min(...minutes);

@@ -81,6 +81,18 @@ describe("the Trend view", () => {
     await settle();
     expect(asked.at(-1)).toBe("/api/1/trend");
     expect(memory.milestones).toEqual([]);
+    // Several at once, separated by commas.
+    fireEvent.change(screen.getByLabelText("Milestone Activity ID"), { target: { value: "M1, M2,,M1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await settle();
+    expect(memory.milestones).toEqual(["M1", "M2"]);
+  });
+
+  it("puts away milestones chosen for another location", async () => {
+    const memory = { location: "bridge.tfdb", milestones: ["B7"] };
+    const { asked } = await trend(threeUpdates(), memory);
+    expect(asked).toEqual(["/api/1/trend"]);
+    expect(memory.milestones).toEqual([]);
   });
 
   it("opens Compare between a point and the one before it", async () => {

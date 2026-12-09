@@ -37,6 +37,15 @@ describe("the milestone trend chart", () => {
     expect(must(finish).path).toBe("M0 160 M200 0");
   });
 
+  it("moves labels apart where lines end together", () => {
+    const same = threeUpdates();
+    for (const point of must(same.projects[0]).points) must(point.milestones[0]).date = point.finish ?? null;
+    const [finish, m1] = chartOf(must(same.projects[0]), ["M1"], 200, 160).lines;
+    // Both end at the top; the second label goes a line of text lower.
+    expect(must(finish).labelY).toBe(4);
+    expect(must(m1).labelY).toBe(18);
+  });
+
   it("centres a single point", () => {
     const [finish] = chartOf(must(onePoint().projects[0]), [], 200, 160).lines;
     expect(must(finish).dots).toEqual([

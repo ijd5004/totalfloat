@@ -509,8 +509,9 @@ async fn check(
 }
 
 /// `GET /api/1/trend?from=&to=&milestone=&near_critical=`: `trend`'s report
-/// on the branch shown, or one point for a plain file or a fixed point.
-/// `milestone` takes Activity IDs separated by commas.
+/// on the branch shown, up to the head shown unless `to` says otherwise, or
+/// one point for a plain file or a fixed point. `milestone` takes Activity
+/// IDs separated by commas.
 async fn trend(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
@@ -556,10 +557,10 @@ async fn trend(
             Source::Store {
                 path,
                 branch: Some(branch),
-                ..
+                head,
             } => crate::trend::history(
                 &PathBuf::from(format!("{}@{branch}", path.display())),
-                range,
+                (range.0, range.1.or(Some(head))),
                 options,
             ),
             _ if range.0.is_some() || range.1.is_some() => Err(CliError::new(
@@ -570,10 +571,17 @@ async fn trend(
                 ),
                 "serve a branch of a history store, or leave out from and to",
             )),
-            _ => Ok(crate::trend::handles(
-                [(view.label(), &view.loaded)],
-                options,
-            )),
+            // The file or snapshot as stored, as `trend` reads it: the view
+            // shown is calculated afresh.
+            Source::File(file) => {
+                let stored = crate::loaded::Loaded::new(crate::location::read(file)?);
+                Ok(crate::trend::handles([(view.label(), &stored)], options))
+            }
+            Source::Store { path, head, .. } => {
+                let at = PathBuf::from(format!("{}@{head}", path.display()));
+                let stored = crate::loaded::Loaded::new(crate::location::read(&at)?);
+                Ok(crate::trend::handles([(view.label(), &stored)], options))
+            }
         }
     })
     .await;

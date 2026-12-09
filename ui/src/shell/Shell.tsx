@@ -1617,6 +1617,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           <TrendPanel
             api={api}
             head={scheduleIdentity(shown.summary)}
+            location={shown.summary?.location ?? null}
             memory={trend.current}
             onClose={() => setPage("schedule")}
             onCompare={(from, to) => {

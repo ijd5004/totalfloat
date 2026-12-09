@@ -840,9 +840,20 @@ mod against_mcp {
             assert_eq!(served, serde_json::to_value(&report).unwrap(), "{path}");
             assert_eq!(served["projects"][0]["points"].as_array().unwrap().len(), 3);
         }
+        // A plain file is one point, measured as stored, as `trend` reads it.
         let file = directory.path().join("plant.xer");
         let (status, one) = call(&file, "GET", "/api/1/trend", None).await;
         assert_eq!(status, StatusCode::OK, "{one}");
+        let stored = crate::loaded::Loaded::new(crate::location::read(&file).unwrap());
+        let options = crate::trend::Options {
+            milestones: &[],
+            near_critical: None,
+        };
+        let expected = crate::trend::handles([("plant.xer", &stored)], options);
+        let mut expected = serde_json::to_value(&expected).unwrap();
+        expected["projects"][0]["points"][0]["source"] =
+            one["projects"][0]["points"][0]["source"].clone();
+        assert_eq!(one, expected);
         assert_eq!(one["projects"][0]["points"].as_array().unwrap().len(), 1);
         for (location, path) in [
             (&store, "/api/1/trend?near_critical=soon"),

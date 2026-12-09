@@ -3422,6 +3422,9 @@ tr.usage-over td,
 .trend-line-4 path {
   stroke-dasharray: 2 4;
 }
+.trend-leader {
+  stroke: var(--muted);
+}
 .trend-dot {
   fill: var(--bg);
   stroke-width: 2;

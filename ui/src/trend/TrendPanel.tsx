@@ -19,13 +19,14 @@ const RIGHT = 140;
 const TOP = 12;
 const BOTTOM = 34;
 
-/** What the view keeps while it's closed: the milestones chosen. */
+/** What the view keeps while it's closed: the milestones chosen, for the location shown. */
 export interface TrendMemory {
+  location: string | null;
   milestones: string[];
 }
 
 export function trendMemory(): TrendMemory {
-  return { milestones: [] };
+  return { location: null, milestones: [] };
 }
 
 type Answer = TrendReport | { message: string; hint: string };
@@ -40,11 +41,14 @@ function days(value: number | null | undefined): string {
 export function TrendPanel({
   api,
   head,
+  location = null,
   memory,
   onClose,
   onCompare,
 }: {
   api: Api;
+  /** The store or file shown: milestones chosen for another are put away. */
+  location?: string | null;
   /** What's shown, so a new update asks again. */
   head: string | null;
   memory: TrendMemory;
@@ -52,7 +56,10 @@ export function TrendPanel({
   /** Opens History's Compare from one changeset to another. */
   onCompare: (from: string, to: string) => void;
 }) {
-  const [milestones, setMilestones] = useState<string[]>(memory.milestones);
+  const [milestones, setMilestones] = useState<string[]>(() => {
+    if (memory.location !== location) Object.assign(memory, { location, milestones: [] });
+    return memory.milestones;
+  });
   const [typed, setTyped] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -80,8 +87,12 @@ export function TrendPanel({
 
   const add = (event: FormEvent) => {
     event.preventDefault();
-    const code = typed.trim();
-    if (code && !milestones.includes(code)) keep([...milestones, code]);
+    // Several Activity IDs can be typed at once, separated by commas.
+    const codes = typed
+      .split(",")
+      .map((code) => code.trim())
+      .filter((code, k, all) => code && !milestones.includes(code) && all.indexOf(code) === k);
+    if (codes.length) keep([...milestones, ...codes]);
     setTyped("");
   };
   const remove = (code: string) => keep(milestones.filter((m) => m !== code));
@@ -185,7 +196,7 @@ function Trend({
           <line className="trend-axis-line" x1={0} y1={0} x2={0} y2={HEIGHT} />
           {chart.y && (
             <>
-              <text className="trend-axis" x={-6} y={HEIGHT} textAnchor="end">
+              <text className="trend-axis" x={-6} y={chart.y.last === chart.y.first ? HEIGHT / 2 : HEIGHT} textAnchor="end">
                 {chart.y.first}
               </text>
               {chart.y.last !== chart.y.first && (
@@ -197,7 +208,12 @@ function Trend({
           )}
           {chart.x && (
             <>
-              <text className="trend-axis" x={0} y={HEIGHT + 16}>
+              <text
+                className="trend-axis"
+                x={chart.x.last === chart.x.first ? WIDTH / 2 : 0}
+                y={HEIGHT + 16}
+                textAnchor={chart.x.last === chart.x.first ? "middle" : "start"}
+              >
                 {chart.x.first}
               </text>
               {chart.x.last !== chart.x.first && (
@@ -233,10 +249,15 @@ function Trend({
                     </circle>
                   );
                 })}
-                {end && (
-                  <text className="trend-label" x={end.x + 8} y={end.y + 4}>
-                    {line.label}
-                  </text>
+                {end && line.labelY !== null && (
+                  <>
+                    {Math.abs(line.labelY - (end.y + 4)) > 1 && (
+                      <line className="trend-leader" x1={end.x + 4} y1={end.y} x2={end.x + 8} y2={line.labelY - 4} />
+                    )}
+                    <text className="trend-label" x={end.x + 10} y={line.labelY}>
+                      {line.label}
+                    </text>
+                  </>
                 )}
               </g>
             );
