@@ -325,6 +325,50 @@ describe("the shell", () => {
     localStorage.clear();
   });
 
+  it("opens a layout's trend milestones in the Trend view while it shows", async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const trended = {
+      schema: "totalfloat.layout/1",
+      columns: [{ field: "code", width: 120 }],
+      sort: [],
+      group: "wbs",
+      filters: { text: "", quick: [] },
+      gantt: { zoom: "fit", lines: "all", today: false },
+      split: 0.6,
+      trend: { milestones: ["M100"] },
+    };
+    const asked: string[] = [];
+    const fetcher: typeof fetch = (input) => {
+      const url = String(input);
+      asked.push(url);
+      if (url.startsWith("/api/1/summary")) {
+        return Promise.resolve(
+          json({ location: "plant.xer", branch: null, head: null, writable: false, calculated: true, inspect: inspectOf("plant.xer", []) }),
+        );
+      }
+      if (url === "/api/1/layouts/Trended") return Promise.resolve(json(trended));
+      if (url === "/api/1/layouts") return Promise.resolve(json({ schema: "totalfloat.layouts/1", layouts: [{ name: "Trended" }] }));
+      if (url.startsWith("/api/1/trend")) return Promise.resolve(json({ schema: "totalfloat.trend/1", projects: [], warnings: [] }));
+      if (url.startsWith("/api/1/rows")) return Promise.resolve(json(sample()));
+      if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(NO_WBS));
+      if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
+      return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
+    };
+    const registry = new Registry();
+    render(<Shell api={new Api(null, fetcher)} registry={registry} follow={false} />);
+    await settle();
+    const run = (id: string) => act(() => registry.inOrder().find((action) => action.id === id)?.run());
+    run("view.trend");
+    await settle();
+    expect(asked.filter((url) => url.startsWith("/api/1/trend"))).toEqual(["/api/1/trend"]);
+    run("layout.open");
+    await settle();
+    act(() => screen.getByRole("button", { name: /^Trended/ }).click());
+    await settle();
+    expect(asked.filter((url) => url.startsWith("/api/1/trend")).at(-1)).toBe("/api/1/trend?milestone=M100");
+    expect(screen.getByRole("button", { name: "Remove milestone M100" })).toBeTruthy();
+  });
+
   it("keeps the layout chosen last, over a save or restore that answers late, and over the person's own changes", async () => {
     const layout = (first: string) => ({
       schema: "totalfloat.layout/1",
