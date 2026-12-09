@@ -789,6 +789,39 @@ impl<'a> Patcher<'a> {
         Ok(())
     }
 
+    /// Writes changed, new and deleted WBS nodes, and their notes.
+    fn wbs_nodes(&mut self, base: &Schedule, edited: &Schedule) -> Result<(), PatchError> {
+        for (id, was) in &base.wbs {
+            if let Some(is) = edited.wbs.get(id).filter(|is| *is != was) {
+                let entity = format!("WBS {id}");
+                let at = row_of(was.source, &entity)?;
+                self.update(at, "PROJWBS", &entity, &WBS_FIELDS, was, is)?;
+            }
+        }
+        let gone: Vec<&m::Wbs> = base
+            .wbs
+            .values()
+            .filter(|node| !edited.wbs.contains_key(&node.id))
+            .collect();
+        if !gone.is_empty() {
+            self.deleted_wbs(edited, &gone)?;
+        }
+        for (id, node) in &edited.wbs {
+            if !base.wbs.contains_key(id) {
+                let entity = format!("WBS {id}");
+                self.append("PROJWBS", "wbs_id", id.0, &entity, &NEW_WBS_FIELDS, node)?;
+                self.fill_from_root(base, &entity)?;
+                self.fill_last("PROJWBS", &entity, &WBS_EARNED_VALUE, node)?;
+            }
+        }
+        let none = BTreeMap::new();
+        for (id, node) in &edited.wbs {
+            let was = base.wbs.get(id).map_or(&none, |was| &was.notes);
+            self.notes(&WBS_NOTES, (id.0, node.project), was, &node.notes)?;
+        }
+        Ok(())
+    }
+
     /// Queues the rows of deleted WBS nodes: each one's `PROJWBS` row, its
     /// notes and its UDF values. A node anything still names is refused: an
     /// activity or node of the edited schedule, or a row of another table the
@@ -877,34 +910,7 @@ impl<'a> Patcher<'a> {
                 )?;
             }
         }
-        for (id, was) in &base.wbs {
-            if let Some(is) = edited.wbs.get(id).filter(|is| *is != was) {
-                let entity = format!("WBS {id}");
-                let at = row_of(was.source, &entity)?;
-                self.update(at, "PROJWBS", &entity, &WBS_FIELDS, was, is)?;
-            }
-        }
-        let gone: Vec<&m::Wbs> = base
-            .wbs
-            .values()
-            .filter(|node| !edited.wbs.contains_key(&node.id))
-            .collect();
-        if !gone.is_empty() {
-            self.deleted_wbs(edited, &gone)?;
-        }
-        for (id, node) in &edited.wbs {
-            if !base.wbs.contains_key(id) {
-                let entity = format!("WBS {id}");
-                self.append("PROJWBS", "wbs_id", id.0, &entity, &NEW_WBS_FIELDS, node)?;
-                self.fill_from_root(base, &entity)?;
-                self.fill_last("PROJWBS", &entity, &WBS_EARNED_VALUE, node)?;
-            }
-        }
-        let none = BTreeMap::new();
-        for (id, node) in &edited.wbs {
-            let was = base.wbs.get(id).map_or(&none, |was| &was.notes);
-            self.notes(&WBS_NOTES, (id.0, node.project), was, &node.notes)?;
-        }
+        self.wbs_nodes(base, edited)?;
         for (id, kind) in &edited.activity_code_types {
             // One another project in the file holds comes with its source row.
             if !base.activity_code_types.contains_key(id)
@@ -2193,6 +2199,16 @@ fn same_topics(base: &Schedule, edited: &Schedule) -> bool {
         .eq(edited.notebook_topics.values().map(topic))
 }
 
+/// A node's code, name and place can change, new nodes can come, and nodes
+/// other than the project's can go.
+fn wbs_kept(base: &Schedule, edited: &Schedule) -> bool {
+    base.wbs.iter().all(|(id, was)| {
+        edited.wbs.get(id).map_or(!was.is_project_node, |is| {
+            (was.id, was.project, was.is_project_node) == (is.id, is.project, is.is_project_node)
+        })
+    })
+}
+
 fn check_unsupported(
     (base, first): (&Schedule, &Schedule),
     edited: &Schedule,
@@ -2205,20 +2221,7 @@ fn check_unsupported(
             Err(PatchError::Unsupported(what))
         }
     };
-    // A node's code, name and place can change, new nodes can come, and
-    // nodes other than the project's can go.
-    let wbs_kept = |was: &m::Wbs, is: &m::Wbs| {
-        (was.id, was.project, was.is_project_node) == (is.id, is.project, is.is_project_node)
-    };
-    same(
-        base.wbs.iter().all(|(id, was)| {
-            edited
-                .wbs
-                .get(id)
-                .map_or(!was.is_project_node, |is| wbs_kept(was, is))
-        }),
-        "WBS",
-    )?;
+    same(wbs_kept(base, edited), "WBS")?;
     same(
         edited
             .wbs
