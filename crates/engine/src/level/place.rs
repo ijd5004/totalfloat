@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Context, Dates, Shape, spans_impl};
 use crate::level::capacity::{
-    Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars_of, shifts_on,
-    uses_of,
+    Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars_of, rounded,
+    shifts_on, uses_of,
 };
 use crate::level::search::Mover;
-use crate::level::{CalendarWarning, LevelingReport};
+use crate::level::{CalendarWarning, Held, LevelingReport, Overload, OverloadUse};
 use crate::{DateField, DateProvenance, EngineError, ScheduleResult};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
@@ -47,12 +47,6 @@ pub(in crate::cpm) fn check_options(
     options: &ScheduleOptions,
     (projects, opened_finish): (&[Schedule], Option<DateTime>),
 ) -> Result<(), EngineError> {
-    match options.leveling {
-        Leveling::Off | Leveling::ResourceLimited => {}
-        Leveling::TimeLimited => {
-            return Err(EngineError::Unsupported("time-limited leveling"));
-        }
-    }
     // Other projects open together show in `projects`, or only in their
     // finish.
     if options.leveling != Leveling::Off
@@ -231,9 +225,10 @@ pub(in crate::cpm) fn level(
         now: None,
     });
     let placed = place(ctx, plain, &setups, &mut pool);
-    ctx.level = None;
-    let (leveled, earliest) = placed?;
-    finish(ctx, plain, &setups, (leveled, earliest), output)
+    let level = ctx.level.take();
+    let placed = placed?;
+    let level = level.ok_or(EngineError::InvalidInput("leveling calendars missing"))?;
+    finish(ctx, plain, (&setups, &level), placed, output, &mut pool)
 }
 
 /// Measures spans from the leveled dates of the work they span (item 4),
@@ -242,10 +237,17 @@ pub(in crate::cpm) fn level(
 fn finish(
     ctx: &Context<'_>,
     plain: &[Dates],
-    setups: &[Setup<'_>],
-    (mut leveled, mut earliest): Placed,
+    (setups, level): (&[Setup<'_>], &LevelCalendars),
+    placed: Placed,
     output: &mut ScheduleResult,
+    pool: &mut Pool<'_>,
 ) -> Result<(), EngineError> {
+    let Placed {
+        mut leveled,
+        mut earliest,
+        over,
+        profile,
+    } = placed;
     ctx.measure_leveled_spans(&mut leveled, plain)?;
     for (i, setup) in setups.iter().enumerate() {
         if setup.kind == Kind::Span {
@@ -258,8 +260,86 @@ fn finish(
         .values()
         .filter_map(|a| a.leveled_finish)
         .max();
-    output.leveling = Some(LevelingReport { warnings });
+    let overloads = overloads(ctx, (setups, level), (&leveled, &over), (profile, pool))?;
+    output.leveling = Some(LevelingReport {
+        overloads,
+        warnings,
+    });
     Ok(())
+}
+
+/// Each resource and day over its limit after leveling, from all work,
+/// spans included (item 16), with why leveling left each activity there.
+fn overloads(
+    ctx: &Context<'_>,
+    (setups, level): (&[Setup<'_>], &LevelCalendars),
+    (leveled, over): (&[Option<Dates>], &[bool]),
+    (mut profile, pool): (Profile, &mut Pool<'_>),
+) -> Result<Vec<Overload>, EngineError> {
+    let data_date = ctx.input.project.data_date;
+    let mut users: BTreeMap<(ResourceId, Date), Vec<OverloadUse>> = BTreeMap::new();
+    for (i, a) in ctx.graph.activities.iter().enumerate() {
+        let (setup, Some(dates)) = (&setups[i], &leveled[i]) else {
+            continue;
+        };
+        if a.status == ActivityStatus::Completed || setup.uses.is_empty() {
+            continue;
+        }
+        let held = held(a, setup.kind, over[i]);
+        let span = (dates.start, dates.finish.max(dates.start));
+        let units = demand(&setup.uses, span, level.calendar(i), data_date)
+            .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+        // Spans weren't placed; their demand joins the placed demand here.
+        if setup.kind == Kind::Span {
+            profile.add(&units);
+        }
+        // In ID order, since the graph holds activities in ID order.
+        for ((day, resource), units) in units {
+            users.entry((resource, day)).or_default().push(OverloadUse {
+                activity: a.id,
+                units,
+                held,
+            });
+        }
+    }
+    let mut overloads = Vec::new();
+    for ((resource, day), using) in users {
+        // Totals as placement summed them, so the report and the fit checks
+        // agree at a hundredth's edge.
+        let demand = profile.on(resource, day);
+        let Some(limit) = pool.limit(resource, day) else {
+            continue;
+        };
+        if rounded(demand) <= rounded(limit) {
+            continue;
+        }
+        overloads.push(Overload {
+            resource,
+            day,
+            demand: rounded(demand),
+            limit: rounded(limit),
+            activities: using
+                .into_iter()
+                .map(|u| OverloadUse {
+                    units: rounded(u.units),
+                    ..u
+                })
+                .collect(),
+        });
+    }
+    Ok(overloads)
+}
+
+/// Why leveling left an activity where it is, if it may not move it or it
+/// went over a limit at its late start (item 16).
+fn held(a: &Activity, kind: Kind, over: bool) -> Option<Held> {
+    match kind {
+        Kind::Span => Some(Held::Span),
+        Kind::Movable => over.then_some(Held::LateStart),
+        Kind::Fixed if a.status == ActivityStatus::InProgress => Some(Held::InProgress),
+        Kind::Fixed if mandatory(a) => Some(Held::MandatoryDate),
+        Kind::Fixed => Some(Held::Milestone),
+    }
 }
 
 /// Writes each activity's leveled dates and level float into `output`, and
@@ -311,9 +391,18 @@ fn record(
     Ok(warnings)
 }
 
-/// Each activity's leveled dates and the earliest start it was placed from,
-/// by graph index. Spans have neither.
-type Placed = (Vec<Option<Dates>>, Vec<Option<DateTime>>);
+/// What placement found, by graph index.
+struct Placed {
+    /// Leveled dates; none yet for spans.
+    leveled: Vec<Option<Dates>>,
+    /// The earliest start each activity was placed from (item 7).
+    earliest: Vec<Option<DateTime>>,
+    /// Under `time_limited`, placed at its late start, or its later earliest
+    /// start, over a limit (item 14).
+    over: Vec<bool>,
+    /// The demand placed, summed in the order the fit checks read it.
+    profile: Profile,
+}
 
 /// Places every activity but spans, in order (items 5 to 15).
 fn place(
@@ -349,6 +438,10 @@ fn place(
     let mut dates: Vec<Option<Dates>> = plain.iter().cloned().map(Some).collect();
     let mut done = vec![false; count];
     let mut earliest = vec![None; count];
+    let mut over = vec![false; count];
+    // Under `time_limited`, the search stops at the remaining late start
+    // (item 14).
+    let time_limited = ctx.options.leveling == Leveling::TimeLimited;
     let mut profile = Profile::default();
     // When placed work stops using each resource.
     let mut last_use: BTreeMap<ResourceId, DateTime> = BTreeMap::new();
@@ -368,17 +461,7 @@ fn place(
         // work left to put on it.
         let a = ctx.graph.activities[i];
         let found = if fixed && a.status != ActivityStatus::Completed {
-            if let Some(level) = &mut ctx.level {
-                level.now = Some(i);
-            }
-            let dates_now = match floor {
-                Some(floor) => ctx.forward(i, floor.start, false, floor.start_cause.clone()),
-                None => ctx.early_at(i, &dates, (anchor, &cause)),
-            };
-            if let Some(level) = &mut ctx.level {
-                level.now = None;
-            }
-            dates_now?
+            on_leveling_calendar(ctx, i, floor, (&dates, anchor, &cause))?
         } else {
             found
         };
@@ -398,7 +481,10 @@ fn place(
                 data_date,
             };
             let end = search_end(found.start, setup, &last_use, pool)?;
-            delay(a.id, &mover, found, end, (&profile, pool))?
+            let stop = setup.rank.1.filter(|_| time_limited);
+            let (dates, late) = delay(a.id, &mover, found, (end, stop), (&profile, pool))?;
+            over[i] = late;
+            dates
         };
         if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
             let span = (leveled.start, leveled.finish.max(leveled.start));
@@ -428,21 +514,60 @@ fn place(
         .zip(&done)
         .map(|(d, &done)| d.filter(|_| done))
         .collect();
-    Ok((leveled, earliest))
+    Ok(Placed {
+        leveled,
+        earliest,
+        over,
+        profile,
+    })
 }
 
-/// Where an activity leveling may move goes (items 8 and 13): the earliest
-/// working minute on its leveling calendar, from its earliest start `found`
-/// and before `end`, at which it fits.
+/// Work that may not move, at the dates the forward-pass rules give it on
+/// its leveling calendar (items 3 and 9), from `floor`, its plain CPM start,
+/// if it is as late as possible and that start is the later.
+fn on_leveling_calendar(
+    ctx: &mut Context<'_>,
+    i: usize,
+    floor: Option<&Dates>,
+    (dates, anchor, cause): (&[Option<Dates>], DateTime, &DateProvenance),
+) -> Result<Dates, EngineError> {
+    if let Some(level) = &mut ctx.level {
+        level.now = Some(i);
+    }
+    let found = match floor {
+        Some(floor) => ctx.forward(i, floor.start, false, floor.start_cause.clone()),
+        None => ctx.early_at(i, dates, (anchor, cause)),
+    };
+    if let Some(level) = &mut ctx.level {
+        level.now = None;
+    }
+    found
+}
+
+/// Where an activity leveling may move goes (items 8, 13 and 14): the
+/// earliest working minute on its leveling calendar, from its earliest start
+/// `found` and before `end`, at which it fits. Under `time_limited`, the
+/// search stops at `stop`, its late start; with no fit by then, it goes at
+/// the later of its late start and its earliest start, read on its leveling
+/// calendar, and says whether that is over a limit.
 fn delay(
     activity: ActivityId,
     mover: &Mover<'_>,
     found: Dates,
-    end: DateTime,
+    (end, stop): (DateTime, Option<DateTime>),
     (profile, pool): (&Profile, &mut Pool<'_>),
-) -> Result<Dates, EngineError> {
-    let Some(start) = mover.search((found.start, end), profile, pool)? else {
-        return Err(refusal(activity, mover, end, profile, pool)?);
+) -> Result<(Dates, bool), EngineError> {
+    let window = match stop {
+        Some(stop) => end.min(stop.checked_add(Minutes(1)).unwrap_or(stop)),
+        None => end,
+    };
+    let (start, over) = match (mover.search((found.start, window), profile, pool)?, stop) {
+        (Some(start), _) => (start, false),
+        (None, Some(stop)) => {
+            let start = mover.calendar.next_work_instant(stop.max(found.start))?;
+            (start, mover.fits(start, profile, pool)?.is_err())
+        }
+        (None, None) => return Err(refusal(activity, mover, end, profile, pool)?),
     };
     // Undelayed, it keeps a finish the forward pass put later on the clock
     // at the same work position, as a finish link or constraint can.
@@ -453,14 +578,15 @@ fn delay(
         } else {
             finish
         };
-    Ok(Dates {
+    let dates = Dates {
         start,
         finish,
         start_cause: found.start_cause,
         finish_cause: DateProvenance::Duration {
             from_date: DateField::EarlyStart,
         },
-    })
+    };
+    Ok((dates, over))
 }
 
 /// Where the search for an activity's start ends (item 13): seven days of

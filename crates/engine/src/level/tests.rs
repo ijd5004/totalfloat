@@ -5,18 +5,54 @@
 
 use super::capacity::{Pool, Profile, demand, leveling_calendar, resource_calendars, uses};
 use super::fixture::*;
-use crate::{CalendarWarning, EngineError, ScheduleResult, schedule};
+use crate::{CalendarWarning, EngineError, Held, ScheduleResult, schedule};
 use proptest::prelude::*;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
     ActivityId, ActivityStatus, ActivityType, Calendar, CalendarId, Constraint, ConstraintType,
-    DateTime, Leveling, Minutes, RelationshipType, ResourceId, Schedule,
+    Date, DateTime, Leveling, Minutes, RelationshipType, ResourceId, Schedule,
 };
 
 fn level(s: &Schedule) -> Result<ScheduleResult, EngineError> {
+    level_by(s, Leveling::ResourceLimited)
+}
+
+fn level_by(s: &Schedule, leveling: Leveling) -> Result<ScheduleResult, EngineError> {
     let mut options = s.project.options.clone();
-    options.leveling = Leveling::ResourceLimited;
+    options.leveling = leveling;
     schedule(s, &options)
+}
+
+/// Marks activity `id` in progress since the Friday before the data date.
+fn in_progress(s: &mut Schedule, id: u64) {
+    let a = s.activities.get_mut(&ActivityId(id)).unwrap();
+    a.status = ActivityStatus::InProgress;
+    a.actual_start = Some(at("2026-01-02 08:00"));
+}
+
+/// An overload as (resource, day, demand, limit, [(activity, held)]).
+type Over = (u64, Date, f64, f64, Vec<(u64, Option<Held>)>);
+
+/// The overloads.
+fn overloads(r: &ScheduleResult) -> Vec<Over> {
+    r.leveling
+        .as_ref()
+        .unwrap()
+        .overloads
+        .iter()
+        .map(|o| {
+            (
+                o.resource.0,
+                o.day,
+                o.demand,
+                o.limit,
+                o.activities
+                    .iter()
+                    .map(|u| (u.activity.0, u.held))
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 fn leveled(r: &ScheduleResult, id: u64) -> (DateTime, DateTime) {
@@ -442,23 +478,19 @@ fn a_leveling_calendar_with_no_working_time_is_refused() {
     );
 }
 
-/// TF-043: time-limited leveling, and leveling several projects, aren't
-/// implemented yet.
+/// TF-043: leveling several projects isn't implemented yet.
 #[test]
-fn unimplemented_leveling_is_refused() {
+fn leveling_several_projects_is_refused() {
     let s = project();
     let mut options = s.project.options.clone();
-    options.leveling = Leveling::TimeLimited;
-    assert!(matches!(
-        schedule(&s, &options),
-        Err(EngineError::Unsupported(_))
-    ));
-    options.leveling = Leveling::ResourceLimited;
     let other = project_with_id(2);
-    assert!(matches!(
-        crate::schedule_with_projects(&s, &options, &[s.clone(), other]),
-        Err(EngineError::Unsupported(_))
-    ));
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        options.leveling = leveling;
+        assert!(matches!(
+            crate::schedule_with_projects(&s, &options, &[s.clone(), other.clone()]),
+            Err(EngineError::Unsupported(_))
+        ));
+    }
 }
 
 /// TF-043: leveling one of several projects open together is refused until
@@ -589,6 +621,201 @@ fn level_float_and_the_project_s_leveled_finish() {
     assert_eq!(plain.activities[&ActivityId(2)].level_float, None);
 }
 
+/// TF-043, item 14: under `time_limited`, an activity that fits inside its
+/// float is placed where it fits.
+#[test]
+fn time_limited_work_that_fits_inside_its_float() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut s, 3, 24);
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    let r = level_by(&s, Leveling::TimeLimited).unwrap();
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 08:00", "2026-01-06 16:00")
+    );
+    assert_eq!(overloads(&r), []);
+}
+
+/// TF-043, items 8 and 14: under `time_limited`, an activity that fits only
+/// at a minute inside a day, before its late start, goes there.
+#[test]
+fn time_limited_work_that_fits_inside_a_day() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    // A4 sets the finish at Friday 16:00, so A2's late start is Thursday.
+    task(&mut s, 4, 40);
+    crewed(&mut s, 1, 12, 0.5);
+    crewed(&mut s, 2, 16, 1.0);
+    task(&mut s, 3, 8);
+    link(&mut s, 1, 1, 3, RelationshipType::FinishToStart, 0);
+    let r = level_by(&s, Leveling::TimeLimited).unwrap();
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-06 10:00", "2026-01-08 10:00")
+    );
+}
+
+/// TF-043, items 14 and 16: under `time_limited`, an activity that fits at
+/// no minute up to its late start goes there, over the limit, and the
+/// report marks it.
+#[test]
+fn time_limited_work_goes_over_at_its_late_start() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    let r = level_by(&s, Leveling::TimeLimited).unwrap();
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-05 08:00", "2026-01-05 16:00")
+    );
+    assert_eq!(
+        overloads(&r),
+        [(
+            1,
+            day("2026-01-05"),
+            16.0,
+            8.0,
+            vec![(1, None), (2, Some(Held::LateStart))]
+        )]
+    );
+    // Under `resource_limited` it waits instead, and nothing is over.
+    let r = level(&s).unwrap();
+    assert_eq!(leveled(&r, 2).0, at("2026-01-06 08:00"));
+    assert_eq!(overloads(&r), []);
+}
+
+/// TF-043, item 14: under `time_limited`, an activity whose earliest start
+/// is after its late start goes at its earliest start.
+#[test]
+fn time_limited_work_whose_earliest_start_is_after_its_late_start() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    // A1 is fixed on Tuesday; A2 follows it but must finish by Monday.
+    task(&mut s, 1, 8).primary_constraint = Some(Constraint {
+        kind: ConstraintType::MandatoryStart,
+        date: Some(at("2026-01-06 08:00")),
+    });
+    crewed(&mut s, 2, 8, 1.0);
+    s.activities
+        .get_mut(&ActivityId(2))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::FinishOnOrBefore,
+        date: Some(at("2026-01-05 16:00")),
+    });
+    link(&mut s, 1, 1, 2, RelationshipType::FinishToStart, 0);
+    // A3 holds the resource on Wednesday with a mandatory date.
+    crewed(&mut s, 3, 8, 1.0);
+    s.activities
+        .get_mut(&ActivityId(3))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::MandatoryStart,
+        date: Some(at("2026-01-07 08:00")),
+    });
+    let r = level_by(&s, Leveling::TimeLimited).unwrap();
+    assert_eq!(
+        r.activities[&ActivityId(2)].values.remaining_late_start,
+        Some(at("2026-01-05 08:00"))
+    );
+    assert_eq!(
+        leveled(&r, 2),
+        dates("2026-01-07 08:00", "2026-01-07 16:00")
+    );
+    assert_eq!(
+        overloads(&r),
+        [(
+            1,
+            day("2026-01-07"),
+            16.0,
+            8.0,
+            vec![(2, Some(Held::LateStart)), (3, Some(Held::MandatoryDate))]
+        )]
+    );
+}
+
+/// TF-043, item 16: two activities in progress can be over a limit under
+/// `resource_limited`, and the report says why each stayed.
+#[test]
+fn work_in_progress_can_be_over_a_limit() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    in_progress(&mut s, 1);
+    in_progress(&mut s, 2);
+    let r = level(&s).unwrap();
+    assert_eq!(
+        overloads(&r),
+        [(
+            1,
+            day("2026-01-05"),
+            16.0,
+            8.0,
+            vec![(1, Some(Held::InProgress)), (2, Some(Held::InProgress))]
+        )]
+    );
+}
+
+/// TF-043, items 15 and 16: a level of effort's demand isn't placed, and
+/// the report counts it.
+#[test]
+fn a_level_of_effort_over_a_limit() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut s, 1, 8, 1.0);
+    crewed(&mut s, 2, 8, 1.0);
+    s.activities.get_mut(&ActivityId(2)).unwrap().activity_type = ActivityType::LevelOfEffort;
+    link(&mut s, 1, 1, 2, RelationshipType::StartToStart, 0);
+    link(&mut s, 2, 1, 2, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(leveled(&r, 1).0, at("2026-01-05 08:00"));
+    assert_eq!(
+        overloads(&r),
+        [(
+            1,
+            day("2026-01-05"),
+            16.0,
+            8.0,
+            vec![(1, None), (2, Some(Held::Span))]
+        )]
+    );
+}
+
+/// TF-043, item 16: the report runs by resource, then day, then activity.
+#[test]
+fn the_overload_report_s_order() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    resource(&mut s, 2, Some(FIVE_DAY), Some(1.0));
+    // A3 and A1 hold R2 on Monday; A4 and A5 hold R1 on Monday and Tuesday.
+    for id in [1, 3] {
+        task(&mut s, id, 8);
+        assign(&mut s, id, id, Some(2), 8.0);
+        in_progress(&mut s, id);
+    }
+    for id in [4, 5] {
+        crewed(&mut s, id, 16, 1.0);
+        in_progress(&mut s, id);
+    }
+    let r = level(&s).unwrap();
+    let order: Vec<_> = overloads(&r)
+        .into_iter()
+        .map(|(r, d, _, _, using)| (r, d, using.into_iter().map(|(a, _)| a).collect::<Vec<_>>()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (1, day("2026-01-05"), vec![4, 5]),
+            (1, day("2026-01-06"), vec![4, 5]),
+            (2, day("2026-01-05"), vec![1, 3]),
+        ]
+    );
+}
+
 /// One activity of a random network: its hours, whether it uses the
 /// resource, and links from earlier activities.
 type Spec = (i64, bool, Vec<(usize, u8, i64)>);
@@ -613,6 +840,49 @@ fn kind(n: u8) -> RelationshipType {
     }
 }
 
+/// A schedule of `network` on the five-day calendar, with resource 1
+/// used at `tenths` of a unit an hour; finish-to-start links only if
+/// `fs_only`.
+fn build(network: &[Spec], tenths: u32, fs_only: bool) -> Schedule {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    let mut next_link = 1;
+    for (n, (hours, crewed_here, links)) in network.iter().enumerate() {
+        let id = u64::try_from(n).unwrap() + 1;
+        task(&mut s, id, *hours);
+        if *crewed_here {
+            #[allow(clippy::cast_precision_loss, reason = "small numbers")]
+            assign(
+                &mut s,
+                id,
+                id,
+                Some(1),
+                *hours as f64 * f64::from(tenths) / 10.0,
+            );
+        }
+        for &(from, k, lag) in links {
+            if from >= n {
+                continue;
+            }
+            let pred = u64::try_from(from).unwrap() + 1;
+            if s.relationships
+                .values()
+                .any(|r| r.predecessor.0 == pred && r.successor.0 == id)
+            {
+                continue;
+            }
+            let kind = if fs_only {
+                RelationshipType::FinishToStart
+            } else {
+                kind(k)
+            };
+            link(&mut s, next_link, pred, id, kind, lag);
+            next_link += 1;
+        }
+    }
+    s
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -624,28 +894,7 @@ proptest! {
         network in any_network(),
         tenths in 3_u32..11,
     ) {
-        let mut s = project();
-        resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
-        let mut next_link = 1;
-        for (n, (hours, crewed_here, links)) in network.iter().enumerate() {
-            let id = u64::try_from(n).unwrap() + 1;
-            task(&mut s, id, *hours);
-            if *crewed_here {
-                #[allow(clippy::cast_precision_loss, reason = "small numbers")]
-                assign(&mut s, id, id, Some(1), *hours as f64 * f64::from(tenths) / 10.0);
-            }
-            for &(from, k, lag) in links {
-                if from >= n {
-                    continue;
-                }
-                let pred = u64::try_from(from).unwrap() + 1;
-                if s.relationships.values().any(|r| r.predecessor.0 == pred && r.successor.0 == id) {
-                    continue;
-                }
-                link(&mut s, next_link, pred, id, kind(k), lag);
-                next_link += 1;
-            }
-        }
+        let s = build(&network, tenths, false);
         let r = level(&s).unwrap();
         let five = WorkCalendar::new(&s.calendars[&FIVE_DAY]).unwrap();
         for (id, a) in &r.activities {
@@ -690,6 +939,71 @@ proptest! {
                 super::capacity::rounded(units - 1e-9) <= super::capacity::rounded(limit),
                 "{resource:?} on {day}: {units} over {limit}"
             );
+        }
+    }
+
+    /// TF-043, items 13 and 16: under `resource_limited`, every overload
+    /// involves work leveling may not move.
+    #[test]
+    fn resource_limited_overloads_involve_work_that_may_not_move(
+        network in any_network(),
+        tenths in 3_u32..11,
+        fixed in proptest::collection::vec(0_u8..3, 8),
+        days in proptest::collection::vec(0_i32..4, 8),
+    ) {
+        let mut s = build(&network, tenths, false);
+        for (n, (&how, &days)) in fixed.iter().zip(&days).enumerate().take(network.len()) {
+            let id = ActivityId(u64::try_from(n).unwrap() + 1);
+            let linked_in = s.relationships.values().any(|r| r.successor == id);
+            let a = s.activities.get_mut(&id).unwrap();
+            match how {
+                1 if !linked_in => {
+                    a.status = ActivityStatus::InProgress;
+                    a.actual_start = Some(at("2026-01-02 08:00"));
+                }
+                2 => {
+                    a.primary_constraint = Some(Constraint {
+                        kind: ConstraintType::MandatoryStart,
+                        date: day("2026-01-05")
+                            .checked_add_days(days)
+                            .and_then(|d| d.at(totalfloat_model::TimeOfDay::from_hm(8, 0).unwrap())),
+                    });
+                }
+                _ => {}
+            }
+        }
+        let r = level(&s).unwrap();
+        for overload in &r.leveling.unwrap().overloads {
+            prop_assert!(
+                overload.activities.iter().any(|u| u.held.is_some()),
+                "{overload:?}"
+            );
+            prop_assert!(overload.activities.iter().all(|u| u.held != Some(Held::LateStart)));
+        }
+    }
+
+    /// TF-043, item 14: under `time_limited`, no leveled start is after the
+    /// later of its late start and its earliest start.
+    #[test]
+    fn time_limited_starts_stay_within_their_late_start(
+        network in any_network(),
+        tenths in 3_u32..11,
+    ) {
+        let s = build(&network, tenths, true);
+        let r = level_by(&s, Leveling::TimeLimited).unwrap();
+        let five = WorkCalendar::new(&s.calendars[&FIVE_DAY]).unwrap();
+        for (id, a) in &r.activities {
+            // The earliest start from the leveled finishes of its
+            // predecessors, on the predecessors' calendar, as the forward
+            // pass reads finish-to-start links.
+            let mut earliest = s.project.data_date.unwrap();
+            for edge in s.relationships.values().filter(|e| e.successor == *id) {
+                let pred = r.activities[&edge.predecessor].leveled_finish.unwrap();
+                earliest = earliest.max(five.add_work(pred, edge.lag).unwrap());
+            }
+            let late = a.values.remaining_late_start.unwrap();
+            let bound = five.next_work_instant(late.max(earliest)).unwrap();
+            prop_assert!(a.leveled_start.unwrap() <= bound, "{id:?}");
         }
     }
 }
