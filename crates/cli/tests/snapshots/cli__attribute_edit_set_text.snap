@@ -1,0 +1,26 @@
+---
+source: crates/cli/tests/cli.rs
+expression: text
+---
+Project PLAN
+  Project finish
+    Step                         Date              Movement  Edits
+    Earlier stored               2026-01-12 17:00         —      —
+    Earlier calculated           2026-01-12 17:00         —      —
+    edits                        2026-01-13 17:00   +8.00 h      3
+    Total replayed               2026-01-13 17:00   +8.00 h      —
+    Later calculated (residual)  2026-01-13 17:00   +0.00 h      —
+    Later stored                 —                        —      —
+  Milestone B
+    Step                         Date              Movement  Edits
+    Earlier stored               2026-01-12 17:00         —      —
+    Earlier calculated           2026-01-12 17:00         —      —
+    edits                        2026-01-13 17:00   +8.00 h      3
+    Total replayed               2026-01-13 17:00   +8.00 h      —
+    Later calculated (residual)  2026-01-13 17:00   +0.00 h      —
+    Later stored                 —                        —      —
+  edits ranked subjects. Step movement +8.00 h. Measured 3. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+    Subject    Finish         B  Refusal  Finish alone   B alone  Alone refusal
+    A        +16.00 h  +16.00 h               +16.00 h  +16.00 h
+    B         -8.00 h   -8.00 h                -8.00 h   -8.00 h
+    C         +0.00 h   +0.00 h                +0.00 h   +0.00 h

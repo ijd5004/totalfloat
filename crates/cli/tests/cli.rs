@@ -6354,6 +6354,10 @@ fn attribute_edit_set_matches_dry_run_and_ranks_signed_effects() {
         assert_eq!(row["alone"]["finish_hours"], hours);
         assert_eq!(row["alone"]["milestones"][0]["moved_hours"], hours);
     }
+    // The text tables line each value up under its heading (#115).
+    let (status, text, error) = run(&["attribute", path, "--edits", edits, "--milestone", "B"]);
+    assert_eq!(status, Some(0), "{text}{error}");
+    insta::assert_snapshot!("attribute_edit_set_text", text);
     assert_eq!(std::fs::read(&input).unwrap(), original);
 }
 

@@ -1,0 +1,43 @@
+---
+source: crates/cli/src/attribute/tests.rs
+expression: text(&report)
+---
+Project Plant
+  Project finish
+    Step                         Date               Movement  Edits
+    Earlier stored               —                         —      —
+    Earlier calculated           2026-01-30 17:00          —      —
+    progress                     2026-01-09 17:00  -120.00 h      2
+    calendars                    2026-01-09 17:00    +0.00 h      0
+    activities                   2026-01-09 17:00    +0.00 h      0
+    logic                        2026-01-09 17:00    +0.00 h      0
+    durations                    2026-01-09 17:00    +0.00 h      0
+    constraints                  2026-01-09 17:00    +0.00 h      0
+    other                        2026-01-09 17:00    +0.00 h      0
+    Total replayed               2026-01-09 17:00  -120.00 h      —
+    Later calculated (residual)  2026-01-09 17:00    +0.00 h      —
+    Later stored                 —                         —      —
+  Milestone M
+    Step                         Date               Movement  Edits
+    Earlier stored               —                         —      —
+    Earlier calculated           2026-01-30 17:00          —      —
+    progress                     2026-01-05 17:00  -152.00 h      2
+    calendars                    2026-01-05 17:00    +0.00 h      0
+    activities                   2026-01-05 17:00    +0.00 h      0
+    logic                        2026-01-05 17:00    +0.00 h      0
+    durations                    2026-01-05 17:00    +0.00 h      0
+    constraints                  2026-01-05 17:00    +0.00 h      0
+    other                        2026-01-05 17:00    +0.00 h      0
+    Total replayed               2026-01-05 17:00  -152.00 h      —
+    Later calculated (residual)  2026-01-05 17:00    +0.00 h      —
+    Later stored                 —                         —      —
+  progress ranked subjects. Step movement -120.00 h. Measured 2. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+    Subject     Finish          M  Refusal
+    B        -120.00 h  -152.00 h
+    A         +16.00 h    +0.00 h
+  calendars ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+  activities ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+  logic ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+  durations ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+  constraints ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.
+  other ranked subjects. Step movement +0.00 h. Measured 0. Unmeasured 0. Withheld effects can overlap and need not add up to the step's movement.

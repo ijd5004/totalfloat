@@ -415,3 +415,30 @@ fn rank_shows_a_refused_trial_beside_available_effects() {
     assert!(shown[1]["finish_hours"].is_null());
     assert!(shown[1]["milestones"][0]["moved_hours"].is_null());
 }
+
+#[test]
+fn ranked_text_lines_values_up_under_their_headings() {
+    // #115: values of different widths, a negative one among them.
+    let mut before = example();
+    remaining(&mut before, 2, 9600);
+    let mut after = before.clone();
+    remaining(&mut after, 1, 2400);
+    remaining(&mut after, 2, 480);
+    let project = compare(
+        &before,
+        &after,
+        &["M".to_owned()],
+        Options {
+            rank: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let report = Report {
+        schema: SCHEMA,
+        projects: vec![project],
+        unmatched_from: Vec::new(),
+        unmatched_to: Vec::new(),
+    };
+    insta::assert_snapshot!(text(&report));
+}

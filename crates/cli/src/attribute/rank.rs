@@ -380,19 +380,25 @@ impl Ranking {
         )
     }
 
+    /// The ranked table's headings, which of its columns hold hours (and so
+    /// line up on the right), and its rows.
     pub(super) fn table(
         &self,
         milestones: &[Milestone<super::Change>],
-    ) -> (Vec<String>, Vec<Vec<String>>) {
-        let mut headers = vec!["Subject".to_owned(), "Finish".to_owned()];
-        headers.extend(milestones.iter().map(|m| m.code.clone()));
-        headers.push("Refusal".to_owned());
-        let show_alone = self.shown.iter().any(|row| row.alone.is_some());
-        if show_alone {
-            headers.push("Finish alone".to_owned());
-            headers.extend(milestones.iter().map(|m| format!("{} alone", m.code)));
-            headers.push("Alone refusal".to_owned());
+    ) -> (Vec<String>, Vec<bool>, Vec<Vec<String>>) {
+        let mut columns = vec![("Subject".to_owned(), false), ("Finish".to_owned(), true)];
+        columns.extend(milestones.iter().map(|m| (m.code.clone(), true)));
+        columns.push(("Refusal".to_owned(), false));
+        if self.shown.iter().any(|row| row.alone.is_some()) {
+            columns.push(("Finish alone".to_owned(), true));
+            columns.extend(
+                milestones
+                    .iter()
+                    .map(|m| (format!("{} alone", m.code), true)),
+            );
+            columns.push(("Alone refusal".to_owned(), false));
         }
+        let (headers, right) = columns.into_iter().unzip();
 
         let rows = self
             .shown
@@ -422,6 +428,6 @@ impl Ranking {
                 cells
             })
             .collect();
-        (headers, rows)
+        (headers, right, rows)
     }
 }
