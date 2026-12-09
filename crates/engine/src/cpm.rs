@@ -1182,6 +1182,7 @@ mod paths_impl;
 mod progress_impl;
 #[path = "resource.rs"]
 mod resource_impl;
+pub(crate) use resource_impl::calendar_of;
 #[path = "reuse.rs"]
 mod reuse_impl;
 pub(crate) use reuse_impl::Kept;

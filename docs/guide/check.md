@@ -1,12 +1,12 @@
 # Check schedule quality
 
-`check` runs the DCMA 14-point assessment and six more checks. It exits `3` if any check fails.
+`check` runs the DCMA 14-point assessment and seven more checks. It exits `3` if any check fails.
 
 ```sh
 totalfloat check plant.xer
 ```
 
-Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index always say so, because an XER export doesn't hold a baseline.
+Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. One of them, "Work on days its resources don't work", lists activities whose calendar works on a day one of their resources' calendars doesn't, such as a seven-day activity with a five-day crew. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index always say so, because an XER export doesn't hold a baseline.
 
 For a report to keep, use `--markdown`:
 

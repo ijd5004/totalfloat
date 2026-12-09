@@ -191,6 +191,15 @@
           "offenders": 0,
           "outcome": "pass",
           "population": 2
+        },
+        {
+          "id": "resource-calendar-days",
+          "listed": [],
+          "measure": "nothing to check",
+          "name": "Work on days its resources don't work",
+          "offenders": 0,
+          "outcome": "not-applicable",
+          "population": 0
         }
       ],
       "code": "rel-fs-positive",

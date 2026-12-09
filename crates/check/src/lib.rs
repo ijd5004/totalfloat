@@ -6,13 +6,16 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    Calculated, ScheduleResult, out_of_sequence_with_projects, schedule_with_projects_reusing,
+    Calculated, ScheduleResult, activity_calendar, out_of_sequence_with_projects,
+    schedule_with_projects_reusing,
 };
 use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, ActivityType, ConstraintType, Minutes, RelationshipType,
-    Schedule,
+    Activity, ActivityId, ActivityStatus, ActivityType, Calendar, ConstraintType, Date, DateTime,
+    Minutes, RelationshipType, ResourceId, Schedule, WorkInterval,
 };
 
 /// Activities or relationships listed per check. `offenders` counts them all.
@@ -702,6 +705,100 @@ impl Facts<'_> {
         share_of(head, listed, self.unfinished.len(), limit)
     }
 
+    /// Unfinished work whose dates cross a day one of its resources' calendars
+    /// doesn't work. Leveling skips such days (TF-043, item 9); plain dates
+    /// keep the activity's own calendar (TF-028), so this lists them.
+    fn resource_calendar_days(&self, projects: &[Schedule]) -> Check {
+        let head = (
+            "resource-calendar-days",
+            "Work on days its resources don't work",
+        );
+        let mut resources: BTreeMap<ActivityId, BTreeSet<ResourceId>> = BTreeMap::new();
+        for assignment in self.schedule.assignments.values() {
+            if let Some(resource) = assignment.resource {
+                resources
+                    .entry(assignment.activity)
+                    .or_default()
+                    .insert(resource);
+            }
+        }
+        let mut population = 0;
+        let mut listed = Vec::new();
+        for activity in &self.unfinished {
+            let Some(assigned) = resources.get(&activity.id) else {
+                continue;
+            };
+            let own = activity_calendar(self.schedule, activity)
+                .ok()
+                .and_then(|id| self.schedule.calendars.get(&id));
+            let (Some(own), Some((start, finish))) = (own, self.remaining_dates(activity)) else {
+                continue;
+            };
+            population += 1;
+            let start = self
+                .schedule
+                .project
+                .data_date
+                .map_or(start, |data_date| start.max(data_date));
+            let off: Vec<String> = assigned
+                .iter()
+                .filter_map(|&id| {
+                    let theirs = self.resource_calendar(id, projects)?;
+                    let day = first_day_off(own, theirs, start, finish)?;
+                    let code = self
+                        .schedule
+                        .resources
+                        .get(&id)
+                        .map_or_else(|| id.0.to_string(), |r| r.short_name.clone());
+                    Some(format!("{code} on {} from {day}", theirs.name))
+                })
+                .collect();
+            if !off.is_empty() {
+                listed.push(format!(
+                    "{} on {}: {}",
+                    activity.code,
+                    own.name,
+                    off.join("; ")
+                ));
+            }
+        }
+        share_of(head, Offenders::written(listed), population, 0.0)
+    }
+
+    /// The remaining early start and finish, as stored, or the engine's.
+    fn remaining_dates(&self, activity: &Activity) -> Option<(DateTime, DateTime)> {
+        let found = self.result.and_then(|r| r.activities.get(&activity.id));
+        let stored = &activity.stored;
+        let start = stored
+            .remaining_early_start
+            .or_else(|| found?.values.remaining_early_start)?;
+        let finish = stored
+            .remaining_early_finish
+            .or_else(|| found?.values.remaining_early_finish)?;
+        Some((start, finish))
+    }
+
+    /// The calendar a resource's limit is set by (TF-043, item 10): its own,
+    /// or the default calendar of the lowest-ID project that holds it.
+    fn resource_calendar<'b>(
+        &'b self,
+        id: ResourceId,
+        projects: &'b [Schedule],
+    ) -> Option<&'b Calendar> {
+        let holders = || std::iter::once(self.schedule).chain(projects);
+        let calendar = match self.schedule.resources.get(&id)?.calendar {
+            Some(calendar) => calendar,
+            None => {
+                holders()
+                    .filter(|s| s.resources.contains_key(&id))
+                    .min_by_key(|s| s.project.id)?
+                    .project
+                    .default_calendar?
+            }
+        };
+        holders().find_map(|s| s.calendars.get(&calendar))
+    }
+
     fn start_to_finish(&self) -> Check {
         share_of(
             ("start-to-finish", "Start-to-finish relationships"),
@@ -710,6 +807,49 @@ impl Facts<'_> {
             0.0,
         )
     }
+}
+
+/// A date's working time on `calendar`: its exception, or its weekday's
+/// shifts (TF-013, item 2).
+fn shifts_on(calendar: &Calendar, day: Date) -> &[WorkInterval] {
+    calendar
+        .exceptions
+        .get(&day)
+        .map_or_else(|| calendar.work_week.day(day.weekday()), Vec::as_slice)
+}
+
+/// The first day from `start` to `finish` with working time on `own` within
+/// those dates and none at all on `theirs`.
+fn first_day_off(
+    own: &Calendar,
+    theirs: &Calendar,
+    start: DateTime,
+    finish: DateTime,
+) -> Option<Date> {
+    if own.id == theirs.id || start >= finish {
+        return None;
+    }
+    let mut day = start.date();
+    while day <= finish.date() {
+        let from = if day == start.date() {
+            start.time().minutes()
+        } else {
+            0
+        };
+        let to = if day == finish.date() {
+            finish.time().minutes()
+        } else {
+            24 * 60
+        };
+        let works = shifts_on(own, day)
+            .iter()
+            .any(|shift| shift.start.minutes() < to && shift.finish.minutes() > from);
+        if works && shifts_on(theirs, day).is_empty() {
+            return Some(day);
+        }
+        day = day.checked_add_days(1)?;
+    }
+    None
 }
 
 fn finish_test(
@@ -806,6 +946,7 @@ fn assessed(
         facts.long_lags(),
         facts.start_to_finish(),
         facts.calendar_gap_float(),
+        facts.resource_calendar_days(projects),
     ];
     Assessment {
         project: schedule.project.id.0,
