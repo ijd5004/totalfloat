@@ -105,5 +105,8 @@ describe("plain words", () => {
     expect(because(step("late_finish", { kind: "project-finish" }), other)).toBe(
       "Nothing after it holds it sooner, so the project's finish sets it.",
     );
+    expect(because(step("late_finish", { kind: "opened-projects-finish" }), other)).toBe(
+      "Nothing after it holds it sooner, so the latest finish of the projects open with it sets it.",
+    );
   });
 });

@@ -82,6 +82,10 @@ pub enum DateProvenance {
     MustFinishBy,
     /// The project's scheduled finish.
     ProjectFinish,
+    /// The latest finish of the projects open together, later than this
+    /// project's own finish. Late dates count back from it when float isn't
+    /// measured from each project's own finish (TF-031, item 5).
+    OpenedProjectsFinish,
     /// The activity has no predecessor (forward) or successor (backward).
     OpenEnd,
     /// This date is another of the activity's own dates plus or minus its
@@ -121,6 +125,7 @@ impl DateProvenance {
             Self::ProjectStart => "project-start",
             Self::MustFinishBy => "must-finish-by",
             Self::ProjectFinish => "project-finish",
+            Self::OpenedProjectsFinish => "opened-projects-finish",
             Self::OpenEnd => "open-end",
             Self::Duration { .. } => "duration",
             Self::LoeSpan => "level-of-effort-span",

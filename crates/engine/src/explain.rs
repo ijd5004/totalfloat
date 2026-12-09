@@ -187,6 +187,9 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>) -> String {
         DateProvenance::ProjectStart => "project start".to_owned(),
         DateProvenance::MustFinishBy => "project must-finish-by date".to_owned(),
         DateProvenance::ProjectFinish => "project finish".to_owned(),
+        DateProvenance::OpenedProjectsFinish => {
+            "the latest finish of the projects open together".to_owned()
+        }
         DateProvenance::OpenEnd => "open end".to_owned(),
         DateProvenance::Duration { from_date } => {
             format!("its {} and its duration", field_name(*from_date))
