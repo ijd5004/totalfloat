@@ -90,6 +90,23 @@ fn commands_of(changeset: &Changeset) -> Result<Commands, Conflict> {
         ));
     }
     serde_json::from_str(&changeset.commands).map_err(|error| {
+        // A later version's edits this version doesn't know: the store is whole.
+        if newer(&changeset.tool_version, env!("CARGO_PKG_VERSION")) {
+            return Conflict::whole(
+                changeset,
+                "newer-changeset",
+                format!(
+                    "{} was recorded by TotalFloat {}, and this is {}, which can't read all of its edits",
+                    changeset.id.short(),
+                    changeset.tool_version,
+                    env!("CARGO_PKG_VERSION")
+                ),
+                &format!(
+                    "upgrade to TotalFloat {} or later to replay it; the store isn't damaged",
+                    changeset.tool_version
+                ),
+            );
+        }
         Conflict::whole(
             changeset,
             "store-damaged",
@@ -97,6 +114,20 @@ fn commands_of(changeset: &Changeset) -> Result<Commands, Conflict> {
             "`history verify` checks the store",
         )
     })
+}
+
+/// Whether `version` is a later release than `this`, comparing
+/// `MAJOR.MINOR.PATCH` and leaving out anything after a `-` or `+`. A
+/// version that doesn't read that way isn't later.
+fn newer(version: &str, this: &str) -> bool {
+    let parts = |v: &str| -> Option<Vec<u64>> {
+        v.split(['-', '+'])
+            .next()?
+            .split('.')
+            .map(|part| part.parse().ok())
+            .collect()
+    };
+    matches!((parts(version), parts(this)), (Some(a), Some(b)) if a > b)
 }
 
 /// Applies each changeset's commands in order to `start`, stopping at the
@@ -149,7 +180,7 @@ pub fn replay(start: RawXer, changesets: &[Changeset]) -> Result<RawXer, Conflic
 pub fn conflict_error(code: &'static str, what: &str, conflict: Conflict) -> CliError {
     let whole = matches!(
         conflict.problems.as_slice(),
-        [one] if matches!(one.code, "not-replayable" | "store-damaged")
+        [one] if matches!(one.code, "not-replayable" | "store-damaged" | "newer-changeset")
     );
     let mut error = if whole {
         let one = &conflict.problems[0];
@@ -201,4 +232,112 @@ pub fn cancel_reverts(changesets: Vec<Changeset>) -> Vec<Changeset> {
         .into_iter()
         .filter(|c| !cancelled.contains(c.id.as_str()))
         .collect()
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::path::{Path, PathBuf};
+
+    use totalfloat_store::{AuthorKind, Moving, NewChangeset, RefKind, State, Store};
+
+    use super::*;
+
+    const FIXTURE: &str = "../../fixtures/xer/batches/001/rel-fs-positive.xer";
+
+    /// A store with the fixture imported on main, then an edit recorded by
+    /// TotalFloat `version` with an edit this build doesn't know.
+    pub(in crate::history) fn with_an_unknown_edit(directory: &Path, version: &str) -> PathBuf {
+        let path = directory.join("plan.tfdb");
+        let fixture = std::fs::read(FIXTURE).unwrap();
+        let mut store = Store::create(&path).unwrap();
+        let changeset = |parent, kind, version: &str, commands: &str| NewChangeset {
+            parent,
+            second_parent: None,
+            kind,
+            state: State::Accepted,
+            author: "Pat".into(),
+            author_kind: AuthorKind::Human,
+            message: String::new(),
+            created: "2026-12-10T09:00:00Z".into(),
+            tool_version: version.into(),
+            commands: commands.into(),
+            skipped: "[]".into(),
+            report: "{}".into(),
+            snapshot: fixture.clone(),
+        };
+        let moving = |expected| Moving {
+            name: "main",
+            kind: RefKind::Branch,
+            expected,
+        };
+        let start = store
+            .record(
+                &changeset(None, Kind::Import, "0.0.0", "{}"),
+                Some(moving(None)),
+            )
+            .unwrap();
+        let future = r#"{"schema": "totalfloat.command/1", "edits": [{"op": "from_a_later_version", "activity": "A1"}]}"#;
+        store
+            .record(
+                &changeset(Some(start.id.clone()), Kind::Edit, version, future),
+                Some(moving(Some(&start.id))),
+            )
+            .unwrap();
+        store.set_current("main").unwrap();
+        path
+    }
+
+    /// The edit [`with_an_unknown_edit`] recorded, and the fixture to replay it on.
+    pub(in crate::history) fn the_edit(path: &Path) -> (Changeset, RawXer) {
+        let store = Store::open(path).unwrap();
+        let head = store.resolve("main").unwrap();
+        let edit = store.changeset(&head).unwrap();
+        let start = totalfloat_xer::read(std::fs::read(FIXTURE).unwrap().as_slice()).unwrap();
+        (edit, start)
+    }
+
+    #[test]
+    fn versions_compare_by_their_numbers() {
+        assert!(newer("0.2.0", "0.1.0"));
+        assert!(newer("0.10.0", "0.9.3"));
+        assert!(newer("1.0.0", "0.99.99"));
+        assert!(!newer("0.1.0", "0.1.0"));
+        assert!(!newer("0.1.0-rc.1", "0.1.0"));
+        assert!(!newer("0.0.9", "0.1.0"));
+        assert!(!newer("unknown", "0.1.0"));
+    }
+
+    #[test]
+    fn an_edit_from_a_later_version_says_so_and_the_store_is_whole() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = with_an_unknown_edit(directory.path(), "999.0.0");
+        let (edit, start) = the_edit(&path);
+        let conflict = replay(start, std::slice::from_ref(&edit)).unwrap_err();
+        let [one] = conflict.problems.as_slice() else {
+            panic!("{conflict:?}")
+        };
+        assert_eq!(one.code, "newer-changeset");
+        assert!(
+            one.message.contains("TotalFloat 999.0.0"),
+            "{}",
+            one.message
+        );
+        assert!(
+            one.hint.contains("upgrade to TotalFloat 999.0.0"),
+            "{}",
+            one.hint
+        );
+        // A revert or merge reports it as it is.
+        let error = conflict_error("merge-conflict", "can't merge", conflict);
+        assert_eq!(error.code, "newer-changeset");
+    }
+
+    #[test]
+    fn unreadable_edits_from_this_version_are_still_damage() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = with_an_unknown_edit(directory.path(), env!("CARGO_PKG_VERSION"));
+        let (edit, start) = the_edit(&path);
+        let conflict = replay(start, std::slice::from_ref(&edit)).unwrap_err();
+        assert_eq!(conflict.problems[0].code, "store-damaged");
+    }
 }
