@@ -154,7 +154,7 @@ It lists at most 25 of each kind per project (changed, added and deleted activit
 totalfloat history verify plant.tfdb --replay
 ```
 
-`verify` checks every stored file and changeset against its hash, and that every parent and name points at something that exists. It exits `1` and lists what's wrong if anything is damaged. `--replay` also replays each recorded edit on the file before it and compares the result with the file that was recorded. After an engine fix, today's TotalFloat may calculate a date differently from the version that made the record; those edits are listed with the version that recorded them, and the command exits `3`. The recorded files stand as what was produced at the time.
+`verify` checks every stored file and changeset against its hash, and that every parent and name points at something that exists. It exits `1` and lists what's wrong if anything is damaged. `--replay` also replays each recorded edit on the file before it and compares the result with the file that was recorded. After an engine fix, today's TotalFloat may calculate a date differently from the version that made the record; those edits are listed with the version that recorded them, and the command exits `3`. An edit recorded by a later TotalFloat, with edits this one doesn't know, is listed the same way, saying which version to upgrade to; merging, reverting or accepting a proposal that needs it is refused with `newer-changeset`. The store isn't damaged. The recorded files stand as what was produced at the time.
 
 ## Read any point
 
