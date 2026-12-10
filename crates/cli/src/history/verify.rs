@@ -38,6 +38,12 @@ fn replays_the_same(
     let rebuilt = match replay(start, std::slice::from_ref(changeset)) {
         Ok(rebuilt) => rebuilt,
         Err(conflict) => {
+            // Recorded by a later version: said as it is, with what to do.
+            if let [one] = conflict.problems.as_slice()
+                && one.code == "newer-changeset"
+            {
+                return Ok(differs(format!("{}; {}", one.message, one.hint)));
+            }
             let why: Vec<String> = conflict
                 .problems
                 .iter()
@@ -169,4 +175,36 @@ pub fn run(path: &Path, with_replay: bool, json: bool) -> Result<u8, CliError> {
     }
     print_line(&lines.join("\n"));
     Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use totalfloat_store::Store;
+
+    use super::super::replay::tests::{the_edit, with_an_unknown_edit};
+    use super::*;
+
+    #[test]
+    fn verify_names_the_later_version_an_edit_needs() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = with_an_unknown_edit(directory.path(), "999.0.0");
+        let (edit, _) = the_edit(&path);
+        let store = Store::open(&path).unwrap();
+        assert!(store.verify().unwrap().is_empty(), "the store is whole");
+        let listed = replays_the_same(&store, &path, &edit).unwrap().unwrap();
+        let summary = listed["summary"].as_str().unwrap();
+        assert!(
+            summary.starts_with(&format!(
+                "{} was recorded by TotalFloat 999.0.0",
+                edit.id.short()
+            )),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("upgrade to TotalFloat 999.0.0 or later"),
+            "{summary}"
+        );
+        assert!(!summary.contains("can't be read"), "{summary}");
+        assert_eq!(listed["tool_version"], "999.0.0");
+    }
 }
