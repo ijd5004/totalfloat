@@ -158,7 +158,7 @@ impl Edit {
                 out.extend(parent.as_mut().map(|p| (NameKind::Role, p)));
             }
             Self::AddWbs { parent, .. } => out.push((NameKind::Wbs, parent)),
-            Self::RenameWbs { wbs, .. } | Self::SetWbsObs { wbs, .. } => {
+            Self::RenameWbs { wbs, .. } | Self::DeleteWbs { wbs } | Self::SetWbsObs { wbs, .. } => {
                 out.push((NameKind::Wbs, wbs));
             }
             Self::MoveWbs { wbs, parent } => {
@@ -261,7 +261,9 @@ fn touches(edit: &Edit) -> Vec<(NameKind, String)> {
         Edit::AddActivity { code, .. } | Edit::DeleteActivity { activity: code } => {
             vec![(NameKind::Activity, code.clone())]
         }
-        Edit::AddWbs { code, .. } => vec![(NameKind::Wbs, code.clone())],
+        Edit::AddWbs { code, .. } | Edit::DeleteWbs { wbs: code } => {
+            vec![(NameKind::Wbs, code.clone())]
+        }
         Edit::RenameWbs { wbs, code, .. } => {
             let mut out = vec![(NameKind::Wbs, wbs.clone())];
             out.extend(code.iter().map(|c| (NameKind::Wbs, c.clone())));

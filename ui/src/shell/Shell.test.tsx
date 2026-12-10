@@ -7,6 +7,7 @@ import { Api } from "../api";
 import { Registry } from "../commands";
 import editReport from "../api/golden/edit-1.json";
 import proposals from "../api/golden/history-proposals-1.json";
+import revertReport from "../api/golden/history-revert-1.json";
 import { golden } from "../api/schemas/golden";
 import { inspectOf } from "../api/testing";
 import { sample } from "../edit/fixture";
@@ -518,6 +519,124 @@ describe("editing in the shell", () => {
       expect(screen.getByRole("group", { name: "Edits pending" }).textContent).toContain("1 edit pending");
       act(() => within(screen.getByRole("group", { name: "Edits pending" })).getByRole("button", { name: "Review" }).click());
       expect(screen.getByRole("region", { name: "Changes" })).toBeTruthy();
+    } finally {
+      if (height) Object.defineProperty(HTMLElement.prototype, "clientHeight", height);
+      localStorage.clear();
+    }
+  });
+});
+
+describe("deleting a WBS node in the shell", () => {
+  it("asks on Delete on an empty band, hides it while the delete waits, records it on Apply, and Ctrl+Z takes it out", async () => {
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 400 });
+    localStorage.clear();
+    try {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+      const edits: { edits: unknown[]; dry_run?: boolean }[] = [];
+      const reverted: unknown[] = [];
+      const wbs = {
+        schema: "totalfloat.wbs/1",
+        projects: [
+          {
+            project: 7,
+            code: "X",
+            nodes: [
+              { id: 1, code: "P", name: "Plant", children: [] },
+              { id: 2, code: "Q", name: "Quarry", children: [] },
+            ],
+          },
+        ],
+      };
+      const fetcher: typeof fetch = (input, init) => {
+        const url = String(input);
+        if (url.startsWith("/api/1/summary")) {
+          return Promise.resolve(
+            json({ location: "plant.tfdb", branch: "main", head: "h1", writable: true, calculated: true, inspect: inspectOf("plant.tfdb@main", []) }),
+          );
+        }
+        if (url.startsWith("/api/1/edit")) {
+          edits.push(JSON.parse(String(init?.body)));
+          return Promise.resolve(json(editReport));
+        }
+        if (url.startsWith("/api/1/history/revert")) {
+          reverted.push(JSON.parse(String(init?.body)));
+          return Promise.resolve(json(revertReport));
+        }
+        if (url.startsWith("/api/1/history/proposals")) return Promise.resolve(json({ ...proposals, proposals: [] }));
+        if (url.startsWith("/api/1/rows")) return Promise.resolve(json(sample()));
+        if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(wbs));
+        if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
+        if (url.startsWith("/api/1/history/branch")) return Promise.resolve(json({ branches: [], current: "main", schema: "", store: "" }));
+        return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
+      };
+      const { container } = render(<Shell api={new Api(null, fetcher)} registry={new Registry()} follow={false} />);
+      await settle();
+      const lines = () => [...container.querySelectorAll("#grid-mirror tbody tr")].map((tr) => tr.textContent ?? "");
+      const quarry = () => lines().some((line) => line.startsWith("WBS Q") && line.includes("Quarry"));
+      expect(quarry()).toBe(true);
+      const body = container.querySelector(".grid-body") as HTMLElement;
+      body.focus();
+      // Band P first: it holds A1 to A3, so it stays.
+      fireEvent.keyDown(body, { key: "Delete" });
+      await settle();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByText("WBS P still holds 3 activities.")).toBeTruthy();
+      // Band Q, after A1 to A3 and P's Add activity line, is empty.
+      for (let k = 0; k < 5; k++) fireEvent.keyDown(body, { key: "ArrowDown" });
+      fireEvent.keyDown(body, { key: "Delete" });
+      await settle();
+      const dialog = screen.getByRole("alertdialog", { name: "Delete WBS node Q Quarry?" });
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+      act(() => within(dialog).getByRole("button", { name: "Delete" }).click());
+      await settle();
+      expect(edits.at(-1)).toMatchObject({ dry_run: true, project: 7, edits: [{ op: "delete_wbs", wbs: "Q" }] });
+      expect(quarry()).toBe(false);
+      expect(within(screen.getByRole("list", { name: "Edits waiting" })).getByRole("listitem").textContent).toContain("Delete WBS Q Quarry");
+
+      act(() => within(screen.getByRole("group", { name: "Edits pending" })).getByRole("button", { name: "Apply" }).click());
+      await settle();
+      expect(edits.at(-1)?.dry_run).toBeUndefined();
+      expect(edits.at(-1)?.edits).toEqual([{ op: "delete_wbs", wbs: "Q" }]);
+
+      // Undo takes the recorded change out; the server's WBS has Q again.
+      (container.querySelector(".grid-body") as HTMLElement).focus();
+      fireEvent.keyDown(container.querySelector(".grid-body") as HTMLElement, { key: "z", ctrlKey: true });
+      await settle();
+      expect(reverted).toHaveLength(1);
+      expect(reverted[0]).toMatchObject({ at: editReport.recorded.id });
+      expect(quarry()).toBe(true);
+
+      // A node still waiting to be added, with an activity waiting in it, stays.
+      const grid = () => container.querySelector(".grid-body") as HTMLElement;
+      const field = (label: string) => container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+      const goTo = (match: (line: string) => boolean) => {
+        const tr = [...container.querySelectorAll("#grid-mirror tbody tr")].find((row) => match(row.textContent ?? ""));
+        const line = Number(tr?.getAttribute("aria-rowindex")) - 2;
+        grid().focus();
+        fireEvent.keyDown(grid(), { key: "Home", ctrlKey: true });
+        for (let k = 0; k < line; k++) fireEvent.keyDown(grid(), { key: "ArrowDown" });
+      };
+      goTo((line) => line.startsWith("WBS Q"));
+      fireEvent.keyDown(grid(), { key: "Insert", altKey: true });
+      fireEvent.change(field("New WBS node's code"), { target: { value: "R" } });
+      fireEvent.change(field("New WBS node's name"), { target: { value: "Road" } });
+      fireEvent.keyDown(field("New WBS node's name"), { key: "Enter" });
+      await settle();
+      goTo((line) => line.startsWith("Add an activity to") && line.includes("Road"));
+      fireEvent.keyDown(grid(), { key: "Enter" });
+      fireEvent.change(field("New activity's name"), { target: { value: "Grade" } });
+      fireEvent.change(field("New activity's duration"), { target: { value: "2" } });
+      fireEvent.keyDown(field("New activity's name"), { key: "Enter" });
+      await settle();
+      fireEvent.keyDown(field("New activity's name"), { key: "Escape" });
+      expect(within(screen.getByRole("list", { name: "Edits waiting" })).getAllByRole("listitem")).toHaveLength(2);
+      goTo((line) => line.startsWith("WBS R") || (line.startsWith("WBS") && line.includes("Road")));
+      fireEvent.keyDown(grid(), { key: "Delete" });
+      await settle();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getAllByText("WBS R still holds 1 activity.").length).toBeGreaterThan(0);
+      expect(within(screen.getByRole("list", { name: "Edits waiting" })).getAllByRole("listitem")).toHaveLength(2);
     } finally {
       if (height) Object.defineProperty(HTMLElement.prototype, "clientHeight", height);
       localStorage.clear();

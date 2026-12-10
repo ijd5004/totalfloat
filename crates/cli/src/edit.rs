@@ -69,6 +69,11 @@ pub struct Flags {
     /// Move a WBS node under another, as `WBS=PARENT`.
     #[arg(long, value_name = "WBS=PARENT")]
     move_wbs: Vec<String>,
+    /// Delete an empty WBS node: one with no activities and no nodes under it.
+    /// It goes after every other edit given, so activities moved or deleted
+    /// first leave it empty.
+    #[arg(long, value_name = "WBS")]
+    delete_wbs: Vec<String>,
     /// Move an activity to a WBS node, as `ACTIVITY=WBS`.
     #[arg(long, value_name = "ACTIVITY=WBS")]
     wbs: Vec<String>,
@@ -1419,6 +1424,11 @@ impl Flags {
         built.each("delete", &self.delete, |activity| {
             Ok(Edit::DeleteActivity {
                 activity: activity.to_owned(),
+            })
+        });
+        built.each("delete-wbs", &self.delete_wbs, |wbs| {
+            Ok(Edit::DeleteWbs {
+                wbs: wbs.to_owned(),
             })
         });
         Ok(built)

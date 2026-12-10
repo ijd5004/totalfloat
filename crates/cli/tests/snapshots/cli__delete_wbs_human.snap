@@ -1,0 +1,9 @@
+---
+source: crates/cli/tests/cli.rs
+expression: "stdout.replace(&written, \"Wrote second.xer\")"
+---
+WBS CIV deleted
+Project rel-fs-positive (1)
+  finish: 2026-01-13 17:00 (was 2026-01-13 17:00)
+  critical: 2 (was 2)
+Wrote second.xer

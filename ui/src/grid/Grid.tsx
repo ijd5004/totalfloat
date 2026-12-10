@@ -310,6 +310,8 @@ export interface GridActions {
   addWbsHere(): void;
   /** The `task_id`s of the activities selected. */
   selected(): number[];
+  /** The path of the WBS band selected, when the selection is that band alone. */
+  band(): string | null;
 }
 
 /** The input over a cell being edited. */
@@ -1363,6 +1365,13 @@ export function Grid({
           if (value >= 0) ids.push(rows.id[value] ?? 0);
         }
         return ids;
+      },
+      band: () => {
+        if (!arranged || anchorCell.line !== activeCell.line || by) return null;
+        const value = arranged.lines[activeCell.line];
+        const band = value !== undefined && value < 0 ? arranged.bands[-value - 1] : undefined;
+        if (!band || band.adds !== undefined || band.newWbs !== undefined) return null;
+        return band.path.includes("\u0001") || band.path.includes("\u0002") ? null : band.path;
       },
     };
   }

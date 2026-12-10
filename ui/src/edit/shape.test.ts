@@ -113,6 +113,16 @@ describe("WBS changes waiting", () => {
     expect(after.refs?.get("P.2")?.ref).toBe("X");
   });
 
+  it("leaves out a node whose delete waits, and names the rest as before", () => {
+    const after = wbsWith(shown(), [
+      { key: "d", edit: { op: "delete_wbs", wbs: "1" }, words: "", project: 7, wbs: { path: "P.1" } },
+    ]);
+    expect([...(after.order?.keys() ?? [])]).toEqual(["P", "P.2"]);
+    expect(after.names?.has("P.1")).toBe(false);
+    expect(after.refs?.has("P.1")).toBe(false);
+    expect(after.refs?.get("P.2")?.ref).toBe("2");
+  });
+
   it("gives the same WBS back with no WBS changes", () => {
     const before = shown();
     expect(wbsWith(before, [])).toBe(before);

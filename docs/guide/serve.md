@@ -42,7 +42,7 @@ Press `?` for every key the app has, grouped as the Menu is. Ctrl is Cmd on a Ma
 | Ctrl+Enter | Apply the edits waiting |
 | Ctrl+Z | Take out the last change this page recorded |
 | Ctrl+C | Copy the selected cells as tab-separated text |
-| Insert / Delete | Add an activity in the selected row's WBS node / delete the selected activities, once you confirm |
+| Insert / Delete | Add an activity in the selected row's WBS node / delete the selected activities, or the empty WBS node selected, once you confirm |
 | Alt+Insert, F2 on a WBS band, Alt+M | Add a WBS node under the selected one; rename a WBS node; move the selected activities to another node |
 | `/` | Filter activities |
 | Alt+X, Alt+Shift+D, Alt+L | Explain the selected activity's dates, in the inspector; its driving path; logic lines |
@@ -256,6 +256,11 @@ activities before you apply.
 Press F2 on a WBS band to rename the node: its code and name open in place. The project's own node,
 at the top, follows the project and can't be renamed here. A new name shows on the band while it
 waits; a new code shows once it's recorded.
+
+Press Delete on a WBS band to delete the node. Only an empty node can go: one with no activities and
+no nodes under it, counting the edits waiting. The app asks first, with Cancel focused. While the
+delete waits, the band is hidden; once it's recorded, Ctrl+Z puts the node back. The project's own
+node can't be deleted, and a node still waiting to be added is dropped from the edits instead.
 
 Alt+M, or **Move to WBS node…**, moves the selected activities to another node: type part of the
 node's code or name, choose it, and press Enter. The activities show under the new node while the

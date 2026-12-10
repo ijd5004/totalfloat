@@ -448,6 +448,25 @@
         },
         {
           "additionalProperties": false,
+          "description": "Delete an empty WBS node: one with no activities and no nodes under it.\nIts notes and UDF values go with it.",
+          "properties": {
+            "op": {
+              "const": "delete_wbs",
+              "type": "string"
+            },
+            "wbs": {
+              "description": "The node's code or ID.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "wbs"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Move an activity to another WBS node.",
           "properties": {
             "activity": {

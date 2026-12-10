@@ -1,0 +1,10 @@
+---
+source: crates/cli/tests/cli.rs
+expression: "stderr.replace(&root, \"ROOT\")"
+---
+error[edits-refused]: 2 of 3 edits were refused, so nothing was changed
+  --delete-wbs ROOT: ROOT is the project's own node
+    hint: a project always has its own node; delete the nodes under it instead
+  --delete-wbs CIV: CIV still holds 1 activity
+    hint: move or delete its activities and the nodes under it first, so nothing is deleted with it
+  hint: correct them and run again; each has its own hint

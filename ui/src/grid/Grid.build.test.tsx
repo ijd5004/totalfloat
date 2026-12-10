@@ -122,6 +122,21 @@ describe("adding activities in the grid", () => {
     expect(input(container, "New activity's ID").value).toBe("P10");
   });
 
+  it("gives the WBS band selected alone, for a delete, and none for an activity or an Add line", () => {
+    const actions: { current: GridActions | null } = { current: null };
+    const { body } = grid(building().editing, actions);
+    expect(actions.current?.band()).toBe("P");
+    down(body, 1);
+    expect(actions.current?.band()).toBeNull();
+    down(body, 3);
+    expect(actions.current?.band()).toBeNull();
+    down(body, 1);
+    expect(actions.current?.band()).toBe("Q");
+    // A selection over more than the band isn't the band alone.
+    fireEvent.keyDown(body, { key: "ArrowDown", shiftKey: true });
+    expect(actions.current?.band()).toBeNull();
+  });
+
   it("opens a collapsed band when the frame asks to add in it", () => {
     const actions: { current: GridActions | null } = { current: null };
     const { container, body } = grid(building().editing, actions);

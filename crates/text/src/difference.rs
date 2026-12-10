@@ -39,7 +39,7 @@ pub enum Leaving {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     /// The commands, each with the line it came from, in a safe order: adds,
-    /// then changes, then link removals, then deletions.
+    /// then changes, then link removals, then deletions, WBS nodes last.
     pub edits: Vec<Placed>,
     /// What the text leaves out.
     pub missing: Vec<Missing>,
@@ -177,6 +177,8 @@ struct Phases {
     links: Vec<Placed>,
     unlinked: Vec<Placed>,
     deleted: Vec<Placed>,
+    /// WBS nodes deleted, deepest first, once their activities have gone.
+    wbs_deleted: Vec<Placed>,
 }
 
 fn place(edit: Edit, at: At) -> Placed {
@@ -228,7 +230,13 @@ pub fn difference(
     fields(schedule, &want, &mut phases);
     resources(schedule, &want, &mut c, &mut phases);
     roles(schedule, &want, &mut c, &mut phases);
-    wbs(root, &cur, &want, &mut phases, &mut diff);
+    wbs(
+        (schedule, root),
+        (&cur, &want),
+        &mut phases,
+        &mut diff,
+        leaving,
+    );
     let models: BTreeMap<&str, &Model> = schedule
         .activities
         .values()
@@ -258,6 +266,7 @@ pub fn difference(
         phases.links,
         phases.unlinked,
         phases.deleted,
+        phases.wbs_deleted,
     ]
     .concat();
     diff
@@ -644,11 +653,56 @@ fn last(path: &str, root: &str) -> String {
     path.rsplit('.').next().unwrap_or(path).to_owned()
 }
 
+/// How an edit names the node at `path`: by its code, or by its `wbs_id`
+/// where another node has the code too and no node has the ID as a code, as
+/// edits find nodes.
+fn node_named(schedule: &Schedule, root: &str, path: &str) -> String {
+    let code = last(path, root);
+    let lower = code.to_lowercase();
+    let mut same = schedule
+        .wbs
+        .values()
+        .filter(|w| w.code.to_lowercase() == lower);
+    if same.clone().count() < 2 {
+        return code;
+    }
+    // An ID another node has as its code would find that one: the code
+    // stays, which edits refuse as naming two nodes.
+    same.find(|w| path_of(schedule, root, w).as_deref() == Some(path))
+        .map(|w| w.id.0.to_string())
+        .filter(|id| !schedule.wbs.values().any(|w| w.code.to_lowercase() == *id))
+        .unwrap_or(code)
+}
+
+/// A node's path as the text writes it, or `None` if it doesn't reach the
+/// project's node.
+fn path_of(schedule: &Schedule, root: &str, node: &totalfloat_model::Wbs) -> Option<String> {
+    let mut codes = Vec::new();
+    let mut at = Some(node);
+    while let Some(here) = at.filter(|here| !here.is_project_node) {
+        if codes.len() > schedule.wbs.len() {
+            return None;
+        }
+        codes.push(here.code.as_str());
+        at = here.parent.and_then(|p| schedule.wbs.get(&p));
+    }
+    at?;
+    codes.push(root);
+    codes.reverse();
+    Some(codes.join("."))
+}
+
 fn parent_of(path: &str) -> &str {
     path.rsplit_once('.').map_or(path, |(parent, _)| parent)
 }
 
-fn wbs(root: &str, cur: &Index<'_>, want: &Index<'_>, phases: &mut Phases, diff: &mut Difference) {
+fn wbs(
+    (schedule, root): (&Schedule, &str),
+    (cur, want): (&Index<'_>, &Index<'_>),
+    phases: &mut Phases,
+    diff: &mut Difference,
+    leaving: Leaving,
+) {
     let cur_paths: BTreeMap<&str, &str> = cur.wbs.iter().map(|(p, n, _)| (*p, *n)).collect();
     let want_paths: BTreeSet<&str> = want.wbs.iter().map(|(p, _, _)| *p).collect();
     let mut by_code: BTreeMap<String, Vec<&str>> = BTreeMap::new();
@@ -729,12 +783,26 @@ fn wbs(root: &str, cur: &Index<'_>, want: &Index<'_>, phases: &mut Phases, diff:
             at,
         ));
     }
+    let mut gone = Vec::new();
     for (path, _, _) in &cur.wbs {
         if !want_paths.contains(path) && !moved.contains(*path) {
             diff.missing.push(Missing {
                 kind: "wbs",
                 name: (*path).to_owned(),
             });
+            gone.push(*path);
+        }
+    }
+    if leaving == Leaving::Delete {
+        // A node goes once the nodes under it have.
+        gone.sort_by_key(|path| std::cmp::Reverse(path.split('.').count()));
+        for path in gone {
+            phases.wbs_deleted.push(place(
+                Edit::DeleteWbs {
+                    wbs: node_named(schedule, root, path),
+                },
+                At::default(),
+            ));
         }
     }
 }

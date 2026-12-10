@@ -69,6 +69,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 ## Project data
 
 - WBS, activity codes, project codes, user-defined fields, OBS and activity notes, read and edited.
+- WBS nodes added, renamed, moved and, when empty, deleted (`edit --delete-wbs`).
 - Activity steps, which drive physical percent complete where the project measures by steps.
 - An [EPS](portfolio.md) kept beside the schedules, with roll-ups per node.
 - Global change: `edit --where FILTER --set FIELD=VALUE`.
@@ -77,7 +78,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 ## Views and reports
 
 - The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart.
-- Building a schedule in the app: activities, WBS nodes and links. Deleting a WBS node, and editing an activity's codes, notes and resources in the inspector, aren't there yet.
+- Building a schedule in the app: activities, WBS nodes and links. Delete on an empty WBS band deletes the node. Editing an activity's codes, notes and resources in the inspector isn't there yet.
 - [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with seven more checks, and [reports](report.md) from templates as Markdown, CSV or HTML.
 - [Replayable edits between updates](diff.md#export-replayable-edits) for calendars including inherited base exceptions, activities, progress, constraints, code assignments and logic.
 - [Schedule trends](trend.md) for stored finishes, milestones, progress and float across files or a history branch, with standalone HTML forecast charts.
