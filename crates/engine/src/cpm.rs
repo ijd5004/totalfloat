@@ -1107,6 +1107,15 @@ pub(crate) fn stored_finish(input: &Schedule, projects: &[Schedule]) -> Option<D
         })
         .max()
 }
+/// Levels `projects`, all opened together, once (TF-043, item 19).
+pub(crate) fn level_open_together(
+    projects: &[Schedule],
+    each: &[crate::OpenProject<'_>],
+    leveling: Leveling,
+) -> Result<Vec<ScheduleResult>, EngineError> {
+    level_impl::level_open_together(projects, each, leveling)
+}
+
 pub(crate) fn calculate(
     input: &Schedule,
     options: &ScheduleOptions,
