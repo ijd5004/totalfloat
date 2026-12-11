@@ -94,4 +94,4 @@ A call that fails returns a result marked as an error, holding a `totalfloat.err
 
 - Dates come from TotalFloat's own engine and can differ from the ones stored in a file; `schedule` lists where.
 - Importing files written by `export` into other tools hasn't been verified.
-- A project is refused, with a reason, if it lost rows in mapping or needs something the engine doesn't do, such as resource leveling or Actual Dates mode.
+- A project is refused, with a reason, if it lost rows in mapping or needs something the engine doesn't do, such as Actual Dates mode.

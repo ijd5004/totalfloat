@@ -90,7 +90,7 @@ It applies to that run only. The file field for the option isn't confirmed, so t
 
 ## Leveling resources
 
-`--level` levels resources after the plain calculation, by [TF-043](../rules/TF-043-resource-leveling.md): work that hasn't started waits until every resource it uses has room for it, however far the finish moves. `--level time-limited` keeps each activity within its float, and lets it go over a limit once it reaches its late start.
+`--level` levels resources after the plain calculation, by [TF-043](../rules/TF-043-resource-leveling.md); [Level resources](leveling.md) covers it in full. In short: work that hasn't started waits until every resource it uses has room for it, however far the finish moves. `--level time-limited` keeps each activity within its float, and lets it go over a limit once it reaches its late start.
 
 ```sh
 totalfloat schedule plant.xer --level

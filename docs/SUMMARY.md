@@ -7,6 +7,7 @@
     - [Install](guide/install.md)
     - [See what's in a file](guide/inspect.md)
     - [Schedule a file](guide/schedule.md)
+    - [Level resources](guide/leveling.md)
     - [Change a schedule](guide/edit.md)
     - [Collect timesheets](guide/timesheets.md)
     - [Start a new schedule](guide/new.md)

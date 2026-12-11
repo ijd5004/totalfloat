@@ -132,7 +132,7 @@ Two writers:
 - Implements the scheduling options a file holds ([TF-008](rules/TF-008-xer-schedule-options.md)) and reports early/late dates, remaining early/late dates, total and free float, critical flag, driving relationships, float paths.
 - **Provenance:** for every computed date the engine records what controlled it: driving predecessor and relationship (with lag and lag calendar), constraint, data date, actual date, or calendar adjustment. `explain` renders this. Provenance is part of the result, not a debug feature.
 - Cycles are reported with the full loop, not just "cycle detected".
-- Resource leveling is *(planned)*; Monte Carlo risk is the `risk` crate, on the same model.
+- Resource leveling ([TF-043](rules/TF-043-resource-leveling.md)) runs when a command asks for it, after the plain CPM pass, and gives leveled dates, level float and an overload report beside the plain results; Monte Carlo risk is the `risk` crate, on the same model.
 
 ## Deterministic engine
 
