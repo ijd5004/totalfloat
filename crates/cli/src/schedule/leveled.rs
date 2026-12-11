@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use totalfloat_engine::{
-    CalendarWarning, EngineError, Held, Overload, ScheduleResult, schedule_open_together,
+    Calculated, CalendarWarning, EngineError, Held, OpenProject, Overload, ScheduleResult,
+    level_open_together,
 };
 use totalfloat_model::{
     ActivityId, ActivityStatus, CalendarId, DateTime, Leveling, ProjectId, ResourceId, Schedule,
+    ScheduleOptions,
 };
 
 use super::{Kept, MAX_SHOWN, text};
@@ -188,6 +190,21 @@ impl Names {
         }
     }
 
+    /// `project N: ` for the project that holds an activity.
+    fn project_of(&self, id: ActivityId) -> String {
+        self.activities
+            .get(&id)
+            .map(|(project, _)| format!("project {}: ", project.0))
+            .unwrap_or_default()
+    }
+
+    /// An activity's code.
+    fn code(&self, id: ActivityId) -> String {
+        self.activities
+            .get(&id)
+            .map_or_else(|| format!("task_id {}", id.0), |(_, code)| code.clone())
+    }
+
     fn resource(&self, id: ResourceId) -> String {
         self.resources
             .get(&id)
@@ -203,10 +220,10 @@ impl Names {
     }
 }
 
-/// Levels each opened project, with the others opened beside it, once their
-/// plain CPM results have settled (TF-043, item 19), and gives each one's
-/// result by project ID. Only the opened projects are passed to the engine,
-/// so demand from the others isn't counted.
+/// Levels the opened projects together, once, from their settled plain CPM
+/// results (TF-043, item 19), and gives each one's result by project ID.
+/// Only the opened projects are passed to the engine, so demand from the
+/// others isn't counted.
 ///
 /// # Errors
 ///
@@ -224,30 +241,25 @@ pub(super) fn level(
     if !ignore_external {
         refuse_links_to_unopened(schedules, &opened, &names)?;
     }
-    // Each opened project's own finish, as the settled rounds left it.
-    let finishes: BTreeMap<ProjectId, DateTime> = opened
+    // The options the settled rounds calculated each project with.
+    let options: Vec<ScheduleOptions> = opened
         .iter()
-        .filter_map(|s| {
-            let result = settled.get(&s.project.id.0)?.result();
-            Some((s.project.id, result.project.network_finish?))
+        .map(|s| {
+            let mut options = s.project.options.clone();
+            options.ignore_external_relationships |= ignore_external;
+            options
         })
         .collect();
-    let mut leveled = BTreeMap::new();
-    for schedule in &opened {
-        let project = schedule.project.id;
-        let opened_finish = finishes
-            .iter()
-            .filter(|(other, _)| **other != project)
-            .map(|(_, finish)| *finish)
-            .max();
-        let mut options = schedule.project.options.clone();
-        options.ignore_external_relationships |= ignore_external;
-        options.leveling = leveling;
-        let result = schedule_open_together(schedule, &options, &opened, opened_finish)
-            .map_err(|e| refused(&names, project, e))?;
-        leveled.insert(project.0, result);
-    }
-    Ok(leveled)
+    let each: Vec<OpenProject<'_>> = opened
+        .iter()
+        .zip(&options)
+        .map(|(s, options)| OpenProject {
+            options,
+            plain: settled.get(&s.project.id.0).map(Calculated::result),
+        })
+        .collect();
+    let results = level_open_together(&opened, &each, leveling).map_err(|e| refused(&names, e))?;
+    Ok(opened.iter().map(|s| s.project.id.0).zip(results).collect())
 }
 
 /// Refuses a link from an opened project to a loaded one that isn't
@@ -294,7 +306,7 @@ const HINT: &str = "check the resource's limit (max units per hour) and its cale
                     with --level time-limited, which goes over a limit once an activity reaches \
                     its late start";
 
-fn refused(names: &Names, project: ProjectId, error: EngineError) -> CliError {
+fn refused(names: &Names, error: EngineError) -> CliError {
     match error {
         EngineError::NoRoom {
             activity,
@@ -303,10 +315,10 @@ fn refused(names: &Names, project: ProjectId, error: EngineError) -> CliError {
         } => CliError::new(
             "leveling-refused",
             format!(
-                "project {}: leveling can't place activity {}: resource {} has no room for it on \
-                 {day}, even with no other work that day",
-                project.0,
-                names.activity(activity, project),
+                "{}leveling can't place activity {}: resource {} has no room for it on {day}, \
+                 even with no other work that day",
+                names.project_of(activity),
+                names.code(activity),
                 names.resource(resource),
             ),
             HINT,
@@ -323,17 +335,22 @@ fn refused(names: &Names, project: ProjectId, error: EngineError) -> CliError {
             CliError::new(
                 "leveling-refused",
                 format!(
-                    "project {}: activity {} can't be leveled: its calendar {} and its \
-                     resources' calendars ({}) share no working day",
-                    project.0,
-                    names.activity(activity, project),
+                    "{}activity {} can't be leveled: its calendar {} and its resources' \
+                     calendars ({}) share no working day",
+                    names.project_of(activity),
+                    names.code(activity),
                     names.calendar(calendar),
                     theirs.join(", "),
                 ),
                 "give the activity or its resources calendars that share a working day",
             )
         }
-        other => super::refused(project.0, other),
+        other => CliError::new(
+            "leveling-refused",
+            format!("leveling refused the projects: {other}"),
+            "check that every assigned resource has a calendar and its units can be spread, or \
+             schedule without --level",
+        ),
     }
 }
 
