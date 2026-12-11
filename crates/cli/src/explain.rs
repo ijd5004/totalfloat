@@ -440,17 +440,9 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
     out.trim_end().to_owned()
 }
 
-/// Explains a date in a file that's already been read. Without a `field`,
-/// it explains the early start, or with leveling the leveled start and
-/// finish. With leveling on, the projects are calculated and leveled as
-/// `schedule --level` does, `project` naming the one opened.
-pub fn report(
-    file: &str,
-    loaded: &Loaded,
-    activity: &str,
-    (field, project): (Option<Field>, Option<u64>),
-    leveling: Leveling,
-) -> Result<(Report, Vec<Explanation>), CliError> {
+/// The field asked for, or the default: the early start, or with leveling
+/// the leveled start and finish. A leveled field needs leveling.
+fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError> {
     let leveled = leveling != Leveling::Off;
     let field = field.unwrap_or(if leveled {
         Field::Leveled
@@ -464,30 +456,50 @@ pub fn report(
             "add --level, or --level time-limited",
         ));
     }
-    let (schedules, mut results) = if leveled {
-        crate::schedule::leveled(loaded, project, leveling)?
-    } else {
+    Ok(field)
+}
+
+/// `schedule` calculated with the other projects loaded, without leveling.
+fn plain(
+    loaded: &Loaded,
+    schedule: &Schedule,
+    schedules: &[Schedule],
+) -> Result<totalfloat_engine::ScheduleResult, CliError> {
+    loaded.refuse_incomplete(schedule)?;
+    schedule_with_projects(schedule, &schedule.project.options, schedules).map_err(|e| {
+        CliError::new(
+            "schedule-refused",
+            format!("project {}: {e}", schedule.project.id.0),
+            "an explanation needs a calculated schedule",
+        )
+    })
+}
+
+/// Explains a date in a file that's already been read. Without a `field`,
+/// it explains the early start, or with leveling the leveled start and
+/// finish. With leveling on, the projects are calculated and leveled as
+/// `schedule --level` does, `project` naming the one opened.
+pub fn report(
+    file: &str,
+    loaded: &Loaded,
+    activity: &str,
+    (field, project): (Option<Field>, Option<u64>),
+    leveling: Leveling,
+) -> Result<(Report, Vec<Explanation>), CliError> {
+    let field = field_for(field, leveling)?;
+    let (schedules, mut results) = if leveling == Leveling::Off {
         (loaded.schedules.clone(), std::collections::BTreeMap::new())
+    } else {
+        crate::schedule::leveled(loaded, project, leveling)?
     };
     let selected: Vec<&Schedule> = schedules
         .iter()
         .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
         .collect();
     let (schedule, target) = find(&selected, activity)?;
-    let result = match results.remove(&schedule.project.id.0) {
-        Some(result) => result,
-        None => {
-            loaded.refuse_incomplete(schedule)?;
-            let options = &schedule.project.options;
-            schedule_with_projects(schedule, options, &schedules).map_err(|e| {
-                CliError::new(
-                    "schedule-refused",
-                    format!("project {}: {e}", schedule.project.id.0),
-                    "an explanation needs a calculated schedule",
-                )
-            })?
-        }
-    };
+    let result = results
+        .remove(&schedule.project.id.0)
+        .map_or_else(|| plain(loaded, schedule, &schedules), Ok)?;
     let fields = dates(field, schedule);
     let explanations = fields
         .iter()

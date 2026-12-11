@@ -236,6 +236,9 @@ pub(crate) fn spread_assignment(
 /// finish, on its leveling calendar (TF-043, items 9 and 11).
 type LeveledWork<'a> = ((DateTime, DateTime), &'a WorkCalendar);
 
+/// [`LeveledWork`], with the calendar held.
+type LeveledDates = ((DateTime, DateTime), WorkCalendar);
+
 /// [`spread_assignment`], with remaining units spread over `leveled` work
 /// when given.
 fn spread_on(
@@ -299,6 +302,60 @@ fn spread_on(
     Ok(())
 }
 
+/// Totals by period of every assignment of resource `id` in `schedules`, how
+/// many were spread, and those that couldn't be. A project in `results` has
+/// its remaining units spread over its leveled dates, `opened` being the
+/// projects leveled together.
+fn spread_resource(
+    schedules: &[&Schedule],
+    id: ResourceId,
+    by: By,
+    (results, opened): (&BTreeMap<u64, ScheduleResult>, &[Schedule]),
+) -> (BTreeMap<Date, [f64; 2]>, usize, Vec<NotSpread>) {
+    let mut totals: BTreeMap<Date, [f64; 2]> = BTreeMap::new();
+    let (mut assignments, mut not_spread) = (0, Vec::new());
+    for schedule in schedules {
+        let mut calendars = BTreeMap::new();
+        for assignment in schedule.assignments.values() {
+            if assignment.resource != Some(id) {
+                continue;
+            }
+            let Some(activity) = schedule.activities.get(&assignment.activity) else {
+                continue;
+            };
+            let remaining = assignment.amounts.remaining_units.unwrap_or(0.0) > 0.0;
+            let spread = match results.get(&schedule.project.id.0).filter(|_| remaining) {
+                Some(result) => {
+                    leveled_work(schedule, activity, (result, opened)).and_then(|work| {
+                        let on = work.as_ref().map(|(dates, calendar)| (*dates, calendar));
+                        spread_on(
+                            schedule,
+                            (assignment, activity),
+                            (by, &mut calendars),
+                            &mut totals,
+                            on,
+                        )
+                    })
+                }
+                None => spread_assignment(
+                    schedule,
+                    (assignment, activity),
+                    (by, &mut calendars),
+                    &mut totals,
+                ),
+            };
+            match spread {
+                Ok(()) => assignments += 1,
+                Err(reason) => not_spread.push(NotSpread {
+                    activity: activity.code.clone(),
+                    reason,
+                }),
+            }
+        }
+    }
+    (totals, assignments, not_spread)
+}
+
 /// An activity's leveled dates and its leveling calendar, from a leveled
 /// `result` of `schedule` with the projects opened with it; `None` for work
 /// with no leveled dates, such as finished work.
@@ -306,7 +363,7 @@ fn leveled_work(
     schedule: &Schedule,
     activity: &Activity,
     (result, opened): (&ScheduleResult, &[Schedule]),
-) -> Result<Option<((DateTime, DateTime), WorkCalendar)>, String> {
+) -> Result<Option<LeveledDates>, String> {
     let Some(leveled) = result.activities.get(&activity.id) else {
         return Ok(None);
     };
@@ -382,46 +439,8 @@ pub fn report(
     } else {
         calculated.iter().collect()
     };
-    let mut totals: BTreeMap<Date, [f64; 2]> = BTreeMap::new();
-    let (mut assignments, mut not_spread) = (0, Vec::new());
-    for schedule in &schedules {
-        let mut calendars = BTreeMap::new();
-        for assignment in schedule.assignments.values() {
-            if assignment.resource != Some(id) {
-                continue;
-            }
-            let Some(activity) = schedule.activities.get(&assignment.activity) else {
-                continue;
-            };
-            let spread = match results.get(&schedule.project.id.0) {
-                Some(result) => {
-                    leveled_work(schedule, activity, (result, &calculated)).and_then(|work| {
-                        let on = work.as_ref().map(|(dates, calendar)| (*dates, calendar));
-                        spread_on(
-                            schedule,
-                            (assignment, activity),
-                            (by, &mut calendars),
-                            &mut totals,
-                            on,
-                        )
-                    })
-                }
-                None => spread_assignment(
-                    schedule,
-                    (assignment, activity),
-                    (by, &mut calendars),
-                    &mut totals,
-                ),
-            };
-            match spread {
-                Ok(()) => assignments += 1,
-                Err(reason) => not_spread.push(NotSpread {
-                    activity: activity.code.clone(),
-                    reason,
-                }),
-            }
-        }
-    }
+    let (totals, assignments, not_spread) =
+        spread_resource(&schedules, id, by, (&results, &calculated));
     // The resource as the first project holding it has it.
     let holder = schedules
         .iter()
