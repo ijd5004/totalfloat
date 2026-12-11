@@ -5,11 +5,13 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use totalfloat_engine::{schedule, schedule_reusing};
-use totalfloat_model::{ActivityId, Minutes};
+use totalfloat_engine::{DateField, DateProvenance, schedule, schedule_reusing};
+use totalfloat_model::{ActivityId, Leveling, Minutes, Schedule, ScheduleOptions};
 
 #[path = "support/chains.rs"]
 mod chains;
+#[path = "support/leveling.rs"]
+mod leveling;
 #[path = "support/network.rs"]
 mod network;
 
@@ -77,5 +79,82 @@ fn after_an_edit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, scheduling, one_pass, after_an_edit);
+/// How many activities the leveling benchmark's network has.
+const LEVELED: usize = 100_000;
+
+fn shown(date: Option<totalfloat_model::DateTime>) -> String {
+    date.map_or_else(|| "none".to_owned(), |d| d.to_string())
+}
+
+/// Prints how much leveling `input` under `options` moved, and how long one
+/// run took, so the numbers show the limits bind.
+fn report(name: &str, input: &Schedule, options: &ScheduleOptions) {
+    let started = std::time::Instant::now();
+    let result = match schedule(input, options) {
+        Ok(result) => result,
+        Err(e) => {
+            eprintln!("leveling/{name}: refused: {e}");
+            return;
+        }
+    };
+    let elapsed = started.elapsed();
+    let delayed = result
+        .activities
+        .values()
+        .filter(|a| a.leveled_start > a.values.early_start)
+        .count();
+    // Starts a resource set, where the rest follow a delayed predecessor.
+    let waited = result
+        .activities
+        .values()
+        .filter(|a| {
+            a.provenance
+                .get(&DateField::LeveledStart)
+                .is_some_and(|p| matches!(p.driver(), DateProvenance::ResourceLimit { .. }))
+        })
+        .count();
+    let over = result.leveling.as_ref().map_or(0, |l| l.overloads.len());
+    eprintln!(
+        "leveling/{name}: {LEVELED} activities, {} relationships, {} assignments on {} \
+         resources; {delayed} delayed, {waited} by a resource; finish {}, leveled {}; \
+         {over} resource days over; one run {elapsed:?}",
+        input.relationships.len(),
+        input.assignments.len(),
+        leveling::RESOURCES,
+        shown(result.project.network_finish),
+        shown(result.project.leveled_finish),
+    );
+}
+
+/// Leveling (`docs/rules/TF-043-resource-leveling.md`) the generated network
+/// with its resources: the plain CPM pass and leveling, under each value.
+/// Before measuring, [`report`] prints what one run did.
+fn leveling(c: &mut Criterion) {
+    let mut group = c.benchmark_group("leveling");
+    group.sample_size(10);
+    let mut input = network::generate(LEVELED, 42);
+    leveling::add(&mut input, 7);
+    group.throughput(Throughput::Elements(LEVELED as u64));
+    for (name, value) in [
+        ("resource_limited", Leveling::ResourceLimited),
+        ("time_limited", Leveling::TimeLimited),
+    ] {
+        let options = ScheduleOptions {
+            leveling: value,
+            ..input.project.options.clone()
+        };
+        // Criterion calls this only for a benchmark the filter selects.
+        let mut reported = false;
+        group.bench_with_input(BenchmarkId::from_parameter(name), &input, |b, input| {
+            if !reported {
+                reported = true;
+                report(name, input, &options);
+            }
+            b.iter(|| schedule(black_box(input), &options));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, scheduling, one_pass, after_an_edit, leveling);
 criterion_main!(benches);
