@@ -1310,10 +1310,11 @@ pub fn unwritten_from(
     )
 }
 
-/// Every project in the file calculated and leveled together, as
-/// `schedule --level` gives them, without writing anything: each project's
-/// schedule with its plain CPM results in place, and its leveled result by
-/// project ID (docs/rules/TF-043-resource-leveling.md). `explain --level` and
+/// The selected projects, `project` or else every project in the file,
+/// calculated and leveled together as `schedule --level` gives them, without
+/// writing anything: each project's schedule with its plain CPM results in
+/// place, and its leveled result by project ID
+/// (docs/rules/TF-043-resource-leveling.md). `explain --level` and
 /// `query --usage --level` read them.
 ///
 /// # Errors
@@ -1321,6 +1322,7 @@ pub fn unwritten_from(
 /// As [`report`], and a leveling refusal.
 pub fn leveled(
     loaded: &Loaded,
+    project: Option<u64>,
     leveling: Leveling,
 ) -> Result<(Vec<Schedule>, BTreeMap<u64, ScheduleResult>), CliError> {
     let file = (
@@ -1332,7 +1334,7 @@ pub fn leveled(
         leveling,
         ..Overrides::default()
     };
-    let run = calculate_with(file, (None, None), &overrides, None)?;
+    let run = calculate_with(file, (project, None), &overrides, None)?;
     Ok((run.edited, run.leveled))
 }
 

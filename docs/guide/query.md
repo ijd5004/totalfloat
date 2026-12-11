@@ -136,7 +136,7 @@ start           actual   remaining       total       limit
 Total 16 actual, 48 remaining over 2 assignments
 ```
 
-Every project in the file is leveled together, as `schedule --level` levels them; `--project` picks whose assignments are counted. JSON adds `"leveling"`.
+The dates are the ones `schedule --level` gives, so with `--project` only that project is opened and leveled. JSON adds `"leveling"`.
 
 An assignment with units but no dates to spread them over is listed under `not_spread`, with why. In JSON, `limits` gives the limit over time in units per hour: the first entry, with `from` null, is the limit in force before any change, and each later one starts on its `from`. `--json` gives `totalfloat.usage/1` ([schema](../schemas/usage-1.schema.json)), as does MCP `usage` and `GET /api/1/usage`.
 

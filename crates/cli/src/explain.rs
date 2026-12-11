@@ -1,5 +1,7 @@
 //! `totalfloat explain`: why a date is what it is, back to its origin.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -7,7 +9,7 @@ use clap::ValueEnum;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, explain,
+    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, explain_with_projects,
     schedule_with_projects,
 };
 use totalfloat_model::{
@@ -421,9 +423,24 @@ fn refused(activity: &Activity, error: &ExplainError) -> CliError {
 
 fn human(report: &Report, explanations: &[Explanation]) -> String {
     let mut out = String::new();
-    if let Some(leveling) = report.leveling {
+    let leveled = report.field.starts_with("leveled");
+    if let Some(leveling) = report.leveling.filter(|_| leveled) {
         let _ = writeln!(out, "Leveled ({leveling}):");
     }
+    // A leveled finish's chain usually runs back through the leveled start,
+    // so the start's own chain would only repeat it.
+    let explanations = match explanations {
+        [start, finish]
+            if report.field == "leveled"
+                && start
+                    .steps
+                    .first()
+                    .is_some_and(|s| finish.steps.contains(s)) =>
+        {
+            std::slice::from_ref(finish)
+        }
+        all => all,
+    };
     if let Some(hours) = report.total_float_hours {
         let _ = writeln!(out, "Total float {} hours, between:", rounded(hours));
     }
@@ -453,7 +470,7 @@ fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError
         return Err(CliError::new(
             "needs-leveling",
             "leveled dates come from a leveled calculation",
-            "add --level, or --level time-limited",
+            "ask for leveling: --level or --level time-limited on the command line",
         ));
     }
     Ok(field)
@@ -477,8 +494,8 @@ fn plain(
 
 /// Explains a date in a file that's already been read. Without a `field`,
 /// it explains the early start, or with leveling the leveled start and
-/// finish. With leveling on, every project in the file is calculated and
-/// leveled as `schedule --level` does; `project` only says where to look.
+/// finish. With leveling on, the projects are calculated and leveled as
+/// `schedule --level` does, `project` naming the one opened.
 pub fn report(
     file: &str,
     loaded: &Loaded,
@@ -487,12 +504,13 @@ pub fn report(
     leveling: Leveling,
 ) -> Result<(Report, Vec<Explanation>), CliError> {
     let field = field_for(field, leveling)?;
-    let (schedules, mut results) = if leveling == Leveling::Off {
-        (loaded.schedules.clone(), std::collections::BTreeMap::new())
+    // With leveling, the projects as `schedule --level` calculates them,
+    // `project` naming the one opened.
+    let (schedules, mut results): (Cow<'_, [Schedule]>, _) = if leveling == Leveling::Off {
+        (Cow::Borrowed(&loaded.schedules), BTreeMap::new())
     } else {
-        // Every project in the file is opened and leveled, as
-        // `schedule --level` gives them; `project` only says where to look.
-        crate::schedule::leveled(loaded, leveling)?
+        let (schedules, results) = crate::schedule::leveled(loaded, project, leveling)?;
+        (Cow::Owned(schedules), results)
     };
     let selected: Vec<&Schedule> = schedules
         .iter()
@@ -505,7 +523,10 @@ pub fn report(
     let fields = dates(field, schedule);
     let explanations = fields
         .iter()
-        .map(|&date| explain(schedule, &result, target.id, date).map_err(|e| refused(target, &e)))
+        .map(|&date| {
+            explain_with_projects((schedule, &schedules), &result, target.id, date)
+                .map_err(|e| refused(target, &e))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let calculated = result.activities.get(&target.id);
     let total_float = calculated.and_then(|a| a.values.total_float);

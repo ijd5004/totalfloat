@@ -428,20 +428,17 @@ pub fn report(
         ));
     }
     let id = resource(&schedules, wanted)?;
-    // With leveling, every project in the file as `schedule --level`
-    // calculates and levels them; `project` only picks the assignments counted.
+    // With leveling, the projects as `schedule --level` calculates them,
+    // `project` naming the one opened.
     let (calculated, results) = if leveling == Leveling::Off {
         (Vec::new(), BTreeMap::new())
     } else {
-        crate::schedule::leveled(loaded, leveling)?
+        crate::schedule::leveled(loaded, project, leveling)?
     };
     let schedules: Vec<&Schedule> = if leveling == Leveling::Off {
         schedules
     } else {
-        calculated
-            .iter()
-            .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
-            .collect()
+        calculated.iter().collect()
     };
     let (totals, assignments, not_spread) =
         spread_resource(&schedules, id, by, (&results, &calculated));
