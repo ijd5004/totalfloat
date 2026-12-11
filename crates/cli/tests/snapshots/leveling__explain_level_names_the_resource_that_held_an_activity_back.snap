@@ -1,0 +1,8 @@
+---
+source: crates/cli/tests/leveling.rs
+expression: "ok(&[\"explain\", FIXTURE, \"A2\", \"--level\"])"
+---
+Leveled (resource_limited):
+A2 leveled finish 2026-01-12 17:00: its leveled start and its duration
+A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1
+calendar warning: A2 skips 2026-01-10, a day its calendar Synthetic six-day week works and resource CREW's calendar Synthetic workweek doesn't

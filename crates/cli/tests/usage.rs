@@ -161,7 +161,10 @@ fn usage_by_month_as_json() {
         keys.sort();
         keys
     };
-    assert_eq!(keys(&report), keys(&schema["properties"]));
+    // `leveling` is given only with `--level`.
+    let mut properties = keys(&schema["properties"]);
+    properties.retain(|key| key != "leveling");
+    assert_eq!(keys(&report), properties);
     assert_eq!(
         keys(&report["periods"][0]),
         keys(&schema["$defs"]["Usage"]["properties"])

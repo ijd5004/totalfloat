@@ -24,7 +24,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - Loops are refused, with every activity in the loop listed.
 - Linked projects scheduled together, or each on its own logic (`schedule --ignore-external`).
 - A scheduling log of settings, problems found and results (`schedule --log`).
-- Resource leveling, resource-limited or time-limited, with leveled dates, level float and a report of days still over a limit beside the plain CPM dates (`schedule --level`, [TF-043](../rules/TF-043-resource-leveling.md)).
+- Resource leveling, resource-limited or time-limited, with leveled dates, level float and a report of days still over a limit beside the plain CPM dates (`schedule --level`, [TF-043](../rules/TF-043-resource-leveling.md)); why leveling set a date (`explain --level`), and resource usage over leveled dates (`query --usage --level`).
 - Every rule is written down, with its sources, in [docs/rules](../rules/README.md).
 
 ## Activity types

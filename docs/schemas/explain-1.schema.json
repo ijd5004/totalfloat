@@ -17,6 +17,34 @@
       ],
       "type": "object"
     },
+    "CalendarWarning": {
+      "description": "A day leveling skipped because a resource's calendar doesn't work it.",
+      "properties": {
+        "activity_calendar": {
+          "description": "The activity's calendar's name.",
+          "type": "string"
+        },
+        "first_day": {
+          "description": "The first such day, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "resource": {
+          "description": "The resource's ID (`rsrc_short_name`).",
+          "type": "string"
+        },
+        "resource_calendar": {
+          "description": "The resource's calendar's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource",
+        "activity_calendar",
+        "resource_calendar",
+        "first_day"
+      ],
+      "type": "object"
+    },
     "Cause": {
       "description": "What set a date: `kind` names it (`relationship`, `constraint`,\n`duration`, `data-date`, `actual`, ...), and the fields that apply to that\nkind are given.",
       "properties": {
@@ -33,6 +61,13 @@
         },
         "date": {
           "description": "For a constraint or an external date: the date it gave.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "day": {
+          "description": "For `resource-limit` and `late-start-reached`: the first day of the\nactivity's work without room on it, `YYYY-MM-DD`.",
           "type": [
             "string",
             "null"
@@ -88,6 +123,20 @@
         "moved_to_working_time": {
           "description": "The time it gave wasn't working time, so the date moved to the next.",
           "type": "boolean"
+        },
+        "resource": {
+          "description": "For `resource-limit` and `late-start-reached`: the resource with no\nroom (`rsrc_short_name`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "using": {
+          "description": "For `resource-limit`: the activities using the resource that day, in\nID order; `PROJECT: CODE` for another project's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -208,8 +257,15 @@
     "activity": {
       "$ref": "#/$defs/ActivityReport"
     },
+    "calendar_warnings": {
+      "description": "For a leveled date: each resource whose calendar doesn't work a day\nthe activity's calendar does, between its earliest start and its\nleveled finish, so leveling skipped the day (TF-043, items 16 and 18).",
+      "items": {
+        "$ref": "#/$defs/CalendarWarning"
+      },
+      "type": "array"
+    },
     "chains": {
-      "description": "One chain, or for total float one for each date it compares.",
+      "description": "One chain, or for total float one for each date it compares, and for\n`leveled` one for the leveled start and one for the leveled finish.",
       "items": {
         "$ref": "#/$defs/Chain"
       },
@@ -220,6 +276,13 @@
     },
     "file": {
       "type": "string"
+    },
+    "leveling": {
+      "description": "The leveling the explanation was calculated with (`--level`):\n`resource_limited` or `time_limited`\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "project": {
       "format": "uint64",

@@ -283,3 +283,41 @@ fn a_lead_under_an_hour_keeps_its_sign() {
     let text = why(&chain(&[60, 60], -30), 2, DateField::EarlyStart).render();
     assert!(text.contains("-0h30m"), "{text}");
 }
+
+/// TF-043, items 18 and 19: an explanation names another project's work on
+/// a shared resource, which held a leveled start back, as `PROJECT: CODE`.
+#[test]
+fn a_leveled_start_names_another_project_s_work() {
+    use crate::level::fixture::{assign, project, project_with_id, resource, task};
+    let mut p1 = project();
+    "OTHER".clone_into(&mut p1.project.short_name);
+    resource(&mut p1, 1, Some(crate::level::fixture::FIVE_DAY), Some(1.0));
+    task(&mut p1, 1, 8);
+    assign(&mut p1, 1, 1, Some(1), 8.0);
+    let mut p2 = project_with_id(2);
+    resource(&mut p2, 1, Some(crate::level::fixture::FIVE_DAY), Some(1.0));
+    task(&mut p2, 101, 8);
+    assign(&mut p2, 101, 101, Some(1), 8.0);
+    let all = [p1.clone(), p2.clone()];
+    let mut options = p2.project.options.clone();
+    options.leveling = totalfloat_model::Leveling::ResourceLimited;
+    let result = crate::schedule_with_projects(&p2, &options, &all).unwrap();
+    let alone = explain(&p2, &result, ActivityId(101), DateField::LeveledStart).unwrap();
+    assert!(
+        alone.render().contains("used by activity 1\n"),
+        "{}",
+        alone.render()
+    );
+    let named = explain_with_projects(
+        (&p2, &all),
+        &result,
+        ActivityId(101),
+        DateField::LeveledStart,
+    )
+    .unwrap();
+    assert!(
+        named.render().contains("used by OTHER: A1"),
+        "{}",
+        named.render()
+    );
+}

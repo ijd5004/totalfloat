@@ -71,16 +71,30 @@ impl Names {
             .unwrap_or_else(|| format!("calendar {}", id.0))
     }
 
-    /// The names `schedule` gives what `steps` and `warnings` refer to.
-    fn of(schedule: &Schedule, steps: &[ExplainStep], warnings: &[CalendarWarning]) -> Self {
+    /// The names `schedule`, or else one of the other `projects`, gives what
+    /// `steps` and `warnings` refer to. Another project's activity is named
+    /// `PROJECT: CODE`.
+    fn of(
+        (schedule, projects): (&Schedule, &[Schedule]),
+        steps: &[ExplainStep],
+        warnings: &[CalendarWarning],
+    ) -> Self {
         let mut names = Self::default();
+        let all = || std::iter::once(schedule).chain(projects);
         let activity = |names: &mut Self, id: ActivityId| {
             if let Some(a) = schedule.activities.get(&id) {
                 names.activities.insert(id, a.code.clone());
+            } else if let Some((p, a)) = projects
+                .iter()
+                .find_map(|p| Some((p, p.activities.get(&id)?)))
+            {
+                names
+                    .activities
+                    .insert(id, format!("{}: {}", p.project.short_name, a.code));
             }
         };
         let resource = |names: &mut Self, id: ResourceId| {
-            if let Some(r) = schedule.resources.get(&id) {
+            if let Some(r) = all().find_map(|s| s.resources.get(&id)) {
                 names.resources.insert(id, r.short_name.clone());
             }
         };
@@ -104,7 +118,7 @@ impl Names {
             activity(&mut names, warning.activity);
             resource(&mut names, warning.resource);
             for id in [warning.activity_calendar, warning.resource_calendar] {
-                if let Some(c) = schedule.calendars.get(&id) {
+                if let Some(c) = all().find_map(|s| s.calendars.get(&id)) {
                     names.calendars.insert(id, c.name.clone());
                 }
             }
@@ -137,6 +151,23 @@ pub enum ExplainError {
 /// provenance. Engine results always carry provenance for every date they set.
 pub fn explain(
     schedule: &Schedule,
+    result: &ScheduleResult,
+    activity: ActivityId,
+    field: DateField,
+) -> Result<Explanation, ExplainError> {
+    explain_with_projects((schedule, &[]), result, activity, field)
+}
+
+/// [`explain`], naming what the explanation refers to in the other
+/// `projects` calculated with `schedule`, such as another project's work on
+/// a shared resource that held a leveled start back
+/// (`docs/rules/TF-043-resource-leveling.md`, items 18 and 19).
+///
+/// # Errors
+///
+/// As [`explain`].
+pub fn explain_with_projects(
+    (schedule, projects): (&Schedule, &[Schedule]),
     result: &ScheduleResult,
     activity: ActivityId,
     field: DateField,
@@ -177,7 +208,7 @@ pub fn explain(
         } else {
             Vec::new()
         };
-    let names = Names::of(schedule, &steps, &warnings);
+    let names = Names::of((schedule, projects), &steps, &warnings);
     Ok(Explanation {
         steps,
         warnings,

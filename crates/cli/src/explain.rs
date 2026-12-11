@@ -1,5 +1,7 @@
 //! `totalfloat explain`: why a date is what it is, back to its origin.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -7,10 +9,13 @@ use clap::ValueEnum;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, explain,
+    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, explain_with_projects,
     schedule_with_projects,
 };
-use totalfloat_model::{Activity, ActivityId, FloatType, Minutes, RelationshipType, Schedule};
+use totalfloat_model::{
+    Activity, ActivityId, CalendarId, FloatType, Leveling, Minutes, RelationshipType, ResourceId,
+    Schedule,
+};
 
 use crate::error::{CliError, exit};
 use crate::loaded::Loaded;
@@ -32,6 +37,22 @@ pub enum Field {
     LateFinish,
     /// `TASK.total_float_hr_cnt`: the gap between an early and a late date.
     TotalFloat,
+    /// The leveled start and the leveled finish, with `--level`
+    /// (docs/rules/TF-043-resource-leveling.md). Not stored in files.
+    Leveled,
+    /// The leveled start, with `--level`.
+    LeveledStart,
+    /// The leveled finish, with `--level`.
+    LeveledFinish,
+}
+
+impl Field {
+    const fn is_leveled(self) -> bool {
+        matches!(
+            self,
+            Self::Leveled | Self::LeveledStart | Self::LeveledFinish
+        )
+    }
 }
 
 /// `totalfloat.explain/1`.
@@ -43,14 +64,38 @@ pub struct Report {
     project: u64,
     activity: ActivityReport,
     field: &'static str,
+    /// The leveling the explanation was calculated with (`--level`):
+    /// `resource_limited` or `time_limited`
+    /// (docs/rules/TF-043-resource-leveling.md). Absent without leveling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveling: Option<&'static str>,
     /// Calculated total float, for `total_float`.
     total_float_hours: Option<f64>,
     /// True float where a calendar gap makes it differ from `total_float_hours`
     /// (TF-032).
     #[serde(skip_serializing_if = "Option::is_none")]
     true_total_float_hours: Option<f64>,
-    /// One chain, or for total float one for each date it compares.
+    /// One chain, or for total float one for each date it compares, and for
+    /// `leveled` one for the leveled start and one for the leveled finish.
     chains: Vec<Chain>,
+    /// For a leveled date: each resource whose calendar doesn't work a day
+    /// the activity's calendar does, between its earliest start and its
+    /// leveled finish, so leveling skipped the day (TF-043, items 16 and 18).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    calendar_warnings: Vec<CalendarWarning>,
+}
+
+/// A day leveling skipped because a resource's calendar doesn't work it.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+struct CalendarWarning {
+    /// The resource's ID (`rsrc_short_name`).
+    resource: String,
+    /// The activity's calendar's name.
+    activity_calendar: String,
+    /// The resource's calendar's name.
+    resource_calendar: String,
+    /// The first such day, `YYYY-MM-DD`.
+    first_day: String,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -131,13 +176,62 @@ struct Cause {
     /// For a constraint or an external date: the date it gave.
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
+    /// For `resource-limit` and `late-start-reached`: the resource with no
+    /// room (`rsrc_short_name`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resource: Option<String>,
+    /// For `resource-limit` and `late-start-reached`: the first day of the
+    /// activity's work without room on it, `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    day: Option<String>,
+    /// For `resource-limit`: the activities using the resource that day, in
+    /// ID order; `PROJECT: CODE` for another project's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    using: Vec<String>,
+}
+
+/// Names for what a leveled cause refers to by ID, from every project
+/// calculated.
+struct Names<'a> {
+    own: &'a Schedule,
+    all: &'a [Schedule],
+}
+
+impl Names<'_> {
+    fn activity(&self, id: ActivityId) -> String {
+        if let Some(a) = self.own.activities.get(&id) {
+            return a.code.clone();
+        }
+        self.all
+            .iter()
+            .find_map(|s| {
+                let a = s.activities.get(&id)?;
+                Some(format!("{}: {}", s.project.short_name, a.code))
+            })
+            .unwrap_or_else(|| format!("task_id {}", id.0))
+    }
+
+    fn resource(&self, id: ResourceId) -> String {
+        std::iter::once(self.own)
+            .chain(self.all)
+            .find_map(|s| s.resources.get(&id))
+            .map_or_else(|| format!("rsrc_id {}", id.0), |r| r.short_name.clone())
+    }
+
+    fn calendar(&self, id: CalendarId) -> String {
+        std::iter::once(self.own)
+            .chain(self.all)
+            .find_map(|s| s.calendars.get(&id))
+            .map_or_else(|| format!("clndr_id {}", id.0), |c| c.name.clone())
+    }
 }
 
 #[allow(
     clippy::cast_precision_loss,
     reason = "lags are far below 2^52 minutes"
 )]
-fn cause_of(provenance: &DateProvenance, schedule: &Schedule, step: &ExplainStep) -> Cause {
+fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) -> Cause {
+    let schedule = names.own;
     let driver = provenance.driver();
     let mut cause = Cause {
         kind: driver.origin_code(),
@@ -152,6 +246,9 @@ fn cause_of(provenance: &DateProvenance, schedule: &Schedule, step: &ExplainStep
         lag_days: None,
         constraint: None,
         date: None,
+        resource: None,
+        day: None,
+        using: Vec::new(),
     };
     match driver {
         DateProvenance::Relationship {
@@ -190,6 +287,19 @@ fn cause_of(provenance: &DateProvenance, schedule: &Schedule, step: &ExplainStep
         }
         DateProvenance::ExternalDate { date } => cause.date = Some(date.to_string()),
         DateProvenance::Duration { from_date } => cause.from_field = Some(field_label(*from_date)),
+        DateProvenance::ResourceLimit {
+            resource,
+            day,
+            using,
+        } => {
+            cause.resource = Some(names.resource(*resource));
+            cause.day = Some(day.to_string());
+            cause.using = using.iter().map(|&id| names.activity(id)).collect();
+        }
+        DateProvenance::LateStartReached { resource, day } => {
+            cause.resource = Some(names.resource(*resource));
+            cause.day = Some(day.to_string());
+        }
         _ => {}
     }
     cause
@@ -233,6 +343,8 @@ const fn field_label(field: DateField) -> &'static str {
         DateField::EarlyFinish => "early_finish",
         DateField::LateStart => "late_start",
         DateField::LateFinish => "late_finish",
+        DateField::LeveledStart => "leveled_start",
+        DateField::LeveledFinish => "leveled_finish",
         _ => "other",
     }
 }
@@ -252,10 +364,14 @@ fn dates(field: Field, schedule: &Schedule) -> Vec<DateField> {
             FloatType::FinishFloat => finishes.to_vec(),
             FloatType::SmallestFloat => starts.into_iter().chain(finishes).collect(),
         },
+        Field::Leveled => vec![DateField::LeveledStart, DateField::LeveledFinish],
+        Field::LeveledStart => vec![DateField::LeveledStart],
+        Field::LeveledFinish => vec![DateField::LeveledFinish],
     }
 }
 
-fn chain(explanation: &Explanation, field: DateField, schedule: &Schedule) -> Chain {
+fn chain(explanation: &Explanation, field: DateField, names: &Names<'_>) -> Chain {
+    let schedule = names.own;
     let steps = explanation
         .steps
         .iter()
@@ -274,7 +390,7 @@ fn chain(explanation: &Explanation, field: DateField, schedule: &Schedule) -> Ch
             cause: step
                 .provenance
                 .as_ref()
-                .map(|provenance| cause_of(provenance, schedule, step)),
+                .map(|provenance| cause_of(provenance, names, step)),
         })
         .collect();
     Chain {
@@ -307,6 +423,24 @@ fn refused(activity: &Activity, error: &ExplainError) -> CliError {
 
 fn human(report: &Report, explanations: &[Explanation]) -> String {
     let mut out = String::new();
+    let leveled = report.field.starts_with("leveled");
+    if let Some(leveling) = report.leveling.filter(|_| leveled) {
+        let _ = writeln!(out, "Leveled ({leveling}):");
+    }
+    // A leveled finish's chain usually runs back through the leveled start,
+    // so the start's own chain would only repeat it.
+    let explanations = match explanations {
+        [start, finish]
+            if report.field == "leveled"
+                && start
+                    .steps
+                    .first()
+                    .is_some_and(|s| finish.steps.contains(s)) =>
+        {
+            std::slice::from_ref(finish)
+        }
+        all => all,
+    };
     if let Some(hours) = report.total_float_hours {
         let _ = writeln!(out, "Total float {} hours, between:", rounded(hours));
     }
@@ -323,33 +457,76 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
     out.trim_end().to_owned()
 }
 
-/// Explains a date in a file that's already been read.
-pub fn report(
-    file: &str,
+/// The field asked for, or the default: the early start, or with leveling
+/// the leveled start and finish. A leveled field needs leveling.
+fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError> {
+    let leveled = leveling != Leveling::Off;
+    let field = field.unwrap_or(if leveled {
+        Field::Leveled
+    } else {
+        Field::EarlyStart
+    });
+    if field.is_leveled() && !leveled {
+        return Err(CliError::new(
+            "needs-leveling",
+            "leveled dates come from a leveled calculation",
+            "ask for leveling: --level or --level time-limited on the command line",
+        ));
+    }
+    Ok(field)
+}
+
+/// `schedule` calculated with the other projects loaded, without leveling.
+fn plain(
     loaded: &Loaded,
-    activity: &str,
-    field: Field,
-    project: Option<u64>,
-) -> Result<(Report, Vec<Explanation>), CliError> {
-    let schedules = &loaded.schedules;
-    let selected: Vec<&Schedule> = schedules
-        .iter()
-        .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
-        .collect();
-    let (schedule, target) = find(&selected, activity)?;
+    schedule: &Schedule,
+    schedules: &[Schedule],
+) -> Result<totalfloat_engine::ScheduleResult, CliError> {
     loaded.refuse_incomplete(schedule)?;
-    let options = &schedule.project.options;
-    let result = schedule_with_projects(schedule, options, schedules).map_err(|e| {
+    schedule_with_projects(schedule, &schedule.project.options, schedules).map_err(|e| {
         CliError::new(
             "schedule-refused",
             format!("project {}: {e}", schedule.project.id.0),
             "an explanation needs a calculated schedule",
         )
-    })?;
+    })
+}
+
+/// Explains a date in a file that's already been read. Without a `field`,
+/// it explains the early start, or with leveling the leveled start and
+/// finish. With leveling on, the projects are calculated and leveled as
+/// `schedule --level` does, `project` naming the one opened.
+pub fn report(
+    file: &str,
+    loaded: &Loaded,
+    activity: &str,
+    (field, project): (Option<Field>, Option<u64>),
+    leveling: Leveling,
+) -> Result<(Report, Vec<Explanation>), CliError> {
+    let field = field_for(field, leveling)?;
+    // With leveling, the projects as `schedule --level` calculates them,
+    // `project` naming the one opened.
+    let (schedules, mut results): (Cow<'_, [Schedule]>, _) = if leveling == Leveling::Off {
+        (Cow::Borrowed(&loaded.schedules), BTreeMap::new())
+    } else {
+        let (schedules, results) = crate::schedule::leveled(loaded, project, leveling)?;
+        (Cow::Owned(schedules), results)
+    };
+    let selected: Vec<&Schedule> = schedules
+        .iter()
+        .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
+        .collect();
+    let (schedule, target) = find(&selected, activity)?;
+    let result = results
+        .remove(&schedule.project.id.0)
+        .map_or_else(|| plain(loaded, schedule, &schedules), Ok)?;
     let fields = dates(field, schedule);
     let explanations = fields
         .iter()
-        .map(|&date| explain(schedule, &result, target.id, date).map_err(|e| refused(target, &e)))
+        .map(|&date| {
+            explain_with_projects((schedule, &schedules), &result, target.id, date)
+                .map_err(|e| refused(target, &e))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let calculated = result.activities.get(&target.id);
     let total_float = calculated.and_then(|a| a.values.total_float);
@@ -368,6 +545,15 @@ pub fn report(
             .filter(|_| field == Field::TotalFloat)
             .map(|float| float.get() as f64 / 60.0)
     };
+    let names = Names {
+        own: schedule,
+        all: &schedules,
+    };
+    // Each leveled date gives the activity's warnings; they're reported once.
+    let warnings = explanations
+        .first()
+        .map(|e| e.warnings.clone())
+        .unwrap_or_default();
     let report = Report {
         schema: "totalfloat.explain/1",
         file: file.to_owned(),
@@ -378,16 +564,33 @@ pub fn report(
         },
         field: match field {
             Field::TotalFloat => "total_float",
+            Field::Leveled => "leveled",
             _ => field_label(fields[0]),
         },
+        leveling: crate::schedule::leveling_name(leveling),
         total_float_hours: hours(total_float),
         true_total_float_hours: hours(calculated.and_then(|a| a.true_total_float)),
         chains: explanations
             .iter()
             .zip(&fields)
-            .map(|(explanation, &date)| chain(explanation, date, schedule))
+            .map(|(explanation, &date)| chain(explanation, date, &names))
+            .collect(),
+        calendar_warnings: warnings
+            .iter()
+            .map(|w| CalendarWarning {
+                resource: names.resource(w.resource),
+                activity_calendar: names.calendar(w.activity_calendar),
+                resource_calendar: names.calendar(w.resource_calendar),
+                first_day: w.first_day.to_string(),
+            })
             .collect(),
     };
+    // The human report gives the warnings once, after the last chain.
+    let mut explanations = explanations;
+    let last = explanations.len().saturating_sub(1);
+    for explanation in &mut explanations[..last] {
+        explanation.warnings.clear();
+    }
     Ok((report, explanations))
 }
 
@@ -395,13 +598,19 @@ pub fn report(
 pub fn run(
     file: &Path,
     activity: &str,
-    field: Field,
-    project: Option<u64>,
+    (field, project): (Option<Field>, Option<u64>),
+    leveling: Leveling,
     json: bool,
 ) -> Result<u8, CliError> {
     let raw = crate::location::read(file)?;
     let label = file.display().to_string();
-    let (report, explanations) = report(&label, &Loaded::new(raw), activity, field, project)?;
+    let (report, explanations) = report(
+        &label,
+        &Loaded::new(raw),
+        activity,
+        (field, project),
+        leveling,
+    )?;
     if json {
         print_line(&serde_json::to_string_pretty(&report).unwrap_or_default());
     } else {
@@ -409,7 +618,6 @@ pub fn run(
     }
     Ok(exit::OK)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,9 +650,11 @@ mod tests {
                 code: String::new(),
             },
             field: "early_start",
+            leveling: None,
             total_float_hours: None,
             true_total_float_hours: None,
             chains: vec![chain(100), chain(5), chain(2)],
+            calendar_warnings: Vec::new(),
         };
         report.total_float_hours = Some(-8.0);
         report.true_total_float_hours = Some(8.0);

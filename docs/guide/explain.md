@@ -23,4 +23,19 @@ totalfloat explain plant.xer A1 --field total_float
 
 Where a calendar gap leaves time that total float doesn't count ([TF-032](../rules/TF-032-float-across-calendar-gaps.md)), `total_float` gives the true value as well, and `check` lists those activities.
 
+With `--level`, or `--level time-limited`, `explain` calculates and levels the projects as `schedule --level` does (with `--project`, only that project is opened), and explains the activity's leveled start and leveled finish ([TF-043](../rules/TF-043-resource-leveling.md), item 18). `--field leveled_start` or `--field leveled_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, and the work using it that day:
+
+```sh
+totalfloat explain plant.xer A2 --level
+```
+
+```text
+Leveled (resource_limited):
+A2 leveled finish 2026-01-12 17:00: its leveled start and its duration
+A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1
+calendar warning: A2 skips 2026-01-10, a day its calendar Synthetic six-day week works and resource CREW's calendar Synthetic workweek doesn't
+```
+
+A calendar warning says leveling skipped days the activity's calendar works because a resource's calendar doesn't. In `--json`, the cause of a delayed start has `kind` `resource-limit` with `resource`, `day` and `using`, or `late-start-reached` with `resource` and `day` under time-limited leveling, and `calendar_warnings` lists the warnings.
+
 Explanations come from a fresh calculation, not the stored dates. If `explain` disagrees with a date in the file, that's worth knowing: see [Limitations](limitations.md).

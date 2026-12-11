@@ -132,6 +132,49 @@ pub(crate) fn leveling_calendar(own: &Calendar, theirs: &[&Calendar]) -> Calenda
     calendar
 }
 
+/// An activity's leveling calendar (TF-043, item 9), which leveling spreads
+/// its demand on (item 11): its calendar (TF-028) with the working time of
+/// every day removed on which a resource assigned to it doesn't work, each
+/// resource on the calendar its limit is set by among `projects`, the
+/// projects opened together (item 10). Assignments that name a role and no
+/// resource add none. `projects` may include `schedule`; it's counted either
+/// way.
+///
+/// `query --usage --level` spreads remaining units on it, so the usage
+/// report agrees with leveling.
+///
+/// # Errors
+///
+/// As [`crate::activity_calendar`], and [`EngineError::InvalidInput`] when the
+/// schedule doesn't hold the activity's calendar.
+pub fn activity_leveling_calendar(
+    schedule: &Schedule,
+    activity: &totalfloat_model::Activity,
+    projects: &[Schedule],
+) -> Result<Calendar, EngineError> {
+    let own = crate::activity_calendar(schedule, activity)?;
+    let own = schedule
+        .calendars
+        .get(&own)
+        .ok_or(EngineError::InvalidInput("missing activity calendar"))?;
+    let mut opened: Vec<&Schedule> = projects
+        .iter()
+        .filter(|p| p.project.id != schedule.project.id)
+        .collect();
+    opened.push(schedule);
+    let theirs: BTreeMap<ResourceId, &Calendar> = schedule
+        .assignments
+        .values()
+        .filter(|a| a.activity == activity.id)
+        .filter_map(|a| {
+            let id = a.resource?;
+            Some((id, resource_calendar(&opened, id)?))
+        })
+        .collect();
+    let theirs: Vec<&Calendar> = theirs.into_values().collect();
+    Ok(leveling_calendar(own, &theirs))
+}
+
 /// The calendar a resource's limit is set by (TF-043, item 10): its own, or
 /// the default calendar of the lowest-ID project in `projects` that holds it.
 /// `None` if neither is there.

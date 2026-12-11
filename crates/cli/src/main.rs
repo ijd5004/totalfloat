@@ -430,12 +430,25 @@ enum Command {
         file: PathBuf,
         /// The activity (`task_code` or `task_id`).
         activity: String,
-        /// Which value to explain.
-        #[arg(long, value_enum, default_value = "early_start")]
-        field: explain::Field,
+        /// Which value to explain. Default is `early_start`, or with `--level`
+        /// `leveled`, the leveled start and the leveled finish.
+        #[arg(long, value_enum)]
+        field: Option<explain::Field>,
         /// Only look in this project (`proj_id`).
         #[arg(long)]
         project: Option<u64>,
+        /// Explain dates from a leveled calculation, as `schedule --level`
+        /// gives them (docs/rules/TF-043-resource-leveling.md): `--level` keeps
+        /// every resource within its limit, `--level time-limited` keeps work
+        /// within its float.
+        #[arg(
+            long,
+            value_enum,
+            value_name = "MODE",
+            num_args = 0..=1,
+            default_missing_value = "resource-limited"
+        )]
+        level: Option<schedule::LevelArg>,
         /// Print JSON (schema `totalfloat.explain/1`).
         #[arg(long)]
         json: bool,
@@ -813,8 +826,21 @@ fn main() -> ExitCode {
             activity,
             field,
             project,
+            level,
             json,
-        }) => (explain::run(&file, &activity, field, project, json), json),
+        }) => (
+            explain::run(
+                &file,
+                &activity,
+                (field, project),
+                level.map_or(
+                    totalfloat_model::Leveling::Off,
+                    schedule::LevelArg::leveling,
+                ),
+                json,
+            ),
+            json,
+        ),
         Some(Command::Query { file, query, json }) => (query::run(&file, &query, json), json),
         Some(Command::Timesheet {
             file,

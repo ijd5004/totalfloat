@@ -1,0 +1,54 @@
+---
+source: crates/cli/tests/leveling.rs
+expression: stdout
+---
+{
+  "schema": "totalfloat.usage/1",
+  "file": "../../fixtures/xer/leveling.xer",
+  "resource": {
+    "short_name": "CREW",
+    "name": "Synthetic labor"
+  },
+  "by": "week",
+  "leveling": "resource_limited",
+  "unit": "hours",
+  "limits": [
+    {
+      "from": null,
+      "units_per_hour": 1.0
+    }
+  ],
+  "periods": [
+    {
+      "start": "2025-12-29",
+      "actual": 16.0,
+      "remaining": 0.0,
+      "total": 16.0,
+      "limit": 40.0,
+      "over": false
+    },
+    {
+      "start": "2026-01-05",
+      "actual": 0.0,
+      "remaining": 40.0,
+      "total": 40.0,
+      "limit": 40.0,
+      "over": false
+    },
+    {
+      "start": "2026-01-12",
+      "actual": 0.0,
+      "remaining": 8.0,
+      "total": 8.0,
+      "limit": 40.0,
+      "over": false
+    }
+  ],
+  "totals": {
+    "actual": 16.0,
+    "remaining": 48.0,
+    "total": 64.0
+  },
+  "assignments": 2,
+  "not_spread": []
+}

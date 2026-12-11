@@ -202,8 +202,8 @@ fn a_link_from_another_project_that_sets_a_date_is_driving() {
         "linked.xer",
         &view.loaded,
         "B1",
-        crate::explain::Field::EarlyStart,
-        None,
+        (Some(crate::explain::Field::EarlyStart), None),
+        totalfloat_model::Leveling::Off,
     )
     .unwrap();
     let explained = serde_json::to_value(&explained).unwrap();

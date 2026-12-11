@@ -1,0 +1,86 @@
+---
+source: crates/cli/tests/leveling.rs
+expression: stdout
+---
+{
+  "schema": "totalfloat.explain/1",
+  "file": "../../fixtures/xer/leveling.xer",
+  "project": 1,
+  "activity": {
+    "id": 103,
+    "code": "A2"
+  },
+  "field": "leveled",
+  "leveling": "resource_limited",
+  "total_float_hours": null,
+  "chains": [
+    {
+      "field": "leveled_start",
+      "date": "2026-01-08 08:00",
+      "origin": "resource-limit",
+      "total_steps": 1,
+      "steps": [
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-08 08:00",
+          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1",
+          "cause": {
+            "kind": "resource-limit",
+            "resource": "CREW",
+            "day": "2026-01-07",
+            "using": [
+              "A1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "field": "leveled_finish",
+      "date": "2026-01-12 17:00",
+      "origin": "resource-limit",
+      "total_steps": 2,
+      "steps": [
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-12 17:00",
+          "text": "A2 leveled finish 2026-01-12 17:00: its leveled start and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_start"
+          }
+        },
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-08 08:00",
+          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1",
+          "cause": {
+            "kind": "resource-limit",
+            "resource": "CREW",
+            "day": "2026-01-07",
+            "using": [
+              "A1"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "calendar_warnings": [
+    {
+      "resource": "CREW",
+      "activity_calendar": "Synthetic six-day week",
+      "resource_calendar": "Synthetic workweek",
+      "first_day": "2026-01-10"
+    }
+  ]
+}
