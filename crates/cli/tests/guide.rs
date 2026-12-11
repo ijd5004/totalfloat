@@ -97,6 +97,12 @@ fn seed(directory: &Path) {
         directory.join("two-projects.xer"),
     )
     .unwrap();
+    // A crew shared by two activities at once, for leveling.
+    std::fs::copy(
+        "../../fixtures/xer/leveling.xer",
+        directory.join("leveling.xer"),
+    )
+    .unwrap();
     // A crew at work, and its timesheet for the week of 5 January, filled in.
     std::fs::copy("../../fixtures/xer/usage.xer", directory.join("crew.xer")).unwrap();
     std::fs::write(
