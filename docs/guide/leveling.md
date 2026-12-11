@@ -2,7 +2,7 @@
 
 A CPM schedule assumes every resource can do whatever the logic asks of it. When two activities need the same crew at the same time and the crew can't do both, the plan isn't real. Leveling delays work until each resource has room for it, and reports what moved and why.
 
-TotalFloat levels by its own rule, [TF-043](../rules/TF-043-resource-leveling.md). Leveled dates sit beside the plain CPM dates; they never replace them.
+TotalFloat levels by its own rule, [TF-043](../rules/TF-043-resource-leveling.md). Leveled dates are reported beside the plain CPM dates, which stay as they are.
 
 The examples use the synthetic `fixtures/xer/leveling.xer`, copied here as `leveling.xer`. A crew, CREW, can work 1 unit an hour on a Monday-to-Friday, 8-hour calendar. A1 is in progress on it with 24 hours left. A2 needs the crew for 24 hours at the same time, on a calendar that works Saturdays too. A3 follows A2, and the finish milestone M1 follows A1 and A3.
 
@@ -32,15 +32,15 @@ The first lines are the plain CPM result, as `schedule` gives it without `--leve
 
 - **The leveled finish** beside the plain CPM finish. Here the crew is busy with A1 until Wednesday night, so A2 waits until Thursday and the finish moves from 8 to 13 January.
 - **Delayed by leveling** counts the activities whose leveled start or finish is later than their plain CPM one, and lists the first ten.
-- **Over a limit after leveling** lists each resource and day still over its limit, with the work on it.
-- **Calendar warnings** name each activity whose work skips days its own calendar works, because a resource's calendar doesn't. A2's calendar works Saturdays and the crew's doesn't, so leveling keeps A2's work off Saturday.
+- **Over a limit after leveling** lists the resources and days still over their limits, with the work on them, the first ten.
+- **Calendar warnings** name the activities whose work skips days their own calendar works, because a resource's calendar doesn't, the first ten. `--json` lists every one of each. A2's calendar works Saturdays and the crew's doesn't, so leveling keeps A2's work off Saturday.
 
 Put `--level` after the file name, or write `--level=time-limited`, so the file name isn't read as the mode.
 
 ## The two ways to level
 
 - **`--level`** (resource-limited) keeps every resource within its limit, however far the finish moves. Work that fits nowhere, even with no other work on its resources, is refused (see below).
-- **`--level time-limited`** keeps each activity within its plain CPM float. An activity that has no room by its late start goes at its late start anyway, over the limit, and the report says so.
+- **`--level time-limited`** keeps each activity within its plain CPM float where it can. An activity that has no room by its late start goes at its late start anyway, over the limit, and the report says so. When its predecessors' leveled dates push it past its late start, it goes at the start they give it.
 
 ```sh
 totalfloat schedule leveling.xer --level time-limited
@@ -71,14 +71,16 @@ Leveling delays only work that hasn't started: tasks and resource-dependent acti
 - milestones;
 - level of effort and WBS summary activities, whose leveled dates are measured from the work they span.
 
-Work that can't move still follows its predecessors' leveled dates, so a milestone after a delayed activity moves with it. Leveling places one activity at a time, in order of the smallest late start from the plain CPM pass, then the smallest total float, then the internal ID. Each goes at the earliest working minute at which every resource it uses has room for it on every day of its work. An activity's work is never split.
+Work that can't move still follows its predecessors' leveled dates, so a milestone after a delayed activity moves with it.
+
+Leveling places one activity at a time. An activity is ready once all its predecessors are placed. Of the ready ones, work that may not move goes first, so its demand is placed before other work is fitted around it. Then comes the smallest late start from the plain CPM pass, then the smallest total float, then the internal ID. Each activity goes at the earliest working minute, at or after the start its predecessors' leveled dates give it, at which every resource it uses has room for it on every day of its work. An activity's work is never split. In the example, A1 is in progress, so it is placed first, and A2 then finds the crew full until Thursday.
 
 A resource's limit for a day is its maximum units per hour times that day's work hours on the resource's calendar. A resource with no maximum isn't checked. Work runs only on days its own calendar and every assigned resource's calendar both work.
 
 ## Read the result
 
 - **Leveled start and finish** are each activity's dates after leveling. The plain CPM dates, float and critical path don't change.
-- **Level float** is the plain CPM late finish less the leveled finish, in work hours on the activity's calendar. It's negative when leveling pushed an activity past its late finish, as for A2 above: it finishes 32 hours later than its late finish.
+- **Level float** is the plain CPM late finish less the leveled finish, in work hours on the activity's calendar. It's negative when leveling pushed an activity past its late finish. A2's late finish is 7 January at 17:00 and its leveled finish 12 January at 17:00, 32 work hours later on its six-day calendar, so its level float is -32 hours (`level_float_hours` in `--json`).
 - **The overload report** lists each resource and day still over its limit after leveling. For each activity on it, it says why it stayed: `in progress`, `mandatory date`, `milestone`, `span`, or under time-limited leveling `late start reached`. Under resource-limited leveling, only work that may not move can leave a day over.
 
 `--json` gives `"leveling"` and, for each project, `"leveled"`: every activity's leveled start, leveled finish, level float and whether it was delayed, the leveled finish, the overloads and the calendar warnings ([schedule-1.schema.json](../schemas/schedule-1.schema.json)).
@@ -122,13 +124,13 @@ Without `--level`, the week of 5 January holds 48 hours against a limit of 40 an
 
 ## When a project is refused
 
-Resource-limited leveling refuses a project when an activity fits at no working minute: with no other work on its resources, it still needs more of one in a day than that day's limit. This is usually an assignment whose units per hour are above the resource's maximum. The error names the activity, the resource and the day:
+Resource-limited leveling refuses a project when an activity fits at no working minute: with no other work on its resources, it still needs more of one in a day than that day's limit. This is usually an assignment whose units per hour are above the resource's maximum. The error names the activity, the resource and the day. In the synthetic `fixtures/xer/usage.xer`, A2 needs its crew at 1.5 units an hour against a limit of 1:
 
 ```text
 error[leveling-refused]: project 1: leveling can't place activity A2: resource CREW has no room for it on 2026-01-20, even with no other work that day
 ```
 
-Check the resource's limit and its calendar, or level time-limited, which goes over a limit instead. Leveling also refuses an activity whose calendar and resources' calendars share no working day, and, with `--project`, a project linked to another project in the file that `--project` leaves out.
+Check the resource's limit and its calendar, or level time-limited, which goes over a limit instead. Leveling also refuses an activity whose calendar and resources' calendars share no working day, and, with `--project`, a project linked to another project in the file that `--project` leaves out; leave out `--project`, or pass `--ignore-external`.
 
 ## Several projects
 
