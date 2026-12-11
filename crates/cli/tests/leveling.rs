@@ -283,23 +283,7 @@ fn a_file_written_with_level_holds_the_plain_dates() {
 /// gives, and every key it requires is there, leveled parts included.
 fn matches_the_schema(stdout: &str) {
     let report: serde_json::Value = serde_json::from_str(stdout).unwrap();
-    let schema: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join("docs/schemas/schedule-1.schema.json")).unwrap(),
-    )
-    .unwrap();
-    let fits = |value: &serde_json::Value, definition: &serde_json::Value| {
-        let object = value.as_object().unwrap();
-        let properties = definition["properties"].as_object().unwrap();
-        for key in object.keys() {
-            assert!(properties.contains_key(key), "{key} isn't in the schema");
-        }
-        for key in definition["required"].as_array().unwrap() {
-            assert!(
-                object.contains_key(key.as_str().unwrap()),
-                "{key} is missing"
-            );
-        }
-    };
+    let schema = schema("schedule-1");
     let defined = |name: &str| &schema["$defs"][name];
     fits(&report, &schema);
     let project = &report["projects"][0];
@@ -317,5 +301,94 @@ fn matches_the_schema(stdout: &str) {
     }
     for warning in leveled["calendar_warnings"].as_array().unwrap() {
         fits(warning, defined("WarningEntry"));
+    }
+}
+
+/// TF-043, item 18: A2's leveled start records the crew, the day it had no
+/// room, and A1, which was using it.
+#[test]
+fn explain_level_names_the_resource_that_held_an_activity_back() {
+    insta::assert_snapshot!(ok(&["explain", FIXTURE, "A2", "--level"]));
+}
+
+#[test]
+fn explain_level_as_json() {
+    let stdout = ok(&["explain", FIXTURE, "A2", "--level", "--json"]);
+    insta::assert_snapshot!(stdout);
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let schema = schema("explain-1");
+    fits(&report, &schema);
+    for chain in report["chains"].as_array().unwrap() {
+        fits(chain, &schema["$defs"]["Chain"]);
+        for step in chain["steps"].as_array().unwrap() {
+            fits(step, &schema["$defs"]["Step"]);
+            if let Some(cause) = step.get("cause") {
+                fits(cause, &schema["$defs"]["Cause"]);
+            }
+        }
+    }
+    for warning in report["calendar_warnings"].as_array().unwrap() {
+        fits(warning, &schema["$defs"]["CalendarWarning"]);
+    }
+    let start = &report["chains"][0]["steps"][0]["cause"];
+    assert_eq!(start["kind"], "resource-limit");
+    assert_eq!(start["resource"], "CREW");
+    assert_eq!(start["using"], serde_json::json!(["A1"]));
+}
+
+/// A leveled date needs a leveled calculation.
+#[test]
+fn a_leveled_field_without_level_is_refused() {
+    let (status, _, stderr) = run(&["explain", FIXTURE, "A2", "--field", "leveled_start"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("needs-leveling"), "{stderr}");
+}
+
+/// TF-043, items 11 and 12: spread over the stored plain dates, the crew is
+/// over its limit in the first week; over the leveled dates, no week is.
+#[test]
+fn usage_level_shows_no_week_over_the_limit() {
+    let over = |table: &str| table.lines().any(|line| line.ends_with("  over"));
+    let plain = ok(&["query", FIXTURE, "--usage", "CREW"]);
+    assert!(over(&plain), "{plain}");
+    let leveled = ok(&["query", FIXTURE, "--usage", "CREW", "--level"]);
+    assert!(!over(&leveled), "{leveled}");
+    insta::assert_snapshot!(leveled);
+}
+
+#[test]
+fn usage_level_as_json() {
+    let stdout = ok(&["query", FIXTURE, "--usage", "CREW", "--level", "--json"]);
+    insta::assert_snapshot!(stdout);
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let schema = schema("usage-1");
+    fits(&report, &schema);
+    for period in report["periods"].as_array().unwrap() {
+        fits(period, &schema["$defs"]["Usage"]);
+        assert_eq!(period["over"], false);
+    }
+    assert_eq!(report["leveling"], "resource_limited");
+}
+
+fn schema(name: &str) -> serde_json::Value {
+    serde_json::from_str(
+        &std::fs::read_to_string(root().join(format!("docs/schemas/{name}.schema.json"))).unwrap(),
+    )
+    .unwrap()
+}
+
+/// Every key in `value` is one `definition` gives, and every key it requires
+/// is there.
+fn fits(value: &serde_json::Value, definition: &serde_json::Value) {
+    let object = value.as_object().unwrap();
+    let properties = definition["properties"].as_object().unwrap();
+    for key in object.keys() {
+        assert!(properties.contains_key(key), "{key} isn't in the schema");
+    }
+    for key in definition["required"].as_array().unwrap() {
+        assert!(
+            object.contains_key(key.as_str().unwrap()),
+            "{key} is missing"
+        );
     }
 }

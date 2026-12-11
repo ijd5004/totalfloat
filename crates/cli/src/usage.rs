@@ -7,6 +7,11 @@
 //! on (TF-039). The limit is the resource's maximum units per hour in force
 //! at the period's start, over the work hours of the resource's calendar in
 //! the period.
+//!
+//! With leveling (`query --usage --level`), remaining units are spread over
+//! each activity's leveled dates from a fresh leveled calculation, on its
+//! leveling calendar, as leveling spreads its demand
+//! (docs/rules/TF-043-resource-leveling.md, items 9 and 11).
 
 use std::collections::BTreeMap;
 
@@ -15,11 +20,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_engine::{
-    Distribution, Period, assignment_calendar, remaining_distribution, resource_limit, spread,
+    Distribution, Period, ScheduleResult, activity_leveling_calendar, assignment_calendar,
+    remaining_distribution, resource_limit, spread,
 };
 use totalfloat_model::{
-    Activity, Assignment, CalendarId, Date, DateTime, Resource, ResourceId, ResourceType, Schedule,
-    Weekday,
+    Activity, Assignment, CalendarId, Date, DateTime, Leveling, Resource, ResourceId, ResourceType,
+    Schedule, Weekday,
 };
 
 use crate::error::CliError;
@@ -60,6 +66,11 @@ pub struct Report {
     resource: Named,
     /// `week` or `month`.
     by: By,
+    /// The leveling remaining units were spread with (`--level`):
+    /// `resource_limited` or `time_limited`. Absent when usage reads the
+    /// dates stored in the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveling: Option<&'static str>,
     /// What units are in: `hours` for labor and nonlabor, `units` for material.
     unit: &'static str,
     /// The resource's limit over time, in units per hour (TF-001): the one
@@ -212,6 +223,28 @@ pub(crate) fn spread_assignment(
     (by, calendars): (By, &mut BTreeMap<CalendarId, WorkCalendar>),
     totals: &mut BTreeMap<Date, [f64; 2]>,
 ) -> Result<(), String> {
+    spread_on(
+        schedule,
+        (assignment, activity),
+        (by, calendars),
+        totals,
+        None,
+    )
+}
+
+/// Where leveling puts an activity's remaining work: its leveled start and
+/// finish, on its leveling calendar (TF-043, items 9 and 11).
+type LeveledWork<'a> = ((DateTime, DateTime), &'a WorkCalendar);
+
+/// [`spread_assignment`], with remaining units spread over `leveled` work
+/// when given.
+fn spread_on(
+    schedule: &Schedule,
+    (assignment, activity): (&Assignment, &Activity),
+    (by, calendars): (By, &mut BTreeMap<CalendarId, WorkCalendar>),
+    totals: &mut BTreeMap<Date, [f64; 2]>,
+    leveled: Option<LeveledWork<'_>>,
+) -> Result<(), String> {
     let id = assignment_calendar(schedule, assignment)
         .filter(|id| schedule.calendars.contains_key(id))
         .ok_or("its calendar isn't in the file")?;
@@ -253,18 +286,37 @@ pub(crate) fn spread_assignment(
             .remaining_early_start
             .zip(stored.remaining_early_finish)
             .or_else(|| stored.early_start.zip(stored.early_finish));
-        let (start, finish) =
-            dates.ok_or("it has remaining units and no remaining dates; schedule it first")?;
+        let (dates, calendar) = match leveled {
+            Some((dates, on)) => (dates, on),
+            None => (
+                dates.ok_or("it has remaining units and no remaining dates; schedule it first")?,
+                calendar,
+            ),
+        };
         let shape = remaining_distribution(schedule, assignment);
-        add(
-            totals,
-            (remaining, 1),
-            (start, finish),
-            shape,
-            (calendar, by),
-        )?;
+        add(totals, (remaining, 1), dates, shape, (calendar, by))?;
     }
     Ok(())
+}
+
+/// An activity's leveled dates and its leveling calendar, from a leveled
+/// `result` of `schedule` with the projects opened with it; `None` for work
+/// with no leveled dates, such as finished work.
+fn leveled_work(
+    schedule: &Schedule,
+    activity: &Activity,
+    (result, opened): (&ScheduleResult, &[Schedule]),
+) -> Result<Option<((DateTime, DateTime), WorkCalendar)>, String> {
+    let Some(leveled) = result.activities.get(&activity.id) else {
+        return Ok(None);
+    };
+    let (Some(start), Some(finish)) = (leveled.leveled_start, leveled.leveled_finish) else {
+        return Ok(None);
+    };
+    let calendar =
+        activity_leveling_calendar(schedule, activity, opened).map_err(|e| e.to_string())?;
+    let calendar = WorkCalendar::new(&calendar).map_err(|e| e.to_string())?;
+    Ok(Some(((start, finish.max(start)), calendar)))
 }
 
 /// The first day of the period after the one beginning on `first`.
@@ -303,8 +355,8 @@ pub fn report(
     file: &str,
     loaded: &Loaded,
     wanted: &str,
-    by: By,
-    project: Option<u64>,
+    (by, project): (By, Option<u64>),
+    leveling: Leveling,
 ) -> Result<Report, CliError> {
     let schedules: Vec<&Schedule> = loaded
         .schedules
@@ -319,6 +371,17 @@ pub fn report(
         ));
     }
     let id = resource(&schedules, wanted)?;
+    // With leveling, the projects as `schedule --level` calculates them.
+    let (calculated, results) = if leveling == Leveling::Off {
+        (Vec::new(), BTreeMap::new())
+    } else {
+        crate::schedule::leveled(loaded, project, leveling)?
+    };
+    let schedules: Vec<&Schedule> = if leveling == Leveling::Off {
+        schedules
+    } else {
+        calculated.iter().collect()
+    };
     let mut totals: BTreeMap<Date, [f64; 2]> = BTreeMap::new();
     let (mut assignments, mut not_spread) = (0, Vec::new());
     for schedule in &schedules {
@@ -330,12 +393,27 @@ pub fn report(
             let Some(activity) = schedule.activities.get(&assignment.activity) else {
                 continue;
             };
-            match spread_assignment(
-                schedule,
-                (assignment, activity),
-                (by, &mut calendars),
-                &mut totals,
-            ) {
+            let spread = match results.get(&schedule.project.id.0) {
+                Some(result) => {
+                    leveled_work(schedule, activity, (result, &calculated)).and_then(|work| {
+                        let on = work.as_ref().map(|(dates, calendar)| (*dates, calendar));
+                        spread_on(
+                            schedule,
+                            (assignment, activity),
+                            (by, &mut calendars),
+                            &mut totals,
+                            on,
+                        )
+                    })
+                }
+                None => spread_assignment(
+                    schedule,
+                    (assignment, activity),
+                    (by, &mut calendars),
+                    &mut totals,
+                ),
+            };
+            match spread {
                 Ok(()) => assignments += 1,
                 Err(reason) => not_spread.push(NotSpread {
                     activity: activity.code.clone(),
@@ -383,6 +461,7 @@ pub fn report(
     Ok(Report {
         schema: "totalfloat.usage/1",
         file: file.to_owned(),
+        leveling: crate::schedule::leveling_name(leveling),
         resource: Named {
             short_name: resource.map(|r| r.short_name.clone()).unwrap_or_default(),
             name: resource.map(|r| r.name.clone()).unwrap_or_default(),

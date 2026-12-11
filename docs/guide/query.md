@@ -124,6 +124,20 @@ Total 16 actual, 144 remaining over 2 assignments
 - **Actual** units are spread over the activity's actual dates, from its actual start to its actual finish, or to the data date for work under way.
 - **The limit** is the resource's maximum units per hour, in the price in force, over its calendar's work hours in the period; a price taking effect within a period limits the rest of it. A period whose total is above it is marked `over`. The activity filters don't apply to `--usage`.
 
+With `--level`, or `--level time-limited`, remaining units are spread over the leveled dates of a fresh leveled calculation, as `schedule --level` gives them, on each activity's leveling calendar: its calendar without the days an assigned resource doesn't work ([TF-043](../rules/TF-043-resource-leveling.md), items 9 and 11). On the synthetic `fixtures/xer/leveling.xer`, the crew's first week is over its limit with the stored dates and within it once leveled:
+
+```text
+$ totalfloat query leveling.xer --usage CREW --level
+CREW Synthetic labor by week, in hours
+start           actual   remaining       total       limit
+2025-12-29          16           0          16          40
+2026-01-05           0          40          40          40
+2026-01-12           0           8           8          40
+Total 16 actual, 48 remaining over 2 assignments
+```
+
+With `--project`, only that project is opened and leveled. JSON adds `"leveling"`.
+
 An assignment with units but no dates to spread them over is listed under `not_spread`, with why. In JSON, `limits` gives the limit over time in units per hour: the first entry, with `from` null, is the limit in force before any change, and each later one starts on its `from`. `--json` gives `totalfloat.usage/1` ([schema](../schemas/usage-1.schema.json)), as does MCP `usage` and `GET /api/1/usage`.
 
 ## Export to a spreadsheet

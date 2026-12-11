@@ -22,7 +22,7 @@ use crate::output::{
 };
 
 mod leveled;
-pub use leveled::{LevelArg, Leveled};
+pub use leveled::{LevelArg, Leveled, name as leveling_name};
 
 /// What one run changes for itself. The file's own options stay as they are.
 #[derive(Debug, Clone, Default)]
@@ -1308,6 +1308,33 @@ pub fn unwritten_from(
         calculate_with(file, (project, data_date), &Overrides::default(), previous)
             .map(|run| (run.reports, run.edited, run.kept)),
     )
+}
+
+/// The selected projects calculated and leveled, as `schedule --level` gives
+/// them, without writing anything: each project's schedule with its plain
+/// CPM results in place, and its leveled result by project ID
+/// (docs/rules/TF-043-resource-leveling.md). `explain --level` and
+/// `query --usage --level` read them.
+///
+/// # Errors
+///
+/// As [`report`], and a leveling refusal.
+pub fn leveled(
+    loaded: &Loaded,
+    project: Option<u64>,
+    leveling: Leveling,
+) -> Result<(Vec<Schedule>, BTreeMap<u64, ScheduleResult>), CliError> {
+    let file = (
+        &loaded.raw,
+        loaded.schedules.as_slice(),
+        &loaded.diagnostics,
+    );
+    let overrides = Overrides {
+        leveling,
+        ..Overrides::default()
+    };
+    let run = calculate_with(file, (project, None), &overrides, None)?;
+    Ok((run.edited, run.leveled))
 }
 
 /// Runs the command. The source file is never changed: results go to a new

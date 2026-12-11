@@ -450,7 +450,13 @@ async fn explain(
             })?,
         };
         let project = project(params)?;
-        let (report, _) = explain::report(view.label(), &view.loaded, activity, field, project)?;
+        let (report, _) = explain::report(
+            view.label(),
+            &view.loaded,
+            activity,
+            (Some(field), project),
+            totalfloat_model::Leveling::Off,
+        )?;
         Ok(json(&report))
     })
     .await
@@ -484,8 +490,13 @@ async fn usage(
                     })?
                 }
             };
-            let report =
-                crate::usage::report(view.label(), &view.loaded, resource, by, project(params)?)?;
+            let report = crate::usage::report(
+                view.label(),
+                &view.loaded,
+                resource,
+                (by, project(params)?),
+                totalfloat_model::Leveling::Off,
+            )?;
             Ok(json(&report))
         },
     )

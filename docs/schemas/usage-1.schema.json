@@ -155,6 +155,13 @@
     "file": {
       "type": "string"
     },
+    "leveling": {
+      "description": "The leveling remaining units were spread with (`--level`):\n`resource_limited` or `time_limited`. Absent when usage reads the\ndates stored in the file.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "limits": {
       "description": "The resource's limit over time, in units per hour (TF-001): the one\nin force before any change, then each change, earliest first. Empty\nwhen it has no rate.",
       "items": {

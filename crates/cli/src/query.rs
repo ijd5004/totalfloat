@@ -188,6 +188,22 @@ pub struct Query {
     #[serde(skip)]
     #[schemars(skip)]
     pub by: Option<crate::usage::By>,
+    /// With `--usage`, spread remaining units over the leveled dates of a
+    /// fresh leveled calculation, as `schedule --level` gives them
+    /// (docs/rules/TF-043-resource-leveling.md): `--level` keeps every
+    /// resource within its limit, `--level time-limited` keeps work within its
+    /// float. Without it, usage reads the dates stored in the file.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "MODE",
+        num_args = 0..=1,
+        default_missing_value = "resource-limited",
+        requires = "usage"
+    )]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub level: Option<crate::schedule::LevelArg>,
     /// How a WBS node's user performance factor (`EE_PF_user`) applies to the
     /// budget left in the estimate to complete: `divide` (the default), as
     /// public estimate-at-completion formulas divide by an efficiency index, or
@@ -242,6 +258,7 @@ impl Default for Query {
             csv: false,
             xlsx: None,
             by: None,
+            level: None,
             user_factor: UserFactor::Divide,
             by_cost_account: false,
             columns: Vec::new(),
@@ -1948,7 +1965,17 @@ pub fn run(file: &Path, query: &Query, json: bool) -> Result<u8, CliError> {
         let raw = crate::location::read(file)?;
         let label = file.display().to_string();
         let by = query.by.unwrap_or_default();
-        let report = crate::usage::report(&label, &Loaded::new(raw), resource, by, query.project)?;
+        let leveling = query.level.map_or(
+            totalfloat_model::Leveling::Off,
+            crate::schedule::LevelArg::leveling,
+        );
+        let report = crate::usage::report(
+            &label,
+            &Loaded::new(raw),
+            resource,
+            (by, query.project),
+            leveling,
+        )?;
         if json {
             print_line(&serde_json::to_string_pretty(&report).unwrap_or_default());
         } else {

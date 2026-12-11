@@ -1246,8 +1246,8 @@ impl Server {
                 &file,
                 &session.loaded,
                 &resource,
-                by.unwrap_or_default(),
-                project,
+                (by.unwrap_or_default(), project),
+                totalfloat_model::Leveling::Off,
             )
         });
         answer(report.await)
@@ -1343,9 +1343,13 @@ impl Server {
         } = params;
         let report = self.on_session(&handle, move |session| {
             let file = session.path.display().to_string();
-            let field = field.unwrap_or(explain::Field::EarlyStart);
-            let (mut report, _) =
-                explain::report(&file, &session.loaded, &activity, field, project)?;
+            let (mut report, _) = explain::report(
+                &file,
+                &session.loaded,
+                &activity,
+                (field, project),
+                totalfloat_model::Leveling::Off,
+            )?;
             report.keep_ends(CHAIN_ENDS);
             Ok(report)
         });
