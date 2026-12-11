@@ -208,6 +208,44 @@ pub fn schedule_open_together(
     cpm::calculate(schedule, options, projects, opened_finish)
 }
 
+/// How one of the projects [`level_open_together`] levels is calculated.
+#[derive(Debug, Clone, Copy)]
+pub struct OpenProject<'a> {
+    /// The options the project is calculated with. Their `leveling` isn't
+    /// read: [`level_open_together`] takes one choice for every project.
+    pub options: &'a ScheduleOptions,
+    /// The project's settled plain CPM result, calculated with `options`
+    /// and leveling off, opened with the others: the result the settled
+    /// rounds of scheduling the projects together give it. `None` calculates
+    /// it as [`schedule_with_projects`] does, reading the others' stored
+    /// dates.
+    pub plain: Option<&'a ScheduleResult>,
+}
+
+/// Levels the projects opened together as one network with one pool of
+/// resources, once (`docs/rules/TF-043-resource-leveling.md`, item 19), and
+/// gives every project's result, in the order `projects` are given.
+///
+/// `projects` holds every project opened together, and `each` holds, in the
+/// same order, how each one is calculated. Each result is the project's plain
+/// CPM result with the leveled dates and leveling report `leveling` gives
+/// it; under [`Leveling::Off`](totalfloat_model::Leveling::Off) it is the
+/// plain CPM result alone. A project's result is the one
+/// [`schedule_with_projects`] gives it with `leveling` and the same plain
+/// result, and doesn't depend on the order the projects are given in.
+///
+/// # Errors
+///
+/// As [`schedule_with_projects`], and also rejects `each` of a different
+/// length from `projects`, and a project given twice.
+pub fn level_open_together(
+    projects: &[Schedule],
+    each: &[OpenProject<'_>],
+    leveling: totalfloat_model::Leveling,
+) -> Result<Vec<ScheduleResult>, EngineError> {
+    cpm::level_open_together(projects, each, leveling)
+}
+
 /// A project calculated, with what the calculation read and worked out, so
 /// the next calculation of the same project can take from it whatever an edit
 /// doesn't reach.

@@ -6,13 +6,14 @@
 use super::capacity::{Pool, Profile, demand, leveling_calendar, resource_calendars, uses};
 use super::fixture::*;
 use crate::{
-    CalendarWarning, DateField, DateProvenance, EngineError, Held, ScheduleResult, schedule,
+    CalendarWarning, DateField, DateProvenance, EngineError, Held, OpenProject, ScheduleResult,
+    schedule,
 };
 use proptest::prelude::*;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
     ActivityId, ActivityStatus, ActivityType, Calendar, CalendarId, Constraint, ConstraintType,
-    Date, DateTime, Leveling, Minutes, RelationshipType, ResourceId, Schedule,
+    Date, DateTime, Leveling, Minutes, RelationshipType, ResourceId, Schedule, ScheduleOptions,
 };
 
 fn level(s: &Schedule) -> Result<ScheduleResult, EngineError> {
@@ -1237,6 +1238,101 @@ fn the_order_projects_are_listed_in_doesnt_matter() {
         r2.activities[&ActivityId(101)].values.early_start,
         Some(at("2026-01-06 08:00"))
     );
+}
+
+/// Two projects sharing resource R1, with a link from project 1's A1 to
+/// project 2's A101, and their stored dates settled.
+fn linked_projects() -> [Schedule; 2] {
+    let mut p1 = project();
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    crewed(&mut p1, 1, 8, 1.0);
+    crewed(&mut p1, 2, 16, 1.0);
+    store(&mut p1);
+    let mut p2 = project_with_id(2);
+    resource(&mut p2, 1, Some(FIVE_DAY), Some(1.0));
+    task(&mut p2, 101, 8);
+    assign(&mut p2, 101, 101, Some(1), 8.0);
+    cross_link(&mut p2, 1, (1, 1), 101);
+    store_with(&mut p2, &[p1.clone()]);
+    [p1, p2]
+}
+
+/// TF-043, item 19: leveling the projects opened together once gives each
+/// project the result calculating it with the others does, with or without
+/// their plain results given, in either order.
+#[test]
+fn leveling_once_gives_every_project_s_result() {
+    let [p1, p2] = linked_projects();
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        let forward = [p1.clone(), p2.clone()];
+        let backward = [p2.clone(), p1.clone()];
+        let each_alone = |s: &Schedule| {
+            let options = ScheduleOptions {
+                leveling,
+                ..s.project.options.clone()
+            };
+            crate::schedule_with_projects(s, &options, &forward).unwrap()
+        };
+        let plain = |s: &Schedule| crate::schedule_with_projects(s, &s.project.options, &forward);
+        let plains = [plain(&p1).unwrap(), plain(&p2).unwrap()];
+        let expected = [each_alone(&p1), each_alone(&p2)];
+        for all in [&forward, &backward] {
+            let flip = all[0].project.id != p1.project.id;
+            let none: Vec<OpenProject<'_>> = all
+                .iter()
+                .map(|s| OpenProject {
+                    options: &s.project.options,
+                    plain: None,
+                })
+                .collect();
+            let given: Vec<OpenProject<'_>> = all
+                .iter()
+                .map(|s| OpenProject {
+                    options: &s.project.options,
+                    plain: Some(&plains[usize::from(s.project.id != p1.project.id)]),
+                })
+                .collect();
+            for each in [none, given] {
+                let mut results = crate::level_open_together(all, &each, leveling).unwrap();
+                if flip {
+                    results.reverse();
+                }
+                assert_eq!(results, expected, "{leveling:?}, flipped {flip}");
+            }
+        }
+        // R1 delays work in both projects.
+        for r in &expected {
+            assert!(
+                r.activities
+                    .values()
+                    .any(|a| a.leveled_start > a.values.early_start),
+                "{leveling:?}"
+            );
+        }
+    }
+}
+
+/// TF-043, item 19: leveling once refuses options missing for a project,
+/// and a project given twice.
+#[test]
+fn leveling_once_refuses_a_mismatch() {
+    fn open(s: &Schedule) -> OpenProject<'_> {
+        OpenProject {
+            options: &s.project.options,
+            plain: None,
+        }
+    }
+    let [p1, p2] = linked_projects();
+    let all = [p1.clone(), p2.clone()];
+    assert!(matches!(
+        crate::level_open_together(&all, &[open(&p1)], Leveling::ResourceLimited),
+        Err(EngineError::InvalidInput(_))
+    ));
+    let twice = [p1.clone(), p1.clone()];
+    assert!(matches!(
+        crate::level_open_together(&twice, &[open(&p1), open(&p1)], Leveling::ResourceLimited),
+        Err(EngineError::InvalidInput(_))
+    ));
 }
 
 /// TF-043, item 19: a loop of links between projects opened together is
