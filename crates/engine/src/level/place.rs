@@ -70,7 +70,8 @@ pub(in crate::cpm) fn check_options(
 /// stored dates give the others, and `input` with `options` and
 /// `opened_finish`; leveling each project of a set gives results that agree
 /// when those are each project's own, as the settled rounds of scheduling
-/// several projects give them.
+/// several projects give them. [`level_open_together`] does the leveling, so
+/// it gives every project the result this gives each one.
 pub(in crate::cpm) fn level_together(
     input: &Schedule,
     options: &ScheduleOptions,
@@ -83,57 +84,40 @@ pub(in crate::cpm) fn level_together(
         .cloned()
         .collect();
     opened.push(input.clone());
-    opened.sort_by_key(|p| p.project.id);
-    let plain_options: Vec<ScheduleOptions> = opened
+    let own = opened.len() - 1;
+    let own_options: Vec<ScheduleOptions> = opened
         .iter()
-        .map(|p| {
-            let mut own = if p.project.id == input.project.id {
+        .enumerate()
+        .map(|(k, p)| {
+            let mut own_options = if k == own {
                 options.clone()
             } else {
                 p.project.options.clone()
             };
-            own.ignore_external_relationships |= options.ignore_external_relationships;
-            own.leveling = Leveling::Off;
-            own
+            own_options.ignore_external_relationships |= options.ignore_external_relationships;
+            own_options.leveling = Leveling::Off;
+            own_options
         })
         .collect();
-    let level_options: Vec<ScheduleOptions> = plain_options
+    // `input`'s plain result reads `opened_finish`; the others' read their
+    // stored dates, as `level_open_together` calculates them.
+    let (plain, _) = super::calculate_reusing(
+        &opened[own],
+        &own_options[own],
+        (&opened, opened_finish),
+        None,
+        false,
+    )?;
+    let each: Vec<crate::OpenProject<'_>> = own_options
         .iter()
-        .map(|own| ScheduleOptions {
-            leveling: options.leveling,
-            ..own.clone()
+        .enumerate()
+        .map(|(k, options)| crate::OpenProject {
+            options,
+            plain: (k == own).then_some(&plain),
         })
         .collect();
-    let (mut contexts, mut plains, mut results) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, project) in opened.iter().enumerate() {
-        let finish = if project.project.id == input.project.id {
-            opened_finish
-        } else {
-            super::stored_finish(project, &opened)
-        };
-        let (result, _) =
-            super::calculate_reusing(project, &plain_options[k], (&opened, finish), None, false)?;
-        let mut ctx = Context::new(project, &level_options[k], &opened)?;
-        // The durations the plain pass leaves, expected finishes included.
-        if !ctx.graph.activities.is_empty() {
-            ctx.early_dates(None)?;
-        }
-        plains.push(plain_dates(&ctx, &result)?);
-        contexts.push(ctx);
-        results.push(result);
-    }
-    let mut units: Vec<Unit<'_, '_>> = contexts
-        .iter_mut()
-        .zip(&plains)
-        .zip(results.iter_mut())
-        .map(|((ctx, plain), output)| Unit { ctx, plain, output })
-        .collect();
-    level(&mut units)?;
-    let own = opened
-        .iter()
-        .position(|p| p.project.id == input.project.id)
-        .ok_or(EngineError::InvalidInput("leveled project missing"))?;
-    let leveled = &results[own];
+    let mut leveled = level_open_together(&opened, &each, options.leveling)?;
+    let leveled = leveled.swap_remove(own);
     for (id, result) in &mut output.activities {
         let Some(from) = leveled.activities.get(id) else {
             continue;
@@ -149,8 +133,81 @@ pub(in crate::cpm) fn level_together(
         }
     }
     output.project.leveled_finish = leveled.project.leveled_finish;
-    output.leveling.clone_from(&leveled.leveling);
+    output.leveling = leveled.leveling;
     Ok(())
+}
+
+/// Levels `projects`, all opened together, as one network once (item 19),
+/// and gives each one's result, in the order given: its plain CPM result,
+/// from `each`, with the leveled dates and report added. Under
+/// [`Leveling::Off`] that is the plain CPM result alone.
+pub(in crate::cpm) fn level_open_together(
+    projects: &[Schedule],
+    each: &[crate::OpenProject<'_>],
+    leveling: Leveling,
+) -> Result<Vec<ScheduleResult>, EngineError> {
+    if projects.len() != each.len() {
+        return Err(EngineError::InvalidInput(
+            "a project opened together without its options",
+        ));
+    }
+    // Leveling runs in project ID order, so the order given doesn't matter.
+    let mut order: Vec<usize> = (0..projects.len()).collect();
+    order.sort_by_key(|&k| projects[k].project.id);
+    if order
+        .windows(2)
+        .any(|w| projects[w[0]].project.id == projects[w[1]].project.id)
+    {
+        return Err(EngineError::InvalidInput("a project opened together twice"));
+    }
+    let options: Vec<(ScheduleOptions, ScheduleOptions)> = each
+        .iter()
+        .map(|e| {
+            let plain = ScheduleOptions {
+                leveling: Leveling::Off,
+                ..e.options.clone()
+            };
+            let level = ScheduleOptions {
+                leveling,
+                ..plain.clone()
+            };
+            (plain, level)
+        })
+        .collect();
+    let mut results = Vec::with_capacity(order.len());
+    for &k in &order {
+        let project = &projects[k];
+        results.push(if let Some(plain) = each[k].plain {
+            plain.clone()
+        } else {
+            let finish = super::stored_finish(project, projects);
+            super::calculate_reusing(project, &options[k].0, (projects, finish), None, false)?.0
+        });
+    }
+    if leveling != Leveling::Off {
+        let (mut contexts, mut plains) = (Vec::new(), Vec::new());
+        for (&k, result) in order.iter().zip(&results) {
+            let mut ctx = Context::new(&projects[k], &options[k].1, projects)?;
+            // The durations the plain pass leaves, expected finishes included.
+            if !ctx.graph.activities.is_empty() {
+                ctx.early_dates(None)?;
+            }
+            plains.push(plain_dates(&ctx, result)?);
+            contexts.push(ctx);
+        }
+        let mut units: Vec<Unit<'_, '_>> = contexts
+            .iter_mut()
+            .zip(&plains)
+            .zip(results.iter_mut())
+            .map(|((ctx, plain), output)| Unit { ctx, plain, output })
+            .collect();
+        level(&mut units)?;
+    }
+    let mut given: Vec<Option<ScheduleResult>> = vec![None; order.len()];
+    for (k, result) in order.into_iter().zip(results) {
+        given[k] = Some(result);
+    }
+    Ok(given.into_iter().flatten().collect())
 }
 
 /// The plain CPM early dates of each activity of `ctx`, read back from its
