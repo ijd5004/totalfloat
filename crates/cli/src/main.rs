@@ -191,6 +191,19 @@ enum Command {
         /// counts, every problem found, and the results.
         #[arg(long, value_name = "FILE")]
         log: Option<PathBuf>,
+        /// Also level resources (docs/rules/TF-043-resource-leveling.md):
+        /// `--level` keeps every resource within its limit however far the
+        /// finish moves; `--level time-limited` keeps work within its float
+        /// and goes over a limit at an activity's late start. Leveled dates
+        /// are reported beside the plain ones; `-o` writes the plain dates.
+        #[arg(
+            long,
+            value_enum,
+            value_name = "MODE",
+            num_args = 0..=1,
+            default_missing_value = "resource-limited"
+        )]
+        level: Option<schedule::LevelArg>,
         /// Print JSON (schema `totalfloat.schedule/1`).
         #[arg(long)]
         json: bool,
@@ -598,6 +611,7 @@ fn main() -> ExitCode {
             float_path_to,
             float_paths_by,
             log,
+            level,
             json,
         }) => (
             schedule::run(
@@ -612,6 +626,10 @@ fn main() -> ExitCode {
                         to: float_path_to,
                         by: float_paths_by.map(PathsBy::mode),
                     }),
+                    leveling: level.map_or(
+                        totalfloat_model::Leveling::Off,
+                        schedule::LevelArg::leveling,
+                    ),
                 },
             ),
             json,

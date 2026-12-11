@@ -1050,6 +1050,7 @@ fn schedule_overrides(params: &ScheduleParams) -> Result<schedule::Overrides, Cl
                 PathsBy::FreeFloat => totalfloat_model::FloatPathMode::FreeFloat,
             }),
         }),
+        leveling: totalfloat_model::Leveling::Off,
     })
 }
 

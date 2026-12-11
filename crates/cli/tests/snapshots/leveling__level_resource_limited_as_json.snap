@@ -1,0 +1,76 @@
+---
+source: crates/cli/tests/leveling.rs
+expression: stdout
+---
+{
+  "schema": "totalfloat.schedule/1",
+  "file": "../../fixtures/xer/leveling.xer",
+  "output": null,
+  "leveling": "resource_limited",
+  "skipped_projects": 0,
+  "projects": [
+    {
+      "id": 1,
+      "code": "SYN1",
+      "data_date": "2026-01-05 08:00",
+      "scheduled_finish": "2026-01-08 17:00",
+      "previous_finish": "2026-01-08 17:00",
+      "activity_finish": "2026-01-08 17:00",
+      "activities": 4,
+      "critical": 3,
+      "changed_activities": 0,
+      "changed_dates_or_float": 0,
+      "changes": {
+        "by_field": {},
+        "starts_at": [],
+        "starts_at_total": 0,
+        "activities": []
+      },
+      "leveled": {
+        "plain_finish": "2026-01-08 17:00",
+        "finish": "2026-01-13 17:00",
+        "delayed": 3,
+        "activities": [
+          {
+            "code": "A1",
+            "start": "2026-01-05 08:00",
+            "finish": "2026-01-07 17:00",
+            "level_float_hours": 8.0,
+            "delayed": false
+          },
+          {
+            "code": "M1",
+            "start": "2026-01-13 17:00",
+            "finish": "2026-01-13 17:00",
+            "level_float_hours": -24.0,
+            "delayed": true
+          },
+          {
+            "code": "A2",
+            "start": "2026-01-08 08:00",
+            "finish": "2026-01-12 17:00",
+            "level_float_hours": -32.0,
+            "delayed": true
+          },
+          {
+            "code": "A3",
+            "start": "2026-01-13 08:00",
+            "finish": "2026-01-13 17:00",
+            "level_float_hours": -24.0,
+            "delayed": true
+          }
+        ],
+        "overloads": [],
+        "calendar_warnings": [
+          {
+            "activity": "A2",
+            "resource": "CREW",
+            "activity_calendar": "Synthetic six-day week",
+            "resource_calendar": "Synthetic workweek",
+            "first_day": "2026-01-10"
+          }
+        ]
+      }
+    }
+  ]
+}

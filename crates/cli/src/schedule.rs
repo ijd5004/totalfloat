@@ -10,7 +10,7 @@ use totalfloat_engine::{
     schedule_reusing,
 };
 use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, ActivityType, DateTime, FloatPathMode, Minutes,
+    Activity, ActivityId, ActivityStatus, ActivityType, DateTime, FloatPathMode, Leveling, Minutes,
     ProjectId, RelationshipId, Schedule, StoredResults,
 };
 use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
@@ -21,6 +21,9 @@ use crate::output::{
     counted, create_new_text, permissions_of, print_line, refuse_existing, rounded, write_new,
 };
 
+mod leveled;
+pub use leveled::{LevelArg, Leveled};
+
 /// What one run changes for itself. The file's own options stay as they are.
 #[derive(Debug, Clone, Default)]
 pub struct Overrides {
@@ -28,6 +31,9 @@ pub struct Overrides {
     pub ignore_external: bool,
     /// Float paths asked for (docs/rules/TF-002-multiple-float-paths.md).
     pub float_paths: Option<FloatPathAsk>,
+    /// Resource leveling, beside the plain CPM result
+    /// (docs/rules/TF-043-resource-leveling.md). Files keep the plain dates.
+    pub leveling: Leveling,
 }
 
 /// Float paths asked for one run: `--float-paths`, `--float-path-to` and
@@ -43,17 +49,35 @@ pub struct FloatPathAsk {
 }
 
 /// `totalfloat.schedule/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Report {
+    #[schemars(extend("const" = "totalfloat.schedule/1"))]
     schema: &'static str,
     file: String,
+    /// The file written with `-o`, which holds the plain CPM dates.
     output: Option<String>,
     /// Relationships to and from other projects were ignored (`--ignore-external`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     ignore_external: bool,
+    /// The leveling asked for (`--level`): `resource_limited` or
+    /// `time_limited` (docs/rules/TF-043-resource-leveling.md). Absent when
+    /// leveling didn't run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveling: Option<&'static str>,
     /// `PROJECT` rows that couldn't be mapped, which nothing here calculated.
     skipped_projects: usize,
-    projects: Vec<ProjectReport>,
+    projects: Vec<ScheduledProject>,
+}
+
+/// A project calculated, with its leveled result when leveling ran.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ScheduledProject {
+    #[serde(flatten)]
+    report: ProjectReport,
+    /// Leveled dates, level float, the leveled finish, and the overload report
+    /// (docs/rules/TF-043-resource-leveling.md). Absent when leveling didn't run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveled: Option<Leveled>,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -652,6 +676,8 @@ struct Run {
     driving: BTreeSet<RelationshipId>,
     /// Activities the engine found critical.
     critical: BTreeSet<ActivityId>,
+    /// Each project's leveled result, by project ID, when leveling ran.
+    leveled: BTreeMap<u64, ScheduleResult>,
 }
 
 /// What the engine found across the projects calculated: the links that drive,
@@ -840,6 +866,17 @@ fn calculate_with(
         &absent,
         previous,
     )?;
+    // Leveling runs once the plain rounds have settled (TF-043, item 19).
+    let leveled = if overrides.leveling == Leveling::Off {
+        BTreeMap::new()
+    } else {
+        leveled::level(
+            &schedules,
+            &selected,
+            (overrides.leveling, ignore_external),
+            &results,
+        )?
+    };
     let reports = before
         .iter()
         .zip(&schedules)
@@ -860,6 +897,7 @@ fn calculate_with(
         skipped,
         driving,
         critical,
+        leveled,
     })
 }
 
@@ -1013,7 +1051,7 @@ fn human(report: &Report) -> String {
             "Relationships to and from other projects ignored, as asked; the file keeps its own setting".to_owned(),
         );
     }
-    for p in &report.projects {
+    for ScheduledProject { report: p, leveled } in &report.projects {
         lines.push(p.heading());
         lines.push(format!(
             "  data date: {}",
@@ -1032,6 +1070,9 @@ fn human(report: &Report) -> String {
             p.activities, p.critical, p.changed_activities, p.changed_dates_or_float
         ));
         differences(&mut lines, &p.changes);
+        if let (Some(leveling), Some(leveled)) = (report.leveling, leveled) {
+            leveled::human(&mut lines, leveling, leveled);
+        }
     }
     if report.skipped_projects > 0 {
         lines.push(format!(
@@ -1039,9 +1080,12 @@ fn human(report: &Report) -> String {
             counted(report.skipped_projects, "project", "projects")
         ));
     }
-    lines.push(match &report.output {
-        Some(path) => format!("Wrote {path}"),
-        None => "Nothing written; pass -o to write a new file".to_owned(),
+    lines.push(match (&report.output, report.leveling) {
+        (Some(path), Some(_)) => {
+            format!("Wrote {path}, with the plain CPM dates; leveled dates aren't written to files")
+        }
+        (Some(path), None) => format!("Wrote {path}"),
+        (None, _) => "Nothing written; pass -o to write a new file".to_owned(),
     });
     lines.join("\n")
 }
@@ -1110,13 +1154,26 @@ pub fn logged(
                 .map_err(|(id, e)| refused(id.0, e))
         })
         .transpose()?;
+    let names = leveled::Names::new(&loaded.schedules);
+    let projects = run
+        .reports
+        .into_iter()
+        .map(|report| {
+            let leveled = run.leveled.get(&report.id).and_then(|result| {
+                let schedule = run.edited.iter().find(|s| s.project.id.0 == report.id)?;
+                Some(leveled::describe(schedule, result, &names))
+            });
+            ScheduledProject { report, leveled }
+        })
+        .collect();
     let report = Report {
         schema: "totalfloat.schedule/1",
         file: file.to_owned(),
         output: None,
         ignore_external,
+        leveling: leveled::name(overrides.leveling),
         skipped_projects: run.skipped,
-        projects: run.reports,
+        projects,
     };
     Ok((report, scheduled, text))
 }

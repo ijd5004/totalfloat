@@ -24,6 +24,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - Loops are refused, with every activity in the loop listed.
 - Linked projects scheduled together, or each on its own logic (`schedule --ignore-external`).
 - A scheduling log of settings, problems found and results (`schedule --log`).
+- Resource leveling, resource-limited or time-limited, with leveled dates, level float and a report of days still over a limit beside the plain CPM dates (`schedule --level`, [TF-043](../rules/TF-043-resource-leveling.md)).
 - Every rule is written down, with its sources, in [docs/rules](../rules/README.md).
 
 ## Activity types
@@ -90,4 +91,4 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - Every change recorded, with undo, revert, branches for what-ifs, and merge ([history](history.md)).
 - Portfolio and capacity across projects by resource and role.
 - [Monte Carlo schedule risk](risk.md) on the finish date, with correlation, criticality, sensitivity and risk events.
-- **Not yet:** a multi-user server, sign-in, and resource leveling.
+- **Not yet:** a multi-user server and sign-in.

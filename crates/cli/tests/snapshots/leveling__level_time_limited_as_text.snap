@@ -1,0 +1,15 @@
+---
+source: crates/cli/tests/leveling.rs
+expression: "ok(&[\"schedule\", FIXTURE, \"--level\", \"time-limited\"])"
+---
+Project SYN1 (1)
+  data date: 2026-01-05 08:00
+  finish: 2026-01-08 17:00 (was 2026-01-08 17:00)
+  activities: 4, critical: 3, changed: 0, on dates or float: 0
+  leveled (time_limited): finish 2026-01-08 17:00, plain CPM finish 2026-01-08 17:00
+  delayed by leveling: 0 activities
+  over a limit after leveling: 3 resource-days
+    CREW 2026-01-05: 16 units, limit 8; A1 8 (in progress), A2 8 (late start reached)
+    CREW 2026-01-06: 16 units, limit 8; A1 8 (in progress), A2 8 (late start reached)
+    CREW 2026-01-07: 16 units, limit 8; A1 8 (in progress), A2 8 (late start reached)
+Nothing written; pass -o to write a new file

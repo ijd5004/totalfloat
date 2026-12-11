@@ -8,7 +8,7 @@ TotalFloat calculates schedules with its own engine, following the settings each
 
 ## What it doesn't do
 
-- **Resource leveling.** Leveling isn't there yet, so a leveled schedule's dates will differ. `schedule` shows this as differences that start at activities waiting on a shared resource, with no logic behind them. Resources can have limits, and `query --usage` and the app's Usage panel mark periods over them, but nothing moves work to meet them. When leveling comes, its leveled dates will be TotalFloat's own, from [TF-043](../rules/TF-043-resource-leveling.md). They won't aim to match the dates another scheduler stored in a leveled file.
+- **Resource leveling** runs only from `schedule --level`, which reports leveled dates beside the plain ones. `explain`, `query --usage`, the MCP tools and the app don't read leveled dates yet, and leveled dates aren't written into files. Leveling doesn't split work, checks no role limits, and counts no demand from projects that aren't opened; a project linked to one that `--project` leaves out is refused. The leveled dates are TotalFloat's own, from [TF-043](../rules/TF-043-resource-leveling.md). They don't aim to match the dates another scheduler stored in a leveled file.
 - **Resource-dependent work on several resource calendars.** An activity whose resources use different calendars is refused.
 - **The Actual Dates out-of-sequence mode.** Retained Logic and Progress Override work; a project set to Actual Dates is refused.
 - **Calendars that declare no working week.** Work on them isn't calculated.
