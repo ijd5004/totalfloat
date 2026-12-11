@@ -477,8 +477,8 @@ fn plain(
 
 /// Explains a date in a file that's already been read. Without a `field`,
 /// it explains the early start, or with leveling the leveled start and
-/// finish. With leveling on, the projects are calculated and leveled as
-/// `schedule --level` does, `project` naming the one opened.
+/// finish. With leveling on, every project in the file is calculated and
+/// leveled as `schedule --level` does; `project` only says where to look.
 pub fn report(
     file: &str,
     loaded: &Loaded,
@@ -490,7 +490,9 @@ pub fn report(
     let (schedules, mut results) = if leveling == Leveling::Off {
         (loaded.schedules.clone(), std::collections::BTreeMap::new())
     } else {
-        crate::schedule::leveled(loaded, project, leveling)?
+        // Every project in the file is opened and leveled, as
+        // `schedule --level` gives them; `project` only says where to look.
+        crate::schedule::leveled(loaded, leveling)?
     };
     let selected: Vec<&Schedule> = schedules
         .iter()

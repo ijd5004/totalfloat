@@ -23,7 +23,7 @@ totalfloat explain plant.xer A1 --field total_float
 
 Where a calendar gap leaves time that total float doesn't count ([TF-032](../rules/TF-032-float-across-calendar-gaps.md)), `total_float` gives the true value as well, and `check` lists those activities.
 
-With `--level`, or `--level time-limited`, `explain` calculates and levels the projects as `schedule --level` does, and explains the activity's leveled start and leveled finish ([TF-043](../rules/TF-043-resource-leveling.md), item 18). `--field leveled_start` or `--field leveled_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, and the work using it that day:
+With `--level`, or `--level time-limited`, `explain` calculates and levels every project in the file as `schedule --level` does, and explains the activity's leveled start and leveled finish ([TF-043](../rules/TF-043-resource-leveling.md), item 18). `--field leveled_start` or `--field leveled_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, and the work using it that day:
 
 ```sh
 totalfloat explain plant.xer A2 --level

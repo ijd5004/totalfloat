@@ -434,8 +434,7 @@ enum Command {
         /// `leveled`, the leveled start and the leveled finish.
         #[arg(long, value_enum)]
         field: Option<explain::Field>,
-        /// Only look in this project (`proj_id`). With `--level`, only this
-        /// project is opened and leveled.
+        /// Only look in this project (`proj_id`).
         #[arg(long)]
         project: Option<u64>,
         /// Explain dates from a leveled calculation, as `schedule --level`
