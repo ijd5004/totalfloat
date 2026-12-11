@@ -470,7 +470,7 @@ fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError
         return Err(CliError::new(
             "needs-leveling",
             "leveled dates come from a leveled calculation",
-            "ask for leveling: --level or --level time-limited on the command line",
+            "ask for leveling: `--level` on the command line, or `level` over MCP",
         ));
     }
     Ok(field)

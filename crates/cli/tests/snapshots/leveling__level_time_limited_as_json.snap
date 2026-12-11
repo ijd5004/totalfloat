@@ -77,7 +77,8 @@ expression: stdout
                 "units": 8.0,
                 "held": "late_start"
               }
-            ]
+            ],
+            "activities_total": 2
           },
           {
             "resource": "CREW",
@@ -95,7 +96,8 @@ expression: stdout
                 "units": 8.0,
                 "held": "late_start"
               }
-            ]
+            ],
+            "activities_total": 2
           },
           {
             "resource": "CREW",
@@ -113,7 +115,8 @@ expression: stdout
                 "units": 8.0,
                 "held": "late_start"
               }
-            ]
+            ],
+            "activities_total": 2
           }
         ],
         "overloads_total": 3,

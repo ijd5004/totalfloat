@@ -136,9 +136,11 @@ struct ScheduleParams {
 #[serde(rename_all = "snake_case")]
 enum Level {
     /// Keep every resource within its limit, however far the finish moves.
+    #[serde(alias = "resource-limited")]
     ResourceLimited,
     /// Keep each activity within its plain CPM float, and go over a limit
     /// once its late start is reached.
+    #[serde(alias = "time-limited")]
     TimeLimited,
 }
 
@@ -258,6 +260,7 @@ struct UsageParams {
     /// `week` (from Monday, the default) or `month`.
     by: Option<crate::usage::By>,
     /// Only this project (`proj_id`); default is every project in the file.
+    /// With `level`, only this project is opened and leveled.
     project: Option<u64>,
     /// Spread remaining units over the leveled dates of a fresh leveled
     /// calculation instead of the stored dates.

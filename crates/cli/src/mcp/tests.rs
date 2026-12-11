@@ -1525,10 +1525,14 @@ async fn schedule_levels_with_level_and_keeps_the_plain_dates() {
     )
     .await;
     assert_eq!(rows["rows"][0]["early_start"], "2026-01-05 08:00", "{rows}");
-    let args = json!({"handle": handle, "level": "time_limited"});
-    let (_, doc) = call(&client, "schedule", args).await;
+    // The command line's spelling is read too.
+    let args = json!({"handle": handle, "level": "time-limited"});
+    let (failed, doc) = call(&client, "schedule", args).await;
+    assert!(!failed, "{doc}");
     let leveled = &doc["projects"][0]["leveled"];
+    assert_eq!(doc["leveling"], "time_limited");
     assert_eq!(leveled["overloads_total"], 3);
+    assert_eq!(leveled["overloads"][0]["activities_total"], 2);
     assert_eq!(
         leveled["overloads"][0]["activities"][1]["held"],
         "late_start"
