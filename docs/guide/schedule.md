@@ -88,6 +88,19 @@ A file that links to a project it doesn't hold is refused without the flag, and 
 
 It applies to that run only. The file field for the option isn't confirmed, so the file's own setting is left as it is. `edit` and the app recalculate with the file's options, so links to other projects count there.
 
+## Leveling resources
+
+`--level` levels resources after the plain calculation, by [TF-043](../rules/TF-043-resource-leveling.md): work that hasn't started waits until every resource it uses has room for it, however far the finish moves. `--level time-limited` keeps each activity within its float, and lets it go over a limit once it reaches its late start.
+
+```sh
+totalfloat schedule plant.xer --level
+totalfloat schedule plant.xer --level time-limited
+```
+
+The report adds, for each project, the leveled finish beside the plain CPM finish, how many activities leveling delayed, each day a resource is still over its limit with the work on it, and each activity whose work skips days because a resource's calendar doesn't work them. `--json` adds `"leveling"` and, for each project, `"leveled"`: every activity's leveled start, leveled finish and level float, and the same report ([schedule-1.schema.json](../schemas/schedule-1.schema.json)). Put `--level` after the file name, or write `--level=time-limited`, so the file name isn't read as the mode.
+
+A project leveling can't place, such as one with work that needs more of a resource in a day than its limit, is refused with the activity, the resource and the day. A file written with `-o` holds the plain CPM dates, the same as without `--level`.
+
 ## Float paths
 
 Float paths show which chains of work would push an activity out first, second and so on. Ask for them with `--float-paths`, how many to find, and if wanted `--float-path-to`, the Activity ID they end at:

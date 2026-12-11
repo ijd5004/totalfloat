@@ -1,0 +1,417 @@
+{
+  "$defs": {
+    "ActivityChange": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldChange"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "Changes": {
+      "description": "What changed. Counts are complete and lists keep [`MAX_LISTED`] items.",
+      "properties": {
+        "activities": {
+          "description": "Unfinished activities changed on dates or float, with those fields,\n`starts_at` first.",
+          "items": {
+            "$ref": "#/$defs/ActivityChange"
+          },
+          "type": "array"
+        },
+        "by_field": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Activities changed on each stored result.",
+          "type": "object"
+        },
+        "starts_at": {
+          "description": "Where differences begin: changed early dates with no changed\npredecessor, or changed late dates or float with no changed successor.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "starts_at_total": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "by_field",
+        "starts_at",
+        "starts_at_total",
+        "activities"
+      ],
+      "type": "object"
+    },
+    "FieldChange": {
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Leveled": {
+      "description": "A project's leveled result (TF-043, items 16 and 17), present only when\nleveling ran.",
+      "properties": {
+        "activities": {
+          "description": "Each activity with leveled dates, in activity ID order.",
+          "items": {
+            "$ref": "#/$defs/LeveledActivity"
+          },
+          "type": "array"
+        },
+        "calendar_warnings": {
+          "description": "Activities whose leveled work skips a day their own calendar works,\nbecause an assigned resource's calendar doesn't, in activity ID\norder, then resource ID (TF-043, item 16).",
+          "items": {
+            "$ref": "#/$defs/WarningEntry"
+          },
+          "type": "array"
+        },
+        "delayed": {
+          "description": "Unfinished activities whose leveled start or finish is later than\ntheir plain CPM start or finish.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "finish": {
+          "description": "The latest leveled finish of its activities (TF-043, item 17).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overloads": {
+          "description": "Each resource and day still over its limit after leveling, that\nthis project's work is part of, in resource ID order, then by day\n(TF-043, item 16).",
+          "items": {
+            "$ref": "#/$defs/OverloadEntry"
+          },
+          "type": "array"
+        },
+        "plain_finish": {
+          "description": "The latest early finish of the project's own work, from the plain\nCPM pass.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "plain_finish",
+        "finish",
+        "delayed",
+        "activities",
+        "overloads",
+        "calendar_warnings"
+      ],
+      "type": "object"
+    },
+    "LeveledActivity": {
+      "description": "One activity's leveled dates (TF-043, item 17).",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "delayed": {
+          "description": "Its leveled start or finish is later than its plain CPM start or\nfinish. Finished work is never delayed.",
+          "type": "boolean"
+        },
+        "finish": {
+          "description": "Leveled finish.",
+          "type": "string"
+        },
+        "level_float_hours": {
+          "description": "The plain CPM late finish less the leveled finish, in work hours on\nthe activity's calendar; negative when leveling pushed it past its\nlate finish. Absent for finished work.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "Leveled start.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "start",
+        "finish",
+        "delayed"
+      ],
+      "type": "object"
+    },
+    "OverloadEntry": {
+      "description": "A resource over its limit on a day after leveling.",
+      "properties": {
+        "activities": {
+          "description": "Each activity using the resource that day, in activity ID order.",
+          "items": {
+            "$ref": "#/$defs/OverloadUseEntry"
+          },
+          "type": "array"
+        },
+        "day": {
+          "description": "The day, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "demand": {
+          "description": "The demand that day from all work, spans included, to hundredths.",
+          "format": "double",
+          "type": "number"
+        },
+        "limit": {
+          "description": "The resource's limit that day (TF-043, item 10), to hundredths.",
+          "format": "double",
+          "type": "number"
+        },
+        "resource": {
+          "description": "The resource's ID (`rsrc_short_name`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource",
+        "day",
+        "demand",
+        "limit",
+        "activities"
+      ],
+      "type": "object"
+    },
+    "OverloadUseEntry": {
+      "description": "One activity's part in an overload.",
+      "properties": {
+        "activity": {
+          "description": "Its Activity ID; `PROJECT: CODE` for another project's activity.",
+          "type": "string"
+        },
+        "held": {
+          "description": "Why leveling left it there: `in_progress`, `mandatory_date`,\n`milestone`, `span`, or `late_start` under time-limited leveling.\nAbsent for work leveling placed where it fit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "units": {
+          "description": "Its units on the resource that day, to hundredths.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "activity",
+        "units"
+      ],
+      "type": "object"
+    },
+    "ScheduledProject": {
+      "description": "A project calculated, with its leveled result when leveling ran.",
+      "properties": {
+        "activities": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "activity_finish": {
+          "description": "The latest early finish saved on unfinished work. It can disagree with\n`previous_finish`, which is one project-level field.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changed_activities": {
+          "description": "Activities with at least one stored result that changed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed_dates_or_float": {
+          "description": "Unfinished activities whose early or late dates or total float changed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changes": {
+          "$ref": "#/$defs/Changes"
+        },
+        "code": {
+          "type": "string"
+        },
+        "critical": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "data_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "leveled": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Leveled"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Leveled dates, level float, the leveled finish, and the overload report\n(docs/rules/TF-043-resource-leveling.md). Absent when leveling didn't run."
+        },
+        "previous_finish": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduled_finish": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "data_date",
+        "scheduled_finish",
+        "previous_finish",
+        "activity_finish",
+        "activities",
+        "critical",
+        "changed_activities",
+        "changed_dates_or_float",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "WarningEntry": {
+      "description": "An activity whose leveled work skips a day its own calendar works.",
+      "properties": {
+        "activity": {
+          "description": "The activity's ID (`task_code`).",
+          "type": "string"
+        },
+        "activity_calendar": {
+          "description": "The activity's calendar's name.",
+          "type": "string"
+        },
+        "first_day": {
+          "description": "The first such day, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "resource": {
+          "description": "The resource's ID (`rsrc_short_name`).",
+          "type": "string"
+        },
+        "resource_calendar": {
+          "description": "The resource's calendar's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activity",
+        "resource",
+        "activity_calendar",
+        "resource_calendar",
+        "first_day"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.schedule/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.schedule/1`.",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "ignore_external": {
+      "description": "Relationships to and from other projects were ignored (`--ignore-external`).",
+      "type": "boolean"
+    },
+    "leveling": {
+      "description": "The leveling asked for (`--level`): `resource_limited` or\n`time_limited` (docs/rules/TF-043-resource-leveling.md). Absent when\nleveling didn't run.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "output": {
+      "description": "The file written with `-o`, which holds the plain CPM dates.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/ScheduledProject"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.schedule/1",
+      "type": "string"
+    },
+    "skipped_projects": {
+      "description": "`PROJECT` rows that couldn't be mapped, which nothing here calculated.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "file",
+    "output",
+    "skipped_projects",
+    "projects"
+  ],
+  "title": "totalfloat.schedule/1",
+  "type": "object"
+}

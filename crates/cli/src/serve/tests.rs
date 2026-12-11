@@ -78,6 +78,10 @@ fn published() -> Vec<(&'static str, String)> {
             generated::<crate::check::Report>("totalfloat.check/1"),
         ),
         (
+            "schedule-1",
+            generated::<crate::schedule::Report>("totalfloat.schedule/1"),
+        ),
+        (
             "usage-1",
             generated::<crate::usage::Report>("totalfloat.usage/1"),
         ),
