@@ -60,16 +60,42 @@ pub struct Leveled {
     /// Unfinished activities whose leveled start or finish is later than
     /// their plain CPM start or finish.
     delayed: usize,
-    /// Each activity with leveled dates, in activity ID order.
+    /// Each activity with leveled dates, in activity ID order. In a
+    /// summarized report, only delayed activities, the first [`SUMMARY`].
     activities: Vec<LeveledActivity>,
     /// Each resource and day still over its limit after leveling, that
     /// this project's work is part of, in resource ID order, then by day
-    /// (TF-043, item 16).
+    /// (TF-043, item 16). In a summarized report, the first [`SUMMARY`].
     overloads: Vec<OverloadEntry>,
+    /// Resource-days over a limit, listed or not.
+    overloads_total: usize,
     /// Activities whose leveled work skips a day their own calendar works,
     /// because an assigned resource's calendar doesn't, in activity ID
-    /// order, then resource ID (TF-043, item 16).
+    /// order, then resource ID (TF-043, item 16). In a summarized report,
+    /// the first [`SUMMARY`].
     calendar_warnings: Vec<WarningEntry>,
+    /// Calendar warnings, listed or not.
+    calendar_warnings_total: usize,
+    /// The lists are cut, as the MCP schedule tool gives them: `activities`
+    /// holds only delayed activities, and each list at most [`SUMMARY`]
+    /// entries. Absent when every entry is listed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    summarized: bool,
+}
+
+/// The most entries a summarized list keeps.
+pub const SUMMARY: usize = 25;
+
+impl Leveled {
+    /// Cuts the lists to a summary: the delayed activities, and the first
+    /// [`SUMMARY`] entries of each list.
+    pub fn summarize(&mut self) {
+        self.activities.retain(|a| a.delayed);
+        self.activities.truncate(SUMMARY);
+        self.overloads.truncate(SUMMARY);
+        self.calendar_warnings.truncate(SUMMARY);
+        self.summarized = true;
+    }
 }
 
 /// One activity's leveled dates (TF-043, item 17).
@@ -402,6 +428,9 @@ pub fn describe(schedule: &Schedule, result: &ScheduleResult, names: &Names) -> 
         .collect();
     let report = result.leveling.clone().unwrap_or_default();
     Leveled {
+        overloads_total: report.overloads.len(),
+        calendar_warnings_total: report.warnings.len(),
+        summarized: false,
         plain_finish: text(result.project.network_finish),
         finish: text(result.project.leveled_finish),
         delayed: activities.iter().filter(|a| a.delayed).count(),

@@ -116,7 +116,9 @@ expression: stdout
             ]
           }
         ],
-        "calendar_warnings": []
+        "overloads_total": 3,
+        "calendar_warnings": [],
+        "calendar_warnings_total": 0
       }
     }
   ]

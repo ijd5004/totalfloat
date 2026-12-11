@@ -69,6 +69,18 @@ pub struct Report {
     projects: Vec<ScheduledProject>,
 }
 
+impl Report {
+    /// Cuts each project's leveled lists to a summary
+    /// ([`Leveled::summarize`]), as the MCP schedule tool gives them.
+    pub fn summarize_leveling(&mut self) {
+        for project in &mut self.projects {
+            if let Some(leveled) = &mut project.leveled {
+                leveled.summarize();
+            }
+        }
+    }
+}
+
 /// A project calculated, with its leveled result when leveling ran.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ScheduledProject {
