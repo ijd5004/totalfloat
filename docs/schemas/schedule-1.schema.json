@@ -91,18 +91,24 @@
       "description": "A project's leveled result (TF-043, items 16 and 17), present only when\nleveling ran.",
       "properties": {
         "activities": {
-          "description": "Each activity with leveled dates, in activity ID order.",
+          "description": "Each activity with leveled dates, in activity ID order. In a\nsummarized report, only delayed activities, the first 25.",
           "items": {
             "$ref": "#/$defs/LeveledActivity"
           },
           "type": "array"
         },
         "calendar_warnings": {
-          "description": "Activities whose leveled work skips a day their own calendar works,\nbecause an assigned resource's calendar doesn't, in activity ID\norder, then resource ID (TF-043, item 16).",
+          "description": "Activities whose leveled work skips a day their own calendar works,\nbecause an assigned resource's calendar doesn't, in activity ID\norder, then resource ID (TF-043, item 16). In a summarized report,\nthe first 25.",
           "items": {
             "$ref": "#/$defs/WarningEntry"
           },
           "type": "array"
+        },
+        "calendar_warnings_total": {
+          "description": "Calendar warnings, listed or not.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "delayed": {
           "description": "Unfinished activities whose leveled start or finish is later than\ntheir plain CPM start or finish.",
@@ -118,11 +124,17 @@
           ]
         },
         "overloads": {
-          "description": "Each resource and day still over its limit after leveling, that\nthis project's work is part of, in resource ID order, then by day\n(TF-043, item 16).",
+          "description": "Each resource and day still over its limit after leveling, that\nthis project's work is part of, in resource ID order, then by day\n(TF-043, item 16). In a summarized report, the first 25.",
           "items": {
             "$ref": "#/$defs/OverloadEntry"
           },
           "type": "array"
+        },
+        "overloads_total": {
+          "description": "Resource-days over a limit, listed or not.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "plain_finish": {
           "description": "The latest early finish of the project's own work, from the plain\nCPM pass.",
@@ -130,6 +142,10 @@
             "string",
             "null"
           ]
+        },
+        "summarized": {
+          "description": "A summary, as the MCP schedule tool gives it: `activities` holds only\ndelayed activities, and each list, an overload's activities included,\nat most 25 entries. Absent from the command line's report, which\nlists every entry.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -138,7 +154,9 @@
         "delayed",
         "activities",
         "overloads",
-        "calendar_warnings"
+        "overloads_total",
+        "calendar_warnings",
+        "calendar_warnings_total"
       ],
       "type": "object"
     },
@@ -181,11 +199,17 @@
       "description": "A resource over its limit on a day after leveling.",
       "properties": {
         "activities": {
-          "description": "Each activity using the resource that day, in activity ID order.",
+          "description": "Each activity using the resource that day, in activity ID order. In\na summarized report, the first 25.",
           "items": {
             "$ref": "#/$defs/OverloadUseEntry"
           },
           "type": "array"
+        },
+        "activities_total": {
+          "description": "Activities using the resource that day, listed or not.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "day": {
           "description": "The day, `YYYY-MM-DD`.",
@@ -211,7 +235,8 @@
         "day",
         "demand",
         "limit",
-        "activities"
+        "activities",
+        "activities_total"
       ],
       "type": "object"
     },

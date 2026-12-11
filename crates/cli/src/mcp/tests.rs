@@ -831,6 +831,7 @@ async fn schedules_on_one_handle_run_one_at_a_time() {
         float_paths: None,
         float_path_to: None,
         float_paths_by: None,
+        level: None,
     };
     let (first, second) = tokio::join!(server.calculate(schedule()), server.calculate(schedule()));
     first.unwrap();
@@ -1486,5 +1487,105 @@ async fn attribute_reads_the_first_parent_history() {
     assert_eq!(step["changeset"]["author_kind"], "agent");
     assert_eq!(step["changeset"]["reason"], "New duration");
     assert_eq!(step["milestones"][0]["code"], "A2");
+    client.cancel().await.unwrap();
+}
+
+const LEVELING: &str = "../../fixtures/xer/leveling.xer";
+
+/// TF-043 through the schedule tool: `level` adds a summarized `leveled`
+/// report, and the handle keeps the plain dates.
+#[tokio::test]
+async fn schedule_levels_with_level_and_keeps_the_plain_dates() {
+    let client = client().await;
+    let handle = open(&client, LEVELING).await;
+    let args = json!({"handle": handle, "level": "resource_limited"});
+    let (failed, doc) = call(&client, "schedule", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["leveling"], "resource_limited");
+    let leveled = &doc["projects"][0]["leveled"];
+    assert_eq!(leveled["finish"], "2026-01-13 17:00");
+    assert_eq!(leveled["plain_finish"], "2026-01-08 17:00");
+    assert_eq!(leveled["delayed"], 3);
+    assert_eq!(leveled["summarized"], true);
+    // Only the delayed activities are listed.
+    let codes: Vec<&str> = leveled["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["M1", "A2", "A3"]);
+    assert_eq!(leveled["calendar_warnings_total"], 1);
+    assert_eq!(doc["projects"][0]["scheduled_finish"], "2026-01-08 17:00");
+    // The handle keeps the plain dates.
+    let (_, rows) = call(
+        &client,
+        "query",
+        json!({"handle": handle, "text": "A2", "columns": ["early_start"]}),
+    )
+    .await;
+    assert_eq!(rows["rows"][0]["early_start"], "2026-01-05 08:00", "{rows}");
+    // The command line's spelling is read too.
+    let args = json!({"handle": handle, "level": "time-limited"});
+    let (failed, doc) = call(&client, "schedule", args).await;
+    assert!(!failed, "{doc}");
+    let leveled = &doc["projects"][0]["leveled"];
+    assert_eq!(doc["leveling"], "time_limited");
+    assert_eq!(leveled["overloads_total"], 3);
+    assert_eq!(leveled["overloads"][0]["activities_total"], 2);
+    assert_eq!(
+        leveled["overloads"][0]["activities"][1]["held"],
+        "late_start"
+    );
+    client.cancel().await.unwrap();
+}
+
+/// TF-043, item 13: a refusal names the activity, the resource and the day.
+#[tokio::test]
+async fn schedule_with_level_refuses_work_that_never_fits() {
+    let client = client().await;
+    let handle = open(&client, "../../fixtures/xer/usage.xer").await;
+    let args = json!({"handle": handle, "level": "resource_limited"});
+    let (failed, doc) = call(&client, "schedule", args).await;
+    assert!(failed);
+    assert_eq!(doc["error"]["code"], "leveling-refused", "{doc}");
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(message.contains("A2") && message.contains("CREW") && message.contains("2026-01-20"));
+    client.cancel().await.unwrap();
+}
+
+/// TF-043, item 18 through the explain tool, and items 11 and 12 through
+/// the usage tool.
+#[tokio::test]
+async fn explain_and_usage_read_leveled_dates_with_level() {
+    let client = client().await;
+    let handle = open(&client, LEVELING).await;
+    let args = json!({"handle": handle, "activity": "A2", "level": "resource_limited"});
+    let (failed, doc) = call(&client, "explain", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["field"], "leveled");
+    let cause = &doc["chains"][0]["steps"][0]["cause"];
+    assert_eq!(cause["kind"], "resource-limit");
+    assert_eq!(cause["resource"], "CREW");
+    assert_eq!(doc["calendar_warnings"][0]["first_day"], "2026-01-10");
+    let over = |doc: &Value| {
+        doc["periods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["over"] == true)
+    };
+    let (_, plain) = call(
+        &client,
+        "usage",
+        json!({"handle": handle, "resource": "CREW"}),
+    )
+    .await;
+    assert!(over(&plain), "{plain}");
+    let args = json!({"handle": handle, "resource": "CREW", "level": "resource_limited"});
+    let (failed, leveled) = call(&client, "usage", args).await;
+    assert!(!failed, "{leveled}");
+    assert!(!over(&leveled), "{leveled}");
+    assert_eq!(leveled["leveling"], "resource_limited");
     client.cancel().await.unwrap();
 }

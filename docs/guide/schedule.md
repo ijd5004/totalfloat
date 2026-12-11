@@ -101,6 +101,8 @@ The report adds, for each project, the leveled finish beside the plain CPM finis
 
 A project leveling can't place, such as one with work that needs more of a resource in a day than its limit, is refused with the activity, the resource and the day. A file written with `-o` holds the plain CPM dates, the same as without `--level`.
 
+The MCP `schedule` tool takes `"level": "resource_limited"` or `"time_limited"`. Its `leveled` report is summarized, with the delayed activities and the first 25 overloads and calendar warnings ([AI agents](../agents.md)).
+
 ## Float paths
 
 Float paths show which chains of work would push an activity out first, second and so on. Ask for them with `--float-paths`, how many to find, and if wanted `--float-path-to`, the Activity ID they end at:

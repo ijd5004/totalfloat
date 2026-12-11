@@ -125,6 +125,32 @@ struct ScheduleParams {
     /// `total-float` or `free-float`: how the paths are numbered. Needs
     /// `float_paths`; default is the file's own setting.
     float_paths_by: Option<PathsBy>,
+    /// Also level resources (docs/rules/TF-043-resource-leveling.md) and
+    /// report leveled dates beside the plain ones. The handle keeps the plain
+    /// dates.
+    level: Option<Level>,
+}
+
+/// Resource leveling (docs/rules/TF-043-resource-leveling.md).
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum Level {
+    /// Keep every resource within its limit, however far the finish moves.
+    #[serde(alias = "resource-limited")]
+    ResourceLimited,
+    /// Keep each activity within its plain CPM float, and go over a limit
+    /// once its late start is reached.
+    #[serde(alias = "time-limited")]
+    TimeLimited,
+}
+
+/// The `leveling` option `level` asks for: off without it.
+fn leveling(level: Option<Level>) -> totalfloat_model::Leveling {
+    match level {
+        None => totalfloat_model::Leveling::Off,
+        Some(Level::ResourceLimited) => totalfloat_model::Leveling::ResourceLimited,
+        Some(Level::TimeLimited) => totalfloat_model::Leveling::TimeLimited,
+    }
 }
 
 /// How float paths are numbered.
@@ -234,7 +260,11 @@ struct UsageParams {
     /// `week` (from Monday, the default) or `month`.
     by: Option<crate::usage::By>,
     /// Only this project (`proj_id`); default is every project in the file.
+    /// With `level`, only this project is opened and leveled.
     project: Option<u64>,
+    /// Spread remaining units over the leveled dates of a fresh leveled
+    /// calculation instead of the stored dates.
+    level: Option<Level>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -351,10 +381,15 @@ struct ExplainParams {
     handle: String,
     /// The activity's `task_code` or `task_id`.
     activity: String,
-    /// Which value to explain. Default is `early_start`.
+    /// Which value to explain. Default is `early_start`, or `leveled`, the
+    /// leveled start and finish, with `level`.
     field: Option<explain::Field>,
-    /// Only look in this project (`proj_id`).
+    /// Only look in this project (`proj_id`). With `level`, only this project
+    /// is opened and leveled.
     project: Option<u64>,
+    /// Explain dates from a leveled calculation, as the schedule tool's
+    /// `level` gives them.
+    level: Option<Level>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1025,6 +1060,8 @@ impl Server {
         if let Some(replacement) = replacement {
             self.swap(&handle, replacement)?;
         }
+        let mut report = report;
+        report.summarize_leveling();
         Ok(report)
     }
 }
@@ -1050,7 +1087,7 @@ fn schedule_overrides(params: &ScheduleParams) -> Result<schedule::Overrides, Cl
                 PathsBy::FreeFloat => totalfloat_model::FloatPathMode::FreeFloat,
             }),
         }),
-        leveling: totalfloat_model::Leveling::Off,
+        leveling: leveling(params.level),
     })
 }
 
@@ -1184,7 +1221,9 @@ impl Server {
         description = "Calculate dates, float and the critical path, and keep the results on this handle, \
         so `query`, `explain` and `export` see them. Reports each project's finish, critical count, \
         what changed by field and activity, and `starts_at`, where differences begin. Stops before changing anything if a project can't be \
-        calculated. Example: {\"handle\": \"s1\", \"data_date\": \"2026-02-02 08:00\"}."
+        calculated. level (resource_limited or time_limited) also levels resources and adds each \
+        project's leveled finish, delayed activities, and days still over a limit under \
+        `leveled`, with the handle keeping the plain dates. Example: {\"handle\": \"s1\", \"data_date\": \"2026-02-02 08:00\"}."
     )]
     async fn schedule(&self, Parameters(params): Parameters<ScheduleParams>) -> CallToolResult {
         answer(self.calculate(params).await)
@@ -1230,7 +1269,8 @@ impl Server {
         remaining, against its limit (its maximum units per hour over its calendar's work \
         hours). Remaining units are spread over \
         each activity's stored remaining dates, so schedule first. Units are hours for labor \
-        and nonlabor. over marks a period above the limit. Example: {\"handle\": \"s1\", \
+        and nonlabor. over marks a period above the limit. level (resource_limited or \
+        time_limited) spreads remaining units over leveled dates instead. Example: {\"handle\": \"s1\", \
         \"resource\": \"CREW\", \"by\": \"week\"}."
     )]
     async fn usage(&self, Parameters(params): Parameters<UsageParams>) -> CallToolResult {
@@ -1239,6 +1279,7 @@ impl Server {
             resource,
             by,
             project,
+            level,
         } = params;
         let report = self.on_session(&handle, move |session| {
             let file = session.path.display().to_string();
@@ -1247,7 +1288,7 @@ impl Server {
                 &session.loaded,
                 &resource,
                 (by.unwrap_or_default(), project),
-                totalfloat_model::Leveling::Off,
+                leveling(level),
             )
         });
         answer(report.await)
@@ -1332,7 +1373,9 @@ impl Server {
     #[tool(
         description = "Say why a date is what it is, step by step back to its origin, such as the \
         data date or a constraint. field is early_start, early_finish, late_start, late_finish or \
-        total_float. Example: {\"handle\": \"s1\", \"activity\": \"A1000\", \"field\": \"early_finish\"}."
+        total_float, or with level leveled, leveled_start or leveled_finish. level \
+        (resource_limited or time_limited) explains dates from a leveled calculation, naming the \
+        resource that held a leveled start back. Example: {\"handle\": \"s1\", \"activity\": \"A1000\", \"field\": \"early_finish\"}."
     )]
     async fn explain(&self, Parameters(params): Parameters<ExplainParams>) -> CallToolResult {
         let ExplainParams {
@@ -1340,6 +1383,7 @@ impl Server {
             activity,
             field,
             project,
+            level,
         } = params;
         let report = self.on_session(&handle, move |session| {
             let file = session.path.display().to_string();
@@ -1348,7 +1392,7 @@ impl Server {
                 &session.loaded,
                 &activity,
                 (field, project),
-                totalfloat_model::Leveling::Off,
+                leveling(level),
             )?;
             report.keep_ends(CHAIN_ENDS);
             Ok(report)

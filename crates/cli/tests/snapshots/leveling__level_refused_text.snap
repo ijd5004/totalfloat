@@ -3,4 +3,4 @@ source: crates/cli/tests/leveling.rs
 expression: stderr
 ---
 error[leveling-refused]: project 1: leveling can't place activity A2: resource CREW has no room for it on 2026-01-20, even with no other work that day
-  hint: check the resource's limit (max units per hour) and its calendar, or level with --level time-limited, which goes over a limit once an activity reaches its late start
+  hint: check the resource's limit (max units per hour) and its calendar, or level time-limited (`--level time-limited`; `level: time_limited` over MCP), which goes over a limit once an activity reaches its late start

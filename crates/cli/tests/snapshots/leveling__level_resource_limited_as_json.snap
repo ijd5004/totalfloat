@@ -61,6 +61,7 @@ expression: stdout
           }
         ],
         "overloads": [],
+        "overloads_total": 0,
         "calendar_warnings": [
           {
             "activity": "A2",
@@ -69,7 +70,8 @@ expression: stdout
             "resource_calendar": "Synthetic workweek",
             "first_day": "2026-01-10"
           }
-        ]
+        ],
+        "calendar_warnings_total": 1
       }
     }
   ]

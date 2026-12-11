@@ -68,6 +68,8 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 
 `explain` keeps 20 steps from each end of a chain, and `total_steps` says how long it was. Use `query` with `driving_path_to` to page through the rest.
 
+`schedule`, `explain` and `usage` take `level`, `resource_limited` or `time_limited`, to level resources by [TF-043](rules/TF-043-resource-leveling.md), as `--level` does on the command line. `schedule` then adds each project's `leveled` report, summarized: the delayed activities with their leveled dates and level float, and the first 25 resource-days still over a limit and calendar warnings, with `overloads_total` and `calendar_warnings_total` counting them all. The handle keeps the plain dates. `explain` with `level` explains the leveled start and finish, and `usage` with `level` spreads remaining units over the leveled dates.
+
 Values come from the file until you call `schedule`, then from the calculation. The source file never changes.
 
 A call that fails returns a result marked as an error, holding a `totalfloat.error/1` document with a `code`, a `message` and a `hint` on what to try next. Arguments that don't fit a tool's schema, such as a status that doesn't exist, are also errors, but carry a plain message from the MCP library instead.
