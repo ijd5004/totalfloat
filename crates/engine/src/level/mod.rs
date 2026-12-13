@@ -1,6 +1,6 @@
 //! Resource leveling (`docs/rules/TF-043-resource-leveling.md`).
 
-use totalfloat_model::{ActivityId, CalendarId, Date, ResourceId};
+use totalfloat_model::{ActivityId, CalendarId, Date, Minutes, ResourceId};
 
 pub(crate) mod capacity;
 pub(crate) mod search;
@@ -14,6 +14,42 @@ pub struct LevelingReport {
     /// Where an activity's work skips days its own calendar works because a
     /// resource's calendar doesn't, in activity ID order, then resource ID.
     pub warnings: Vec<CalendarWarning>,
+    /// The resource links leveling found (TF-043, items 22 and 24), each
+    /// with this project's work at one end or both, by successor ID, then
+    /// predecessor ID, then resource ID.
+    pub resource_links: Vec<ResourceLink>,
+}
+
+/// A finish-to-start link leveling adds from one activity to another, where
+/// the predecessor hands a resource on to the successor (TF-043, item 22).
+/// It isn't a relationship of the schedule, and isn't written into files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceLink {
+    /// The activity that hands the resource on.
+    pub predecessor: ActivityId,
+    /// The activity that takes it.
+    pub successor: ActivityId,
+    /// The resource.
+    pub resource: ResourceId,
+    /// The day the hand-off was found on: the first day of the delayed
+    /// activity's work without room on the resource, one working minute
+    /// before its leveled start.
+    pub day: Date,
+    /// The work time from the predecessor's leveled finish to the
+    /// successor's leveled start, on the predecessor's leveling calendar.
+    pub lag: Minutes,
+    /// What found it.
+    pub source: ResourceLinkSource,
+}
+
+/// What found a resource link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ResourceLinkSource {
+    /// Placement, when the resource delayed the successor's start (TF-043,
+    /// item 22).
+    Placement,
+    /// The float check after the leveled backward pass (TF-043, item 24).
+    FloatCheck,
 }
 
 /// A resource over its limit on a day after leveling (TF-043, item 16).
@@ -87,3 +123,6 @@ pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod link_tests;
