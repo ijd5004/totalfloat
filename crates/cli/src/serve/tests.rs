@@ -1058,7 +1058,11 @@ mod against_mcp {
         assert_eq!(over(&usage), 0, "{usage}");
 
         for (path, status, code) in [
-            ("/api/1/rows?level=yes", StatusCode::BAD_REQUEST, "bad-level"),
+            (
+                "/api/1/rows?level=yes",
+                StatusCode::BAD_REQUEST,
+                "bad-level",
+            ),
             (
                 "/api/1/explain?activity=A2&field=leveled",
                 StatusCode::BAD_REQUEST,

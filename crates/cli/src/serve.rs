@@ -436,34 +436,39 @@ async fn explain(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    on_view(app, params, &["activity", "field", "project", "level"], |view, params| {
-        let Some(activity) = params.get("activity") else {
-            return Err(CliError::new(
-                "missing-argument",
-                "explain needs an activity",
-                "add ?activity=CODE, with the Activity ID",
-            ));
-        };
-        let field = params
-            .get("field")
-            .map(|text| {
-                serde_json::from_value(serde_json::Value::from(text.as_str())).map_err(|_| {
-                    CliError::new(
-                        "bad-field",
-                        format!("explain has no field {text}"),
-                        "field is early_start, early_finish, late_start, late_finish or \
+    on_view(
+        app,
+        params,
+        &["activity", "field", "project", "level"],
+        |view, params| {
+            let Some(activity) = params.get("activity") else {
+                return Err(CliError::new(
+                    "missing-argument",
+                    "explain needs an activity",
+                    "add ?activity=CODE, with the Activity ID",
+                ));
+            };
+            let field = params
+                .get("field")
+                .map(|text| {
+                    serde_json::from_value(serde_json::Value::from(text.as_str())).map_err(|_| {
+                        CliError::new(
+                            "bad-field",
+                            format!("explain has no field {text}"),
+                            "field is early_start, early_finish, late_start, late_finish or \
                          total_float, or with level leveled, leveled_start or leveled_finish",
-                    )
+                        )
+                    })
                 })
-            })
-            .transpose()?;
-        let project = project(params)?;
-        let leveling = leveling(params)?;
-        let run = view.leveled(leveling)?.map(|run| (leveling, run));
-        let (report, _) =
-            explain::report_on(view.label(), &view.loaded, activity, (field, project), run)?;
-        Ok(json(&report))
-    })
+                .transpose()?;
+            let project = project(params)?;
+            let leveling = leveling(params)?;
+            let run = view.leveled(leveling)?.map(|run| (leveling, run));
+            let (report, _) =
+                explain::report_on(view.label(), &view.loaded, activity, (field, project), run)?;
+            Ok(json(&report))
+        },
+    )
     .await
 }
 

@@ -461,11 +461,7 @@ impl View {
         };
         Ok(self.leveled_rows[at]
             .get_or_init(|| {
-                let mut shown = rows(
-                    &self.label,
-                    &self.loaded.schedules,
-                    self.critical.as_ref(),
-                );
+                let mut shown = rows(&self.label, &self.loaded.schedules, self.critical.as_ref());
                 add_leveled(&mut shown, &self.loaded.schedules, (leveling, run));
                 encode(&shown)
             })
@@ -652,7 +648,11 @@ fn add_leveled(
         for id in schedule.activities.keys() {
             let leveled = result.and_then(|r| r.activities.get(id));
             starts.push(leveled.and_then(|a| a.leveled_start).map(|d| d.to_string()));
-            finishes.push(leveled.and_then(|a| a.leveled_finish).map(|d| d.to_string()));
+            finishes.push(
+                leveled
+                    .and_then(|a| a.leveled_finish)
+                    .map(|d| d.to_string()),
+            );
             floats.push(leveled.and_then(|a| a.level_float).map(hours_of));
         }
     }
