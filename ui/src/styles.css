@@ -1541,6 +1541,11 @@ kbd {
   white-space: nowrap;
   pointer-events: none;
 }
+/* Fixed to the window so the pane's frame doesn't cut it off; Gantt.tsx places it inside the window. */
+.gantt-hover-tip {
+  position: fixed;
+  z-index: 10;
+}
 .gantt-empty {
   padding: var(--gap);
 }

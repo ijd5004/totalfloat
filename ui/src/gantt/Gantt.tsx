@@ -79,6 +79,44 @@ interface Dragging {
   height: number;
 }
 
+/** A tooltip under the pointer: where the pointer is in the window, the rows' scroll it was made at, and its lines. */
+interface Hover {
+  x: number;
+  y: number;
+  top: number;
+  /** Whether it opens left of and above the pointer: away from the chart's nearer edges. */
+  flip: [boolean, boolean];
+  lines: string[];
+}
+
+/** The gap, in pixels, between the pointer and a tooltip, and between a tooltip and the window's edge. */
+const TIP_GAP = 12;
+const TIP_MARGIN = 4;
+
+/**
+ * Where a tooltip of `size` goes in a window of `view` size, as `left` and `top` in the window: on the side
+ * `flip` asks for, the other side when that one runs off the window, and pushed inside the window when
+ * neither side has room, so all of its lines show.
+ */
+export function placeTip(
+  pointer: { x: number; y: number; flip: [boolean, boolean] },
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+): { left: number; top: number } {
+  const along = (at: number, flip: boolean, length: number, room: number): number => {
+    const after = at + TIP_GAP;
+    const before = at - TIP_GAP - length;
+    const fitsAfter = after + length <= room - TIP_MARGIN;
+    const fitsBefore = before >= TIP_MARGIN;
+    const chosen = flip ? (fitsBefore || !fitsAfter ? before : after) : fitsAfter || !fitsBefore ? after : before;
+    return Math.max(TIP_MARGIN, Math.min(chosen, room - TIP_MARGIN - length));
+  };
+  return {
+    left: along(pointer.x, pointer.flip[0], size.width, view.width),
+    top: along(pointer.y, pointer.flip[1], size.height, view.height),
+  };
+}
+
 /** What the tooltip says while a link is dragged. */
 export function dragWords(rows: Rows, drag: { from: Edge; to: Edge | null }): string[] {
   const code = (id: number) => {
@@ -251,9 +289,8 @@ export function Gantt({
   const canvas = useRef<HTMLCanvasElement>(null);
   const colours = useRef<Colours | null>(null);
   const [shown, setShown] = useState<Shown | null>(() => view.current());
-  const [hover, setHover] = useState<{ x: number; y: number; top: number; flip: [boolean, boolean]; lines: string[] } | null>(
-    null,
-  );
+  const [hover, setHover] = useState<Hover | null>(null);
+  const tip = useRef<HTMLDivElement>(null);
   const dataDates = useMemo(() => dataDatesOf(summary), [summary]);
   // The chart's elements exist only once the grid has shown rows.
   const ready = shown !== null;
@@ -604,12 +641,12 @@ export function Gantt({
       setHover(null);
       return;
     }
-    // Placed in the chart's frame, which doesn't scroll.
+    // Opens away from the chart's nearer edges, and is placed once its size is known.
     const frame = root.current.getBoundingClientRect();
-    const x = event.clientX - frame.left;
-    const y = event.clientY - frame.top;
-    // Opens away from the nearer edges, so it isn't cut off.
-    setHover({ x, y, top: found.now.top, flip: [x > frame.width / 2, y > frame.height / 2], lines: text });
+    const x = event.clientX;
+    const y = event.clientY;
+    const flip: [boolean, boolean] = [x - frame.left > frame.width / 2, y - frame.top > frame.height / 2];
+    setHover({ x, y, top: found.now.top, flip, lines: text });
   };
 
   // A click on an edge arrow goes to the other end; on a bar, selects it.
@@ -624,6 +661,15 @@ export function Gantt({
     // A click on a line selects the row it's in, as a click beside it would.
     else if (found?.row !== undefined) view.reveal(found.now.rows.id[found.row] ?? -1);
   };
+
+  // The tooltip is fixed to the window, so the pane's frame doesn't cut it off; it is kept inside the window.
+  useLayoutEffect(() => {
+    const element = tip.current;
+    if (!hover || !element) return;
+    const at = placeTip(hover, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+    element.style.left = `${at.left}px`;
+    element.style.top = `${at.top}px`;
+  }, [hover]);
 
   if (!shown) return <p className="muted gantt-empty">Gantt chart</p>;
 
@@ -661,14 +707,7 @@ export function Gantt({
       </div>
       {drag && <DragLine drag={drag} rows={shown.rows} />}
       {hover && (
-        <div
-          className="gantt-tip"
-          role="tooltip"
-          style={{
-            ...(hover.flip[0] ? { right: `calc(100% - ${hover.x - 12}px)` } : { left: hover.x + 12 }),
-            ...(hover.flip[1] ? { bottom: `calc(100% - ${hover.y - 12}px)` } : { top: hover.y + 12 }),
-          }}
-        >
+        <div ref={tip} className="gantt-tip gantt-hover-tip" role="tooltip">
           {hover.lines.map((line) => (
             <span key={line}>{line}</span>
           ))}
