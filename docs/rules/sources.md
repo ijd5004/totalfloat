@@ -46,6 +46,7 @@ U.S. Government Accountability Office. *GAO Schedule Assessment Guide: Best Prac
 | `loe-summary` | Best Practice 1, p. 15; "Summary Logic", pp. 34–35; Best Practice 6, pp. 79–86 | LOE work has no discrete output, should be marked as such, and should never drive the critical path; hammocks that take their dates from the work they span are preferred. Summary activities should take their dates from lower-level work and carry no links of their own. |
 | `resource-durations` | Best Practice 3, pp. 49–56 | Duration estimates should be consistent with the effort and the resources assigned. |
 | `resource-leveling` | Best Practice 3, pp. 57–61; checklist, p. 62 | Adjust starts or assignments to availability; first delay activities with most free float and fewest resources. The finish may slip when float is exhausted. Use detailed, supported resource estimates and document critical-resource delays. |
+| `resource-leveling` | Best Practice 2, pp. 37–38; Best Practice 3, p. 60, note 20 | Logic or constraints used to allocate resources stay in place when more resources are added. Preferential logic added to resolve leveling may need change control. |
 | `resource-leveling`, `float` | Best Practice 6, pp. 77, 80–81, 86–87; Best Practice 7, pp. 93, 96 | Resource delays can break the logic-only critical path and mislead float analysis. The driving sequence can include resource dependencies. Using free float avoids moving successors; using total float can move them. |
 | `earned-value` | Appendix III, pp. 166–171 | Explains how the schedule underpins earned value management; Table 8 (p. 170) lists ways of measuring progress (0/100, 50/50, percent complete, weighted milestones, units, equivalent units), and the text covers LOE and apportioned effort. |
 | `baselines` | Best Practice 10, pp. 135–146 | The baseline is the approved plan that current dates are measured against; it changes only through formal change control, and baseline and trend analysis compare the two. |
@@ -425,6 +426,7 @@ Kim, Kyunghwan. *A Resource-constrained CPM (RCPM) Scheduling and Control Techni
 | Capability | Where | Summary |
 |---|---|---|
 | `resource-leveling` | §§1.2, 2.1–2.3, pp. 4–20; §§3.1–3.2, pp. 29–37 | A logic-only backward pass after resource scheduling can create phantom float. RCPM records resource links, runs a backward pass, and searches for further dependencies. Serial priorities end with smallest ID. |
+| `resource-leveling`, `float` | §3.2.2, pp. 31–33; §§3.2.3–3.2.4, pp. 34–36; §8.3.2, pp. 146–147 | Links go from the just-finished activities whose extension delays a placed activity, or from one chosen by the most resources when none does alone. A backward pass over logic and links gives float; each activity is then delayed through its float, and a link is added where a resource cuts it short. |
 | `resource-leveling` | Chapter 4, §§4.2, 4.4–4.5, 4.7, pp. 40–68, 81–90; §8.3.1–8.3.3, pp. 144–148 | Extends to multiple activity calendars; explains shared float, imperfect resource-link selection and the stability/flexibility trade-off when links are retained at updates. Basic RCPM assumes constant limits and excludes splitting. |
 
 <a id="wiest-1963"></a>
@@ -438,6 +440,7 @@ Wiest, Jerome D. *The Scheduling of Large Projects with Limited Resources*. Ph.D
 | Capability | Where | Summary |
 |---|---|---|
 | `resource-leveling` | Chapter 3, pp. 37–50 | Resource-feasible early/late schedules can be nonunique. Slack is conditional on a chosen pair of schedules and shifting rules; critical sequences can include technological and resource hand-offs. |
+| `resource-leveling`, `float` | Chapter 3, pp. 41–42, 48–50 | Slack measured up to the first delay that doesn't fit is convex. A critical sequence joins technological and resource sequences. |
 | `resource-leveling` | Chapter 3, pp. 57–59 | Time-varying limits can leave a schedule with no continuous activity critical sequence, even when it cannot be shortened. |
 
 <a id="nisar-yamamoto-suzuki-2013"></a>
@@ -450,6 +453,7 @@ Nisar, Salman Ali; Yamamoto, Koshi; Suzuki, Koji. “Resource-Dependent Critical
 
 | Capability | Where | Summary |
 |---|---|---|
+| `resource-leveling`, `float` | §4, p. I_101 | A strict resource precedence relation: a predecessor's delay moves its successor's start by the same amount. |
 | `resource-leveling` | §§2–3, pp. I_98–I_103 | Derives late dates from reversed resource scheduling, then creates resource links. Stated scope is a single resource and FS relationships; the resource sequence affects resulting float and links. |
 
 <a id="kolisch-sprecher-1997"></a>
@@ -557,10 +561,10 @@ MPXJ, a Java library that reads and writes project files. Repository: <https://g
 | [kolisch-hartmann-2006](#kolisch-hartmann-2006) |  |  |  |  |  |  |  |  |  | ✓ |
 | [hartmann-briskorn-2010](#hartmann-briskorn-2010) |  |  |  |  |  |  |  |  |  | ✓ |
 | [lee-1975](#lee-1975) |  |  |  |  |  |  |  |  |  | ✓ |
-| [kim-2003](#kim-2003) |  |  |  |  |  |  |  |  |  | ✓ |
-| [nisar-yamamoto-suzuki-2013](#nisar-yamamoto-suzuki-2013) |  |  |  |  |  |  |  |  |  | ✓ |
+| [kim-2003](#kim-2003) |  |  |  | ✓ |  |  |  |  |  | ✓ |
+| [nisar-yamamoto-suzuki-2013](#nisar-yamamoto-suzuki-2013) |  |  |  | ✓ |  |  |  |  |  | ✓ |
 | [kolisch-sprecher-1997](#kolisch-sprecher-1997) |  |  |  |  |  |  |  |  |  | ✓ |
 | [psplib](#psplib) |  |  |  |  |  |  |  |  |  | ✓ |
-| [wiest-1963](#wiest-1963) |  |  |  |  |  |  |  |  |  | ✓ |
+| [wiest-1963](#wiest-1963) |  |  |  | ✓ |  |  |  |  |  | ✓ |
 | [harris-pack-1989](#harris-pack-1989) |  |  |  |  |  |  |  |  |  | ✓ |
 | [neumann-schwindt-zimmermann-2003-preview](#neumann-schwindt-zimmermann-2003-preview) |  |  |  |  |  |  |  |  |  | ✓ |
