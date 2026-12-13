@@ -99,7 +99,12 @@ impl Context<'_> {
     /// calendar (TF-043, item 23). Lags keep [`Self::calendar_at`].
     fn late_calendar(&self, i: usize) -> Result<&WorkCalendar, EngineError> {
         match &self.level {
-            Some(level) if level.late => Ok(level.calendar(i)),
+            // Finished work keeps its own calendar, as in placement.
+            Some(level)
+                if level.late && self.graph.activities[i].status != ActivityStatus::Completed =>
+            {
+                Ok(level.calendar(i))
+            }
             _ => self.calendar_at(i),
         }
     }

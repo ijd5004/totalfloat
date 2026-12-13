@@ -67,21 +67,33 @@ impl LinkGraph {
         graph
     }
 
-    /// Every activity, by unit and graph index, in an order every link runs
-    /// backward in, if the links don't loop.
-    pub fn backward(&self) -> Option<Vec<(usize, usize)>> {
-        let order = self.order.as_ref()?;
-        let mut nodes: Vec<usize> = (0..order.len()).collect();
-        nodes.sort_by_key(|&n| std::cmp::Reverse(order[n]));
-        Some(
-            nodes
-                .into_iter()
-                .map(|n| {
-                    let u = self.offsets.partition_point(|&o| o <= n) - 1;
-                    (u, n - self.offsets[u])
-                })
-                .collect(),
-        )
+    /// Every activity, by unit and graph index, each after every activity it
+    /// links to, leaving out links from activities `cut` picks, if the links
+    /// left don't loop.
+    pub fn backward(&self, cut: impl Fn((usize, usize)) -> bool) -> Option<Vec<(usize, usize)>> {
+        let count = self.successors.len();
+        let place = |n: usize| {
+            let u = self.offsets.partition_point(|&o| o <= n) - 1;
+            (u, n - self.offsets[u])
+        };
+        let cut: Vec<bool> = (0..count).map(|n| cut(place(n))).collect();
+        let mut waiting: Vec<usize> = (0..count)
+            .map(|n| if cut[n] { 0 } else { self.successors[n].len() })
+            .collect();
+        let mut ready: Vec<usize> = (0..count).rev().filter(|&n| waiting[n] == 0).collect();
+        let mut order = Vec::with_capacity(count);
+        while let Some(n) = ready.pop() {
+            order.push(place(n));
+            for &p in &self.predecessors[n] {
+                if !cut[p] {
+                    waiting[p] -= 1;
+                    if waiting[p] == 0 {
+                        ready.push(p);
+                    }
+                }
+            }
+        }
+        (order.len() == count).then_some(order)
     }
 
     /// The node of activity `i` of unit `u`.

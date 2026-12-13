@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use super::super::Inverse;
 use super::links::{Found, LinkGraph};
-use super::{Dates, Unit};
+use super::spans_impl::is_span;
+use super::{Dates, Unit, mandatory};
 use crate::{DateField, DateProvenance, EngineError};
 use totalfloat_model::{ActivityStatus, DateTime, FloatType, Minutes};
 
@@ -32,9 +33,21 @@ pub(super) fn pass(
     leveled: &[Vec<Option<Dates>>],
     (links, graph): (&[Found], &LinkGraph),
 ) -> Result<Late, EngineError> {
+    // As the plain pass does, spans set the finish only when there is
+    // nothing else (TF-027).
     let finishes: Vec<Option<DateTime>> = units
         .iter()
-        .map(|u| u.output.project.leveled_finish)
+        .zip(leveled)
+        .map(|(u, dates)| {
+            let activities = &u.ctx.graph.activities;
+            dates
+                .iter()
+                .zip(activities)
+                .filter(|(_, a)| !is_span(a))
+                .filter_map(|(d, _)| d.as_ref().map(|d| d.finish))
+                .max()
+                .or(u.output.project.leveled_finish)
+        })
         .collect();
     let latest = finishes.iter().flatten().max().copied();
     let mut out: Out<'_> = BTreeMap::new();
@@ -45,9 +58,14 @@ pub(super) fn pass(
         let id = |(u, i): (usize, usize)| units[u].ctx.graph.activities[i].id;
         found.sort_by_key(|l| (id(l.successor), l.resource));
     }
-    let order = graph.backward().ok_or(EngineError::InvalidInput(
-        "a loop among projects opened together",
-    ))?;
+    // Unstarted work with a mandatory date keeps its late dates whatever
+    // follows it, so links out of it can wait; only such links can close a
+    // loop between projects, as placement found (item 5).
+    let order = graph
+        .backward(|(u, i)| fixed(units, (u, i)))
+        .ok_or(EngineError::InvalidInput(
+            "a loop among projects opened together",
+        ))?;
     for unit in units.iter_mut() {
         if let Some(level) = &mut unit.ctx.level {
             level.late = true;
@@ -62,6 +80,13 @@ pub(super) fn pass(
         unit.ctx.finish_cause = DateProvenance::ProjectFinish;
     }
     result
+}
+
+/// Whether activity `(u, i)` is unstarted work with a mandatory date, whose
+/// late dates its successors don't move (TF-016, item 3).
+fn fixed(units: &[Unit<'_, '_>], (u, i): (usize, usize)) -> bool {
+    let a = units[u].ctx.graph.activities[i];
+    a.status == ActivityStatus::NotStarted && mandatory(a)
 }
 
 /// [`pass`], with the leveling calendars in force.
@@ -90,13 +115,16 @@ fn run(
             continue;
         };
         let dates = late_one(units, (u, i), early, (&late, out.get(&(u, i))), end)?;
-        let id = units[u].ctx.graph.activities[i].id;
+        let a = units[u].ctx.graph.activities[i];
         for (v, unit) in units.iter_mut().enumerate() {
+            // Spans are measured after; a link to one reads its stored dates,
+            // as in the plain pass.
             if v != u
+                && !is_span(a)
                 && let Some(level) = &mut unit.ctx.level
             {
                 // A link from another project reads this one's late dates.
-                level.late_others.insert(id, (dates.start, dates.finish));
+                level.late_others.insert(a.id, (dates.start, dates.finish));
             }
         }
         late[u][i] = Some(dates);
@@ -121,6 +149,10 @@ fn late_one(
     end: DateTime,
 ) -> Result<Dates, EngineError> {
     let ctx = &units[u].ctx;
+    // A mandatory date holds whatever its successors' late dates are, so
+    // they may not be known yet.
+    let fixed = fixed(units, (u, i));
+    let missing = || EngineError::InvalidInput("invalid reverse order");
     let deadline = ctx.input.project.must_finish_by;
     let linked = out.is_some_and(|out| !out.is_empty());
     let mut best = if ctx.open_ended(i) && !linked {
@@ -139,18 +171,25 @@ fn late_one(
             continue;
         }
         let b = ctx.graph.ends[e].1;
-        let successor = late[u][b]
-            .as_ref()
-            .ok_or(EngineError::InvalidInput("invalid reverse order"))?;
+        let Some(successor) = late[u][b].as_ref() else {
+            if fixed {
+                continue;
+            }
+            return Err(missing());
+        };
         let candidate = ctx.late_link(e, successor, false, Inverse::AsSpelled)?;
         relationships.push((ctx.graph.edges[e].id, candidate));
     }
+    // A relationship, then a resource link, wins a tie with the project's
+    // end (item 27).
+    let mut taken = false;
     if let Some((_, candidate)) = relationships
         .into_iter()
         .min_by_key(|(id, dates)| (dates.start, *id))
         .filter(|(_, dates)| dates.start <= best.start)
     {
         best = candidate;
+        taken = true;
     }
     best = ctx.late_external_date(i, best)?;
     let calendar = ctx
@@ -160,9 +199,12 @@ fn late_one(
         .calendar(i);
     for link in out.into_iter().flatten() {
         let (v, j) = link.successor;
-        let successor = late[v][j]
-            .as_ref()
-            .ok_or(EngineError::InvalidInput("invalid reverse order"))?;
+        let Some(successor) = late[v][j].as_ref() else {
+            if fixed {
+                continue;
+            }
+            return Err(missing());
+        };
         let back = calendar.add_work(successor.start, Minutes(-link.lag.get()))?;
         // As a relationship's lag does, a lag allows the whole nonworking
         // stretch before the successor's start.
@@ -178,8 +220,9 @@ fn late_one(
             lag: link.lag,
         };
         let candidate = ctx.backward(i, bound, true, cause)?;
-        if candidate.start < best.start {
+        if candidate.start < best.start || (candidate.start == best.start && !taken) {
             best = candidate;
+            taken = true;
         }
     }
     let best = ctx.late_constraints(i, best)?;

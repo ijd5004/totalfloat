@@ -310,19 +310,29 @@ impl Context<'_> {
         end: DateTime,
     ) -> Result<(), EngineError> {
         let deadline = self.input.project.must_finish_by.unwrap_or(end);
+        // Spans read only the work they span, as in the plain pass.
+        let mut known: Vec<Option<Dates>> = self
+            .graph
+            .activities
+            .iter()
+            .zip(late.iter())
+            .map(|(a, d)| d.clone().filter(|_| !is_span(a)))
+            .collect();
         for (i, a) in self.graph.activities.iter().enumerate() {
             if a.activity_type == ActivityType::LevelOfEffort {
-                let mut dates = self.level_of_effort(i, late, Pass::Backward { end: deadline })?;
+                let mut dates =
+                    self.level_of_effort(i, &known, Pass::Backward { end: deadline })?;
                 if a.status == ActivityStatus::Completed {
                     dates.start = dates.finish;
                     dates.start_cause = dates.finish_cause.clone();
                 }
+                known[i] = Some(dates.clone());
                 late[i] = Some(dates);
             }
         }
         for (i, a) in self.graph.activities.iter().enumerate() {
             if a.activity_type == ActivityType::WbsSummary
-                && let Some(dates) = self.summary(i, late)
+                && let Some(dates) = self.summary(i, &known)
             {
                 late[i] = Some(dates);
             }

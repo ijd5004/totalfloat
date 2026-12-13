@@ -342,3 +342,48 @@ fn equal_relationships_record_the_lowest_id_across_projects() {
         }
     ));
 }
+
+/// TF-043, items 5 and 23: a loop of links between projects through work
+/// with a mandatory start, which placement levels, gets leveled late dates
+/// too: the mandatory date holds whatever follows it.
+#[test]
+fn a_loop_between_projects_through_a_mandatory_date() {
+    let (mut p1, mut p2) = two_projects();
+    p2.activities
+        .get_mut(&ActivityId(101))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::MandatoryStart,
+        date: Some(at("2026-01-05 08:00")),
+    });
+    cross_link(&mut p2, 1, (1, 1), 101);
+    cross_link(&mut p1, 2, (2, 101), 1);
+    for s in [&mut p1, &mut p2] {
+        for a in s.activities.values_mut() {
+            a.stored.early_start = Some(at("2026-01-05 08:00"));
+            a.stored.early_finish = Some(at("2026-01-05 16:00"));
+            a.stored.late_start = a.stored.early_start;
+            a.stored.late_finish = a.stored.early_finish;
+        }
+    }
+    let all = [p1.clone(), p2.clone()];
+    let r1 = level_with(&p1, &all);
+    let r2 = level_with(&p2, &all);
+    assert_eq!(late(&r2, 101).0, at("2026-01-05 08:00"));
+    assert!(r1.activities[&ActivityId(1)].leveled_late_start.is_some());
+}
+
+/// TF-043, item 23, with TF-027: a span doesn't set the finish the pass
+/// counts back from, as in the plain pass.
+#[test]
+fn a_span_doesn_t_set_the_finish() {
+    let mut s = hand_off();
+    // A level of effort with a link into its start only runs its own 40
+    // hours, past the end of the work.
+    task(&mut s, 3, 40).activity_type = ActivityType::LevelOfEffort;
+    link(&mut s, 1, 1, 3, RelationshipType::StartToStart, 0);
+    let r = level(&s).unwrap();
+    assert!(r.activities[&ActivityId(3)].leveled_finish > Some(at("2026-01-06 16:00")));
+    assert_eq!(float(&r, 2), 0);
+    assert_eq!(float(&r, 1), 0);
+}
