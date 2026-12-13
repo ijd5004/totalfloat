@@ -8,3 +8,11 @@ A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it
 A1 leveled finish 2026-01-07 17:00: its leveled start and its duration
 A1 leveled start 2026-01-05 08:00: data date
 calendar warning: A2 skips 2026-01-10, a day its calendar Synthetic six-day week works and resource CREW's calendar Synthetic workweek doesn't
+Leveled late dates:
+A2 leveled late start 2026-01-08 08:00: its leveled late finish and its duration
+A2 leveled late finish 2026-01-12 17:00: FS from A3 leveled late start, moved from 2026-01-13 08:00 to working time on calendar 11
+A3 leveled late start 2026-01-13 08:00: its leveled late finish and its duration
+A3 leveled late finish 2026-01-13 17:00: FS from M1 leveled late start
+M1 leveled late start 2026-01-13 17:00: its leveled late finish and its duration
+M1 leveled late finish 2026-01-13 17:00: project finish
+Resource-aware float 0 hours; on the resource critical path; critical after leveling

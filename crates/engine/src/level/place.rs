@@ -505,7 +505,7 @@ fn finish<'a>(
     let late = late_dates(units, setups, placement, (&mut links, &mut graph), pool);
     let recorded = late
         .and_then(|late| record_late(units, setups, (&leveled, &late)))
-        .and_then(|()| path::mark(units, &leveled, &links));
+        .and_then(|()| path::mark(units, &leveled, &mut links));
     for unit in units.iter_mut() {
         unit.ctx.level = None;
     }

@@ -302,6 +302,9 @@ fn matches_the_schema(stdout: &str) {
     for warning in leveled["calendar_warnings"].as_array().unwrap() {
         fits(warning, defined("WarningEntry"));
     }
+    for link in leveled["resource_links"].as_array().unwrap() {
+        fits(link, defined("LinkEntry"));
+    }
 }
 
 /// TF-043, item 18: A2's leveled start records the crew, the day it had no
@@ -334,6 +337,26 @@ fn explain_level_as_json() {
     assert_eq!(start["kind"], "resource-limit");
     assert_eq!(start["resource"], "CREW");
     assert_eq!(start["using"], serde_json::json!(["A1"]));
+    // TF-043, items 23, 25 and 27: the link A1 hands the crew on by, the
+    // leveled late dates, the resource-aware float and the path.
+    assert_eq!(start["handed_on_by"], serde_json::json!(["A1"]));
+    let fields: Vec<&str> = report["chains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "leveled_start",
+            "leveled_finish",
+            "leveled_late_start",
+            "leveled_late_finish"
+        ]
+    );
+    assert_eq!(report["resource_aware_float_hours"], 0.0);
+    assert_eq!(report["on_resource_critical_path"], true);
 }
 
 /// A leveled date needs a leveled calculation.

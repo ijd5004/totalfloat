@@ -43,13 +43,22 @@ pub enum Field {
     LeveledStart,
     /// The leveled finish, with `--level`.
     LeveledFinish,
+    /// The leveled late start, with `--level`: the latest it can start in
+    /// the leveled schedule (TF-043, item 23).
+    LeveledLateStart,
+    /// The leveled late finish, with `--level`.
+    LeveledLateFinish,
 }
 
 impl Field {
     const fn is_leveled(self) -> bool {
         matches!(
             self,
-            Self::Leveled | Self::LeveledStart | Self::LeveledFinish
+            Self::Leveled
+                | Self::LeveledStart
+                | Self::LeveledFinish
+                | Self::LeveledLateStart
+                | Self::LeveledLateFinish
         )
     }
 }
@@ -75,8 +84,22 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     true_total_float_hours: Option<f64>,
     /// One chain, or for total float one for each date it compares, and for
-    /// `leveled` one for the leveled start and one for the leveled finish.
+    /// `leveled` one each for the leveled start, the leveled finish, the
+    /// leveled late start and the leveled late finish.
     chains: Vec<Chain>,
+    /// For a leveled date: the activity's resource-aware float, in work
+    /// hours on its leveling calendar (TF-043, item 23). Absent for
+    /// finished work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resource_aware_float_hours: Option<f64>,
+    /// For a leveled date: whether the activity is on the resource critical
+    /// path (TF-043, item 25).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_resource_critical_path: Option<bool>,
+    /// For a leveled date: whether the activity is critical after leveling
+    /// (TF-043, item 25).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveled_critical: Option<bool>,
     /// For a leveled date: each resource whose calendar doesn't work a day
     /// the activity's calendar does, between its earliest start and its
     /// leveled finish, so leveling skipped the day (TF-043, items 16 and 18).
@@ -175,18 +198,26 @@ struct Cause {
     /// For a constraint or an external date: the date it gave.
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
-    /// For `resource-limit` and `late-start-reached`: the resource with no
-    /// room (`rsrc_short_name`).
+    /// For `resource-limit`, `late-start-reached` and `float-check-bound`:
+    /// the resource with no room (`rsrc_short_name`); for `resource-link`,
+    /// the resource handed on.
     #[serde(skip_serializing_if = "Option::is_none")]
     resource: Option<String>,
-    /// For `resource-limit` and `late-start-reached`: the first day of the
-    /// activity's work without room on it, `YYYY-MM-DD`.
+    /// For `resource-limit`, `late-start-reached` and `float-check-bound`:
+    /// the first day of the activity's work without room on it,
+    /// `YYYY-MM-DD`.
     #[serde(skip_serializing_if = "Option::is_none")]
     day: Option<String>,
-    /// For `resource-limit`: the activities using the resource that day, in
-    /// ID order; `PROJECT: CODE` for another project's.
+    /// For `resource-limit` and `float-check-bound`: the activities using
+    /// the resource that day, in ID order; `PROJECT: CODE` for another
+    /// project's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     using: Vec<String>,
+    /// For `resource-limit`: the activities that hand the resource on to
+    /// it, through resource links (TF-043, items 22 and 27), named the same
+    /// way. The chain runs on through the first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    handed_on_by: Vec<String>,
 }
 
 /// Names for what a leveled cause refers to by ID, from every project
@@ -248,6 +279,7 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
         resource: None,
         day: None,
         using: Vec::new(),
+        handed_on_by: Vec::new(),
     };
     match driver {
         DateProvenance::Relationship {
@@ -263,8 +295,13 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
             cause.lag_hours = Some(lag.0 as f64 / 60.0);
             // Forward, `from` is the predecessor; backward, and for a date
             // pushed as late as possible, the successor.
-            let backward = matches!(step.field, DateField::LateStart | DateField::LateFinish)
-                || cause.as_late_as_possible;
+            let backward = matches!(
+                step.field,
+                DateField::LateStart
+                    | DateField::LateFinish
+                    | DateField::LeveledLateStart
+                    | DateField::LeveledLateFinish
+            ) || cause.as_late_as_possible;
             cause.from_role = Some(if backward { "successor" } else { "predecessor" });
             let (pred, succ) = if backward {
                 (step.activity, *from)
@@ -290,11 +327,33 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
             resource,
             day,
             using,
-            ..
+            links,
         } => {
             cause.resource = Some(names.resource(*resource));
             cause.day = Some(day.to_string());
             cause.using = using.iter().map(|&id| names.activity(id)).collect();
+            cause.handed_on_by = links.iter().map(|&id| names.activity(id)).collect();
+        }
+        DateProvenance::FloatCheckBound {
+            resource,
+            day,
+            using,
+        } => {
+            cause.resource = Some(names.resource(*resource));
+            cause.day = Some(day.to_string());
+            cause.using = using.iter().map(|&id| names.activity(id)).collect();
+        }
+        DateProvenance::ResourceLink {
+            from,
+            from_date,
+            resource,
+            lag,
+        } => {
+            cause.from = Some(from.0);
+            cause.from_field = Some(field_label(*from_date));
+            cause.from_role = Some("successor");
+            cause.resource = Some(names.resource(*resource));
+            cause.lag_hours = Some(lag.0 as f64 / 60.0);
         }
         DateProvenance::LateStartReached { resource, day } => {
             cause.resource = Some(names.resource(*resource));
@@ -345,6 +404,8 @@ const fn field_label(field: DateField) -> &'static str {
         DateField::LateFinish => "late_finish",
         DateField::LeveledStart => "leveled_start",
         DateField::LeveledFinish => "leveled_finish",
+        DateField::LeveledLateStart => "leveled_late_start",
+        DateField::LeveledLateFinish => "leveled_late_finish",
         _ => "other",
     }
 }
@@ -364,9 +425,16 @@ fn dates(field: Field, schedule: &Schedule) -> Vec<DateField> {
             FloatType::FinishFloat => finishes.to_vec(),
             FloatType::SmallestFloat => starts.into_iter().chain(finishes).collect(),
         },
-        Field::Leveled => vec![DateField::LeveledStart, DateField::LeveledFinish],
+        Field::Leveled => vec![
+            DateField::LeveledStart,
+            DateField::LeveledFinish,
+            DateField::LeveledLateStart,
+            DateField::LeveledLateFinish,
+        ],
         Field::LeveledStart => vec![DateField::LeveledStart],
         Field::LeveledFinish => vec![DateField::LeveledFinish],
+        Field::LeveledLateStart => vec![DateField::LeveledLateStart],
+        Field::LeveledLateFinish => vec![DateField::LeveledLateFinish],
     }
 }
 
@@ -427,25 +495,52 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
     if let Some(leveling) = report.leveling.filter(|_| leveled) {
         let _ = writeln!(out, "Leveled ({leveling}):");
     }
-    // A leveled finish's chain usually runs back through the leveled start,
-    // so the start's own chain would only repeat it.
-    let explanations = match explanations {
-        [start, finish]
-            if report.field == "leveled"
-                && start
-                    .steps
-                    .first()
-                    .is_some_and(|s| finish.steps.contains(s)) =>
-        {
-            std::slice::from_ref(finish)
-        }
-        all => all,
-    };
     if let Some(hours) = report.total_float_hours {
         let _ = writeln!(out, "Total float {} hours, between:", rounded(hours));
     }
-    for explanation in explanations {
+    let mut late_heading = report.field == "leveled";
+    for (index, explanation) in explanations.iter().enumerate() {
+        // A chain another one runs through would only repeat it: a leveled
+        // finish usually runs back through the leveled start, and a late
+        // start through the late finish.
+        let repeated = explanation.steps.first().is_some_and(|first| {
+            explanations.iter().enumerate().any(|(other, e)| {
+                other != index
+                    && e.steps.contains(first)
+                    && (e.steps.len(), other) > (explanation.steps.len(), index)
+            })
+        });
+        if repeated {
+            continue;
+        }
+        let late = explanation.steps.first().is_some_and(|s| {
+            matches!(
+                s.field,
+                DateField::LeveledLateStart | DateField::LeveledLateFinish
+            )
+        });
+        if late && late_heading {
+            let _ = writeln!(out, "Leveled late dates:");
+            late_heading = false;
+        }
         out.push_str(&explanation.render());
+    }
+    if let Some(on_path) = report.on_resource_critical_path {
+        let float = report.resource_aware_float_hours.map_or_else(
+            || "No resource-aware float (finished)".to_owned(),
+            |hours| format!("Resource-aware float {} hours", rounded(hours)),
+        );
+        let path = if on_path {
+            "on the resource critical path"
+        } else {
+            "not on the resource critical path"
+        };
+        let critical = if report.leveled_critical == Some(true) {
+            "critical after leveling"
+        } else {
+            "not critical after leveling"
+        };
+        let _ = writeln!(out, "{float}; {path}; {critical}");
     }
     if let Some(hours) = report.true_total_float_hours {
         let _ = writeln!(
@@ -584,7 +679,12 @@ pub fn report_on(
         .first()
         .map(|e| e.warnings.clone())
         .unwrap_or_default();
+    let (resource_aware_float_hours, on_resource_critical_path, leveled_critical) =
+        leveled_facts(calculated.filter(|_| field.is_leveled()));
     let report = Report {
+        resource_aware_float_hours,
+        on_resource_critical_path,
+        leveled_critical,
         schema: "totalfloat.explain/1",
         file: file.to_owned(),
         project: schedule.project.id.0,
@@ -615,13 +715,38 @@ pub fn report_on(
             })
             .collect(),
     };
-    // The human report gives the warnings once, after the last chain.
+    // The human report gives the warnings once, after the last chain that
+    // has them: the leveled finish's.
     let mut explanations = explanations;
-    let last = explanations.len().saturating_sub(1);
-    for explanation in &mut explanations[..last] {
-        explanation.warnings.clear();
+    let last = explanations
+        .iter()
+        .rposition(|e| !e.warnings.is_empty())
+        .unwrap_or(0);
+    for (index, explanation) in explanations.iter_mut().enumerate() {
+        if index != last {
+            explanation.warnings.clear();
+        }
     }
     Ok((report, explanations))
+}
+
+/// For a leveled date: the activity's resource-aware float in hours,
+/// whether it's on the resource critical path, and whether it's critical
+/// after leveling (TF-043, items 23 and 25).
+fn leveled_facts(
+    calculated: Option<&totalfloat_engine::ActivityResult>,
+) -> (Option<f64>, Option<bool>, Option<bool>) {
+    let Some(a) = calculated else {
+        return (None, None, None);
+    };
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "display hours; minutes are far below 2^52"
+    )]
+    let hours = a
+        .resource_aware_float
+        .map(|float| rounded(float.get() as f64 / 60.0));
+    (hours, a.on_resource_critical_path, a.leveled_critical)
 }
 
 /// Runs the command.
@@ -685,6 +810,9 @@ mod tests {
             true_total_float_hours: None,
             chains: vec![chain(100), chain(5), chain(2)],
             calendar_warnings: Vec::new(),
+            resource_aware_float_hours: None,
+            on_resource_critical_path: None,
+            leveled_critical: None,
         };
         report.total_float_hours = Some(-8.0);
         report.true_total_float_hours = Some(8.0);

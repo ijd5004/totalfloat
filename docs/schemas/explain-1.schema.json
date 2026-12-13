@@ -67,7 +67,7 @@
           ]
         },
         "day": {
-          "description": "For `resource-limit` and `late-start-reached`: the first day of the\nactivity's work without room on it, `YYYY-MM-DD`.",
+          "description": "For `resource-limit`, `late-start-reached` and `float-check-bound`:\nthe first day of the activity's work without room on it,\n`YYYY-MM-DD`.",
           "type": [
             "string",
             "null"
@@ -94,6 +94,13 @@
             "string",
             "null"
           ]
+        },
+        "handed_on_by": {
+          "description": "For `resource-limit`: the activities that hand the resource on to\nit, through resource links (TF-043, items 22 and 27), named the same\nway. The chain runs on through the first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "kind": {
           "type": "string"
@@ -125,14 +132,14 @@
           "type": "boolean"
         },
         "resource": {
-          "description": "For `resource-limit` and `late-start-reached`: the resource with no\nroom (`rsrc_short_name`).",
+          "description": "For `resource-limit`, `late-start-reached` and `float-check-bound`:\nthe resource with no room (`rsrc_short_name`); for `resource-link`,\nthe resource handed on.",
           "type": [
             "string",
             "null"
           ]
         },
         "using": {
-          "description": "For `resource-limit`: the activities using the resource that day, in\nID order; `PROJECT: CODE` for another project's.",
+          "description": "For `resource-limit` and `float-check-bound`: the activities using\nthe resource that day, in ID order; `PROJECT: CODE` for another\nproject's.",
           "items": {
             "type": "string"
           },
@@ -265,7 +272,7 @@
       "type": "array"
     },
     "chains": {
-      "description": "One chain, or for total float one for each date it compares, and for\n`leveled` one for the leveled start and one for the leveled finish.",
+      "description": "One chain, or for total float one for each date it compares, and for\n`leveled` one each for the leveled start, the leveled finish, the\nleveled late start and the leveled late finish.",
       "items": {
         "$ref": "#/$defs/Chain"
       },
@@ -277,6 +284,13 @@
     "file": {
       "type": "string"
     },
+    "leveled_critical": {
+      "description": "For a leveled date: whether the activity is critical after leveling\n(TF-043, item 25).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "leveling": {
       "description": "The leveling the explanation was calculated with (`--level`):\n`resource_limited` or `time_limited`\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling.",
       "type": [
@@ -284,10 +298,25 @@
         "null"
       ]
     },
+    "on_resource_critical_path": {
+      "description": "For a leveled date: whether the activity is on the resource critical\npath (TF-043, item 25).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "project": {
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "resource_aware_float_hours": {
+      "description": "For a leveled date: the activity's resource-aware float, in work\nhours on its leveling calendar (TF-043, item 23). Absent for\nfinished work.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "schema": {
       "const": "totalfloat.explain/1",

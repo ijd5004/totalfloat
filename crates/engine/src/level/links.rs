@@ -207,6 +207,8 @@ pub(super) struct Found {
     pub day: Date,
     pub lag: Minutes,
     pub source: ResourceLinkSource,
+    /// No slack at the leveled dates (item 25), once the path is found.
+    pub driving: bool,
 }
 
 impl Found {
@@ -220,6 +222,7 @@ impl Found {
             day: self.day,
             lag: self.lag,
             source: self.source,
+            driving: self.driving,
         }
     }
 }
@@ -404,6 +407,7 @@ pub(super) fn into_delayed(
                 day,
                 lag,
                 source: ResourceLinkSource::Placement,
+                driving: false,
             });
         }
     }

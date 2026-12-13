@@ -59,6 +59,9 @@ Scheduling terms used across the codebase, with the XER tables and fields they c
 | Critical | Total float at or below a threshold, or on the longest path, per schedule option | — |
 | Longest path | The chain of driving relationships that determines the project finish | `driving_path_flag` |
 | Driving relationship | A relationship that controls its successor's early date | — |
+| Resource link | After leveling, a finish-to-start link from an activity that hands a resource on to the activity that takes it; worked out on each run, never stored ([TF-043](rules/TF-043-resource-leveling.md), items 22 and 24) | — |
+| Resource-aware total float | How long an activity can slip from its leveled dates without moving the leveled finish, through relationships and resource links ([TF-043](rules/TF-043-resource-leveling.md), item 23) | — |
+| Resource critical path | The chain of driving relationships and resource links that sets the leveled finish ([TF-043](rules/TF-043-resource-leveling.md), item 25) | — |
 | Multiple float paths | Ranked chains of activities by float, ending at a chosen activity | `float_path`, `float_path_order` |
 | Retained logic / progress override / actual dates | Options for scheduling the remaining work of out-of-sequence activities | Schedule options |
 | Out-of-sequence progress | An activity started before its predecessors allow | — |

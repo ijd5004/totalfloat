@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use totalfloat_engine::{
-    Calculated, CalendarWarning, EngineError, Held, OpenProject, Overload, ScheduleResult,
-    level_open_together,
+    Calculated, CalendarWarning, EngineError, Held, OpenProject, Overload, ResourceLink,
+    ResourceLinkSource, ScheduleResult, level_open_together,
 };
 use totalfloat_model::{
     ActivityId, ActivityStatus, CalendarId, DateTime, Leveling, ProjectId, ResourceId, Schedule,
@@ -76,6 +76,23 @@ pub struct Leveled {
     calendar_warnings: Vec<WarningEntry>,
     /// Calendar warnings, listed or not.
     calendar_warnings_total: usize,
+    /// The project's resource critical path: its activities on the chain of
+    /// driving relationships and resource links back from its leveled
+    /// finish, by leveled start, then Activity ID (TF-043, item 25). In a
+    /// summarized report, the first 25.
+    resource_critical_path: Vec<String>,
+    /// Activities on the resource critical path, listed or not.
+    resource_critical_path_total: usize,
+    /// Activities critical after leveling, under the project's definition,
+    /// with resource-aware float and the resource critical path (TF-043,
+    /// item 25).
+    critical: usize,
+    /// The resource links leveling found, each with this project's work at
+    /// one end or both, by successor, then predecessor, then resource
+    /// (TF-043, items 22 and 24). In a summarized report, the first 25.
+    resource_links: Vec<LinkEntry>,
+    /// Resource links, listed or not.
+    resource_links_total: usize,
     /// A summary, as the MCP schedule tool gives it: `activities` holds only
     /// delayed activities, and each list, an overload's activities included,
     /// at most 25 entries. Absent from the command line's report, which
@@ -113,6 +130,8 @@ impl Leveled {
             overload.activities.truncate(SUMMARY);
         }
         self.calendar_warnings.truncate(SUMMARY);
+        self.resource_critical_path.truncate(SUMMARY);
+        self.resource_links.truncate(SUMMARY);
         self.summarized = true;
     }
 }
@@ -133,12 +152,55 @@ struct LeveledActivity {
     /// Its leveled start or finish is later than its plain CPM start or
     /// finish. Finished work is never delayed.
     delayed: bool,
+    /// Its leveled late start: the latest it can start in the leveled
+    /// schedule, through relationships and resource links (TF-043, item
+    /// 23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveled_late_start: Option<String>,
+    /// Its leveled late finish (TF-043, item 23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leveled_late_finish: Option<String>,
+    /// How far it can slip from its leveled dates without moving the
+    /// leveled finish, through relationships and resource links, in work
+    /// hours on its leveling calendar (TF-043, item 23). Absent for
+    /// finished work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resource_aware_float_hours: Option<f64>,
+    /// Critical after leveling (TF-043, item 25).
+    leveled_critical: bool,
+    /// On the resource critical path (TF-043, item 25).
+    on_resource_critical_path: bool,
     /// Its plain CPM start: the remaining early start, or the early start.
     #[serde(skip)]
     plain_start: Option<DateTime>,
     /// Its plain CPM finish, as `plain_start`.
     #[serde(skip)]
     plain_finish: Option<DateTime>,
+}
+
+/// A resource link: the predecessor hands a resource on to the successor
+/// (TF-043, items 22 and 24).
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+struct LinkEntry {
+    /// The activity that hands the resource on; `PROJECT: CODE` for
+    /// another project's.
+    predecessor: String,
+    /// The activity that takes it, named the same way.
+    successor: String,
+    /// The resource's ID (`rsrc_short_name`).
+    resource: String,
+    /// The day the hand-off was found on, `YYYY-MM-DD`.
+    day: String,
+    /// The work hours from the predecessor's leveled finish to the
+    /// successor's leveled start, on the predecessor's leveling calendar.
+    lag_hours: f64,
+    /// What found it: `placement`, when the resource delayed the
+    /// successor, or `float_check`, when the successor held the
+    /// predecessor's float short.
+    found_by: &'static str,
+    /// It has no slack at the leveled dates, so it drives the successor
+    /// (TF-043, item 25).
+    driving: bool,
 }
 
 /// A resource over its limit on a day after leveling.
@@ -443,13 +505,34 @@ pub fn describe(schedule: &Schedule, result: &ScheduleResult, names: &Names) -> 
                 finish: finish.to_string(),
                 level_float_hours: a.level_float.map(hours),
                 delayed: !finished && (later(start, plain_start) || later(finish, plain_finish)),
+                leveled_late_start: text(a.leveled_late_start),
+                leveled_late_finish: text(a.leveled_late_finish),
+                resource_aware_float_hours: a.resource_aware_float.map(hours),
+                leveled_critical: a.leveled_critical == Some(true),
+                on_resource_critical_path: a.on_resource_critical_path == Some(true),
                 plain_start,
                 plain_finish,
             })
         })
         .collect();
     let report = result.leveling.clone().unwrap_or_default();
+    // From start to finish: by leveled start, then Activity ID.
+    let mut on_path: Vec<&LeveledActivity> = activities
+        .iter()
+        .filter(|a| a.on_resource_critical_path)
+        .collect();
+    on_path.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.code.cmp(&b.code)));
+    let resource_critical_path: Vec<String> = on_path.iter().map(|a| a.code.clone()).collect();
     Leveled {
+        resource_critical_path_total: resource_critical_path.len(),
+        resource_critical_path,
+        critical: activities.iter().filter(|a| a.leveled_critical).count(),
+        resource_links_total: report.resource_links.len(),
+        resource_links: report
+            .resource_links
+            .iter()
+            .map(|l| link(l, project, names))
+            .collect(),
         overloads_total: report.overloads.len(),
         calendar_warnings_total: report.warnings.len(),
         summarized: false,
@@ -467,6 +550,21 @@ pub fn describe(schedule: &Schedule, result: &ScheduleResult, names: &Names) -> 
             .iter()
             .map(|w| warning(w, project, names))
             .collect(),
+    }
+}
+
+fn link(l: &ResourceLink, project: ProjectId, names: &Names) -> LinkEntry {
+    LinkEntry {
+        predecessor: names.activity(l.predecessor, project),
+        successor: names.activity(l.successor, project),
+        resource: names.resource(l.resource),
+        day: l.day.to_string(),
+        lag_hours: hours(l.lag),
+        found_by: match l.source {
+            ResourceLinkSource::Placement => "placement",
+            ResourceLinkSource::FloatCheck => "float_check",
+        },
+        driving: l.driving,
     }
 }
 
@@ -509,6 +607,41 @@ fn held_text(held: &str) -> &str {
     }
 }
 
+/// How many activities of the resource critical path the human summary
+/// names.
+const PATH_SHOWN: usize = 10;
+
+/// The resource critical path, its first ten activities and the driving
+/// resource links on it, and how many activities are critical after
+/// leveling (TF-043, item 25).
+fn path_lines(lines: &mut Vec<String>, leveled: &Leveled) {
+    let path = &leveled.resource_critical_path;
+    let listed = path
+        .iter()
+        .take(PATH_SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let shown = match leveled.resource_critical_path_total {
+        0 => "none".to_owned(),
+        total if total > PATH_SHOWN => format!("{listed} and {} more", total - PATH_SHOWN),
+        _ => listed,
+    };
+    let on_path = leveled
+        .resource_links
+        .iter()
+        .filter(|l| l.driving && path.contains(&l.successor))
+        .count();
+    lines.push(format!(
+        "  resource critical path: {shown} ({})",
+        counted(on_path, "resource link", "resource links")
+    ));
+    lines.push(format!(
+        "  critical after leveling: {}",
+        counted(leveled.critical, "activity", "activities")
+    ));
+}
+
 /// The human summary of a project's leveled result.
 pub fn human(lines: &mut Vec<String>, leveling: &str, leveled: &Leveled) {
     lines.push(format!(
@@ -516,6 +649,7 @@ pub fn human(lines: &mut Vec<String>, leveling: &str, leveled: &Leveled) {
         leveled.finish.as_deref().unwrap_or("none"),
         leveled.plain_finish.as_deref().unwrap_or("none"),
     ));
+    path_lines(lines, leveled);
     lines.push(format!(
         "  delayed by leveling: {}",
         counted(leveled.delayed, "activity", "activities")

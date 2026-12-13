@@ -40,6 +40,9 @@ pub struct ResourceLink {
     pub lag: Minutes,
     /// What found it.
     pub source: ResourceLinkSource,
+    /// It has no slack at the leveled dates, so it drives its successor
+    /// (TF-043, item 25).
+    pub driving: bool,
 }
 
 /// What found a resource link.

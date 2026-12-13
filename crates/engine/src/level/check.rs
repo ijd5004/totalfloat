@@ -191,6 +191,7 @@ fn check_one(
                 day,
                 lag,
                 source: ResourceLinkSource::FloatCheck,
+                driving: false,
             });
         }
     }

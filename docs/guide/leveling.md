@@ -18,6 +18,8 @@ Project SYN1 (1)
   finish: 2026-01-08 17:00 (was 2026-01-08 17:00)
   activities: 4, critical: 3, changed: 0, on dates or float: 0
   leveled (resource_limited): finish 2026-01-13 17:00, plain CPM finish 2026-01-08 17:00
+  resource critical path: A1, A2, A3, M1 (1 resource link)
+  critical after leveling: 4 activities
   delayed by leveling: 3 activities
     M1 start: 2026-01-08 17:00 to 2026-01-13 17:00
     A2 start: 2026-01-05 08:00 to 2026-01-08 08:00
@@ -31,6 +33,7 @@ Nothing written; pass -o to write a new file
 The first lines are the plain CPM result, as `schedule` gives it without `--level`. The `leveled` lines follow:
 
 - **The leveled finish** beside the plain CPM finish. Here the crew is busy with A1 until Wednesday night, so A2 waits until Thursday and the finish moves from 8 to 13 January.
+- **The resource critical path**, the chain of logic and crew hand-offs that sets the leveled finish, in start order, the first ten, with the count of resource links on it. **Critical after leveling** counts the activities critical by the project's definition, using resource-aware float. Both are explained below.
 - **Delayed by leveling** counts the activities whose leveled start or finish is later than their plain CPM one, and lists the first ten.
 - **Over a limit after leveling** lists the resources and days still over their limits, with the work on them, the first ten.
 - **Calendar warnings** name the activities whose work skips days their own calendar works, because a resource's calendar doesn't, the first ten. `--json` lists every one of each. A2's calendar works Saturdays and the crew's doesn't, so leveling keeps A2's work off Saturday.
@@ -52,6 +55,8 @@ Project SYN1 (1)
   finish: 2026-01-08 17:00 (was 2026-01-08 17:00)
   activities: 4, critical: 3, changed: 0, on dates or float: 0
   leveled (time_limited): finish 2026-01-08 17:00, plain CPM finish 2026-01-08 17:00
+  resource critical path: A2, A3, M1 (0 resource links)
+  critical after leveling: 3 activities
   delayed by leveling: 0 activities
   over a limit after leveling: 3 resource-days
     CREW 2026-01-05: 16 units, limit 8; A1 8 (in progress), A2 8 (late start reached)
@@ -83,7 +88,18 @@ A resource's limit for a day is its maximum units per hour times that day's work
 - **Level float** is the plain CPM late finish less the leveled finish, in work hours on the activity's calendar. It's negative when leveling pushed an activity past its late finish. A2's late finish is 7 January at 17:00 and its leveled finish 12 January at 17:00, 32 work hours later on its six-day calendar, so its level float is -32 hours (`level_float_hours` in `--json`).
 - **The overload report** lists each resource and day still over its limit after leveling. For each activity on it, it says why it stayed: `in progress`, `mandatory date`, `milestone`, `span`, or under time-limited leveling `late start reached`. Under resource-limited leveling, only work that may not move can leave a day over.
 
-`--json` gives `"leveling"` and, for each project, `"leveled"`: every activity's leveled start, leveled finish, level float and whether it was delayed, the leveled finish, the overloads and the calendar warnings ([schedule-1.schema.json](../schemas/schedule-1.schema.json)).
+## Resource-aware float and the resource critical path
+
+After leveling, plain float can show slack a crew hand-off has already used up. When the crew passes straight from one activity to the next, the first can't slip without moving the second, though no relationship joins them. TotalFloat records each such hand-off as a **resource link**, a finish-to-start link from the activity that hands the resource on to the one that takes it ([TF-043](../rules/TF-043-resource-leveling.md), items 22 and 24). Resource links are worked out on each run and never written into files.
+
+- **Resource-aware float** is how far an activity can slip from its leveled dates without moving the leveled finish, through its relationships and its resource links (item 23), in work hours on its leveling calendar. TotalFloat also tries each activity at later starts and adds a link, or a bound, where the crew runs out (item 24).
+- **Level float** stays beside it: the plain CPM late finish less the leveled finish. The two answer different questions. In the example, A1 has 8 hours of level float, since its plain late finish is Thursday, but no resource-aware float: the crew goes from A1 straight to A2, so A1 can't slip without moving A2.
+- **The resource critical path** runs back from the leveled finish through every driving relationship and resource link (item 25). Here it is A1, A2, A3, M1, with the link from A1 to A2. A branch ends at an activity that waited for a limit or a calendar with no hand-off.
+- **Critical after leveling** uses the project's definition of critical: resource-aware float at or below the threshold, or on the resource critical path.
+
+Both depend on the leveled schedule TotalFloat produced. Another leveling order would give other links and other float.
+
+`--json` gives `"leveling"` and, for each project, `"leveled"`: every activity's leveled start, leveled finish, level float, leveled late start and finish, resource-aware float (`resource_aware_float_hours`), whether it was delayed, whether it's on the resource critical path and whether it's critical after leveling; the leveled finish; the resource critical path; the resource links, each with its predecessor, successor, resource, day, lag, what found it and whether it drives; the overloads and the calendar warnings ([schedule-1.schema.json](../schemas/schedule-1.schema.json)).
 
 ```sh
 totalfloat schedule leveling.xer --level --json
@@ -91,7 +107,7 @@ totalfloat schedule leveling.xer --level --json
 
 ## Check a leveled result
 
-`explain --level` says why leveling put an activity where it is. A start leveling delayed names the resource that had no room, the first day it had none, and the work using it that day:
+`explain --level` says why leveling put an activity where it is. A start leveling delayed names the resource that had no room, the first day it had none, the work using it that day, and the work that handed it on, whose dates the chain then follows. Then come the leveled late dates and what set them, through relationships and resource links, and the resource-aware float:
 
 ```sh
 totalfloat explain leveling.xer A2 --level
@@ -104,6 +120,32 @@ A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it
 A1 leveled finish 2026-01-07 17:00: its leveled start and its duration
 A1 leveled start 2026-01-05 08:00: data date
 calendar warning: A2 skips 2026-01-10, a day its calendar Synthetic six-day week works and resource CREW's calendar Synthetic workweek doesn't
+Leveled late dates:
+A2 leveled late start 2026-01-08 08:00: its leveled late finish and its duration
+A2 leveled late finish 2026-01-12 17:00: FS from A3 leveled late start, moved from 2026-01-13 08:00 to working time on calendar 11
+A3 leveled late start 2026-01-13 08:00: its leveled late finish and its duration
+A3 leveled late finish 2026-01-13 17:00: FS from M1 leveled late start
+M1 leveled late start 2026-01-13 17:00: its leveled late finish and its duration
+M1 leveled late finish 2026-01-13 17:00: project finish
+Resource-aware float 0 hours; on the resource critical path; critical after leveling
+```
+
+For A1, the leveled late finish names the resource link:
+
+```sh
+totalfloat explain leveling.xer A1 --level --field leveled_late_finish
+```
+
+```text
+Leveled (resource_limited):
+A1 leveled late finish 2026-01-07 17:00: resource link: it hands resource CREW on to A2, by its leveled late start, moved from 2026-01-08 08:00 to working time on calendar 10
+A2 leveled late start 2026-01-08 08:00: its leveled late finish and its duration
+A2 leveled late finish 2026-01-12 17:00: FS from A3 leveled late start, moved from 2026-01-13 08:00 to working time on calendar 11
+A3 leveled late start 2026-01-13 08:00: its leveled late finish and its duration
+A3 leveled late finish 2026-01-13 17:00: FS from M1 leveled late start
+M1 leveled late start 2026-01-13 17:00: its leveled late finish and its duration
+M1 leveled late finish 2026-01-13 17:00: project finish
+Resource-aware float 0 hours; on the resource critical path; critical after leveling
 ```
 
 `query --usage --level` spreads each resource's remaining units over the leveled dates, so you can see its load week by week:

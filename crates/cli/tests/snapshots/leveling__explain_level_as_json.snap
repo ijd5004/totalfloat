@@ -33,6 +33,9 @@ expression: stdout
             "day": "2026-01-07",
             "using": [
               "A1"
+            ],
+            "handed_on_by": [
+              "A1"
             ]
           }
         },
@@ -92,6 +95,9 @@ expression: stdout
             "day": "2026-01-07",
             "using": [
               "A1"
+            ],
+            "handed_on_by": [
+              "A1"
             ]
           }
         },
@@ -119,8 +125,183 @@ expression: stdout
           }
         }
       ]
+    },
+    {
+      "field": "leveled_late_start",
+      "date": "2026-01-08 08:00",
+      "origin": "project-finish",
+      "total_steps": 6,
+      "steps": [
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_late_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-08 08:00",
+          "text": "A2 leveled late start 2026-01-08 08:00: its leveled late finish and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_late_finish"
+          }
+        },
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-12 17:00",
+          "text": "A2 leveled late finish 2026-01-12 17:00: FS from A3 leveled late start, moved from 2026-01-13 08:00 to working time on calendar 11",
+          "relationship": 901,
+          "cause": {
+            "kind": "relationship",
+            "moved_to_working_time": true,
+            "from": 104,
+            "from_field": "leveled_late_start",
+            "from_role": "successor",
+            "link": "FS",
+            "lag_hours": 0.0,
+            "lag_days": 0.0
+          }
+        },
+        {
+          "activity": 104,
+          "code": "A3",
+          "field": "leveled_late_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 08:00",
+          "text": "A3 leveled late start 2026-01-13 08:00: its leveled late finish and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_late_finish"
+          }
+        },
+        {
+          "activity": 104,
+          "code": "A3",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "A3 leveled late finish 2026-01-13 17:00: FS from M1 leveled late start",
+          "relationship": 902,
+          "cause": {
+            "kind": "relationship",
+            "from": 102,
+            "from_field": "leveled_late_start",
+            "from_role": "successor",
+            "link": "FS",
+            "lag_hours": 0.0,
+            "lag_days": 0.0
+          }
+        },
+        {
+          "activity": 102,
+          "code": "M1",
+          "field": "leveled_late_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "M1 leveled late start 2026-01-13 17:00: its leveled late finish and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_late_finish"
+          }
+        },
+        {
+          "activity": 102,
+          "code": "M1",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "M1 leveled late finish 2026-01-13 17:00: project finish",
+          "cause": {
+            "kind": "project-finish"
+          }
+        }
+      ]
+    },
+    {
+      "field": "leveled_late_finish",
+      "date": "2026-01-12 17:00",
+      "origin": "project-finish",
+      "total_steps": 5,
+      "steps": [
+        {
+          "activity": 103,
+          "code": "A2",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-12 17:00",
+          "text": "A2 leveled late finish 2026-01-12 17:00: FS from A3 leveled late start, moved from 2026-01-13 08:00 to working time on calendar 11",
+          "relationship": 901,
+          "cause": {
+            "kind": "relationship",
+            "moved_to_working_time": true,
+            "from": 104,
+            "from_field": "leveled_late_start",
+            "from_role": "successor",
+            "link": "FS",
+            "lag_hours": 0.0,
+            "lag_days": 0.0
+          }
+        },
+        {
+          "activity": 104,
+          "code": "A3",
+          "field": "leveled_late_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 08:00",
+          "text": "A3 leveled late start 2026-01-13 08:00: its leveled late finish and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_late_finish"
+          }
+        },
+        {
+          "activity": 104,
+          "code": "A3",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "A3 leveled late finish 2026-01-13 17:00: FS from M1 leveled late start",
+          "relationship": 902,
+          "cause": {
+            "kind": "relationship",
+            "from": 102,
+            "from_field": "leveled_late_start",
+            "from_role": "successor",
+            "link": "FS",
+            "lag_hours": 0.0,
+            "lag_days": 0.0
+          }
+        },
+        {
+          "activity": 102,
+          "code": "M1",
+          "field": "leveled_late_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "M1 leveled late start 2026-01-13 17:00: its leveled late finish and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_late_finish"
+          }
+        },
+        {
+          "activity": 102,
+          "code": "M1",
+          "field": "leveled_late_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-13 17:00",
+          "text": "M1 leveled late finish 2026-01-13 17:00: project finish",
+          "cause": {
+            "kind": "project-finish"
+          }
+        }
+      ]
     }
   ],
+  "resource_aware_float_hours": 0.0,
+  "on_resource_critical_path": true,
+  "leveled_critical": true,
   "calendar_warnings": [
     {
       "resource": "CREW",
