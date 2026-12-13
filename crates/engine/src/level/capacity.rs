@@ -216,98 +216,91 @@ pub(crate) fn resource_calendar<'a>(
         .or_else(|| by_id.iter().find_map(|s| s.calendars.get(&calendar)))
 }
 
-/// The most days [`ByDay`] holds in a row; days further out go in a map.
-const SPAN: usize = 1 << 17;
+/// How many days one block of [`ByDay`] holds.
+const BLOCK: usize = 64;
 
-/// Values by day, in a vector from the first day held, which leveling reads
-/// many times for each day. Days that would stretch the vector past
-/// [`SPAN`] days are held in a map.
+/// Values by day, which leveling reads many times for each day: blocks of
+/// [`BLOCK`] days from the first block's first day, each made when a day
+/// in it is first held. Days far apart cost a block each and an empty place
+/// for each block between.
 #[derive(Debug, Clone)]
 struct ByDay<T> {
     first: Option<Date>,
-    values: Vec<Option<T>>,
-    far: BTreeMap<Date, T>,
+    blocks: Vec<Option<Box<[Option<T>; BLOCK]>>>,
 }
 
 impl<T> Default for ByDay<T> {
     fn default() -> Self {
         Self {
             first: None,
-            values: Vec::new(),
-            far: BTreeMap::new(),
+            blocks: Vec::new(),
         }
     }
 }
 
 impl<T: Copy> ByDay<T> {
-    /// Day `day`'s place in the vector, if it has one.
-    fn index(&self, day: Date) -> Option<usize> {
-        let first = self.first?;
-        usize::try_from(day.days_since(first))
-            .ok()
-            .filter(|&index| index < self.values.len())
+    /// Day `day`'s block and place in it, if it falls at or after the first
+    /// day.
+    fn place(&self, day: Date) -> Option<(usize, usize)> {
+        let offset = usize::try_from(day.days_since(self.first?)).ok()?;
+        Some((offset / BLOCK, offset % BLOCK))
     }
 
     /// The value held for `day`.
+    #[inline]
     fn get(&self, day: Date) -> Option<T> {
-        match self.index(day) {
-            Some(index) => self.values[index],
-            None => self.far.get(&day).copied(),
-        }
+        let (block, at) = self.place(day)?;
+        self.blocks.get(block)?.as_ref()?[at]
     }
 
     /// Holds `value` for `day`.
     fn put(&mut self, day: Date, value: T) {
         let first = *self.first.get_or_insert(day);
-        let held = self.values.len();
-        match usize::try_from(day.days_since(first)) {
-            // After the first day: the vector grows to it, within the span.
-            Ok(offset) if offset < SPAN => {
-                if offset >= held {
-                    self.values.resize(offset + 1, None);
-                }
-            }
-            Ok(_) => {}
-            // Before it: room is made at the front, as much again as is held
-            // so days added going back cost little each, within the span.
-            Err(_) => {
-                let back = usize::try_from(first.days_since(day)).unwrap_or(usize::MAX);
-                if back.saturating_add(held) <= SPAN {
-                    let more = back.max(held).min(SPAN - held);
-                    if let Some(new_first) = i32::try_from(more)
-                        .ok()
-                        .and_then(|more| first.checked_add_days(-more))
-                    {
-                        self.values.splice(0..0, std::iter::repeat_n(None, more));
-                        self.first = Some(new_first);
-                    }
+        if day < first {
+            // Blocks are added in front, as many again as there are, so days
+            // added going back cost little each.
+            let back = usize::try_from(first.days_since(day)).unwrap_or(0);
+            let more = back.div_ceil(BLOCK).max(self.blocks.len());
+            let new_first = i32::try_from(more * BLOCK)
+                .ok()
+                .and_then(|days| first.checked_add_days(-days));
+            if let Some(new_first) = new_first {
+                self.blocks
+                    .splice(0..0, std::iter::repeat_with(|| None).take(more));
+                self.first = Some(new_first);
+            } else {
+                // So near the civil range's start that whole blocks can't go
+                // in front: the days held are laid out again from `day`.
+                let held: Vec<(Date, T)> = self.days().collect();
+                *self = Self::default();
+                self.first = Some(day);
+                for (held_day, held_value) in held {
+                    self.put(held_day, held_value);
                 }
             }
         }
-        match self.index(day) {
-            Some(index) => self.values[index] = Some(value),
-            None => {
-                self.far.insert(day, value);
-            }
+        let Some((block, at)) = self.place(day) else {
+            return;
+        };
+        if self.blocks.len() <= block {
+            self.blocks.resize_with(block + 1, || None);
         }
+        self.blocks[block].get_or_insert_with(|| Box::new([None; BLOCK]))[at] = Some(value);
     }
 
     /// The days held and their values, in day order.
-    #[cfg(test)]
-    fn iter(&self) -> impl Iterator<Item = (Date, T)> + '_ {
-        let mut all: Vec<(Date, T)> = self
-            .values
+    fn days(&self) -> impl Iterator<Item = (Date, T)> + '_ {
+        let first = self.first;
+        self.blocks
             .iter()
             .enumerate()
-            .filter_map(|(index, value)| {
-                let first = self.first?;
-                let day = first.checked_add_days(i32::try_from(index).ok()?)?;
-                Some((day, (*value)?))
+            .filter_map(|(block, values)| Some((block, values.as_ref()?)))
+            .flat_map(move |(block, values)| {
+                values.iter().enumerate().filter_map(move |(at, value)| {
+                    let offset = i32::try_from(block * BLOCK + at).ok()?;
+                    Some((first?.checked_add_days(offset)?, (*value)?))
+                })
             })
-            .chain(self.far.iter().map(|(&day, &value)| (day, value)))
-            .collect();
-        all.sort_by_key(|&(day, _)| day);
-        all.into_iter()
     }
 }
 
@@ -530,7 +523,7 @@ impl Profile {
     pub fn days(&self) -> impl Iterator<Item = (ResourceId, Date, f64)> + '_ {
         self.placed
             .iter()
-            .flat_map(|(&r, days)| days.iter().map(move |(d, u)| (r, d, u)))
+            .flat_map(|(&r, days)| days.days().map(move |(d, u)| (r, d, u)))
     }
 
     /// Whether `demand` fits (TF-043, item 12): on every day of it, every

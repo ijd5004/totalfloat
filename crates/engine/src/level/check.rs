@@ -100,28 +100,16 @@ pub(super) fn check(
         }
     }
     order.sort_unstable();
+    let (mut links, mut bounds) = (Vec::new(), Bounds::new());
+    if order.is_empty() {
+        return Ok((links, bounds));
+    }
     // Each link the check adds runs from work that finishes by the time the
     // other starts, so with the graph in leveled-date order it seldom needs
     // the graph reordered.
     graph.reorder(|(u, i)| placing.dates[u][i].as_ref().map(|d| (d.start, d.finish)));
-    let (mut links, mut bounds) = (Vec::new(), Bounds::new());
-    // Every walk begins on the day of a checked activity's leveled start.
-    let first = order
-        .iter()
-        .filter_map(|&(_, _, u, i)| placing.dates[u][i].as_ref())
-        .map(|d| d.start.date())
-        .min();
-    let Some(first) = first else {
-        return Ok((links, bounds));
-    };
-    let mut table = Table {
-        profile: placing.profile,
-        first,
-        places: BTreeMap::new(),
-        days: Vec::new(),
-    };
     for (_, _, u, i) in order {
-        let (found, bound) = check_one(placing, (u, i), passed, (&mut table, pool), graph)?;
+        let (found, bound) = check_one(placing, (u, i), passed, pool, graph)?;
         links.extend(found);
         if !bound.is_empty() {
             bounds.insert((u, i), bound);
@@ -135,7 +123,7 @@ fn check_one(
     placing: &Placing<'_, '_, '_>,
     (u, i): (usize, usize),
     passed: &Passed<'_>,
-    (table, pool): (&mut Table<'_>, &mut Pool<'_>),
+    pool: &mut Pool<'_>,
     graph: &mut LinkGraph,
 ) -> Result<(Vec<Found>, Vec<Bound>), EngineError> {
     let ctx = &placing.units[u].ctx;
@@ -176,7 +164,6 @@ fn check_one(
     };
     let mut look = Look {
         without: &without,
-        table,
         pool,
     };
     // Only an activity with room where it is is checked. Its demand there
@@ -432,56 +419,13 @@ impl Without<'_> {
     }
 }
 
-/// The demand placed on a resource on a day, and its limit there.
+/// The demand placed on a resource on a day, less the checked activity's
+/// own, and the resource's limit there.
 type Known = (f64, Option<f64>);
 
-/// The demand placed on each resource by day, and its limit, looked up once
-/// in the whole check: neither changes while it runs.
-struct Table<'t> {
-    profile: &'t Profile,
-    /// The first day held; days before it are looked up each time.
-    first: Date,
-    /// Each resource's place in `days`.
-    places: BTreeMap<ResourceId, usize>,
-    /// By resource place and day from `first`.
-    days: Vec<Vec<Option<Known>>>,
-}
-
-impl Table<'_> {
-    /// The resource's place in the table.
-    fn place(&mut self, resource: ResourceId) -> usize {
-        let next = self.places.len();
-        let place = *self.places.entry(resource).or_insert(next);
-        if place == next {
-            self.days.push(Vec::new());
-        }
-        place
-    }
-
-    /// The demand placed on the resource at `place` on `day`, and its
-    /// limit there.
-    fn get(
-        &mut self,
-        (place, resource, day): (usize, ResourceId, Date),
-        pool: &mut Pool<'_>,
-    ) -> (f64, Option<f64>) {
-        let profile = self.profile;
-        let look = |pool: &mut Pool<'_>| (profile.on(resource, day), pool.limit(resource, day));
-        let Ok(offset) = usize::try_from(day.days_since(self.first)) else {
-            return look(pool);
-        };
-        let row = &mut self.days[place];
-        if row.len() <= offset {
-            row.resize(offset + 1, None);
-        }
-        *row[offset].get_or_insert_with(|| look(pool))
-    }
-}
-
 /// What a search of one activity's float looks room up in.
-struct Look<'l, 't, 'p> {
+struct Look<'l, 'p> {
     without: &'l Without<'l>,
-    table: &'l mut Table<'t>,
     pool: &'l mut Pool<'p>,
 }
 
@@ -503,7 +447,7 @@ fn midnight(day: Date) -> Result<DateTime, EngineError> {
 fn first_misfit(
     walk: &mut Walk<'_, '_>,
     x0: i64,
-    look: &mut Look<'_, '_, '_>,
+    look: &mut Look<'_, '_>,
 ) -> Result<Option<i64>, EngineError> {
     let last = walk.last;
     // The starts tried so far run up to this one.
@@ -548,8 +492,6 @@ struct Walk<'w, 'm> {
     /// most more per minute of the day's work, from each shape's steepest
     /// part, and all its units.
     steepest: Vec<(ResourceId, f64, f64, f64)>,
-    /// Each of those resources' place in the [`Table`], once looked up.
-    places: Vec<Option<usize>>,
     /// The work time from `origin` to the end of each day walked, and the
     /// day.
     ends: Vec<i64>,
@@ -557,7 +499,7 @@ struct Walk<'w, 'm> {
     /// By day from the origin's and resource slot, the demand placed with
     /// the activity's own taken off, and the resource's limit, which stay as
     /// they are while one activity is checked.
-    placed: Vec<Option<(f64, Option<f64>)>>,
+    placed: Vec<Option<Known>>,
     /// The activity's own demand, by day from the origin's and resource
     /// slot, as the demand placed holds it.
     own: Vec<f64>,
@@ -618,7 +560,6 @@ impl<'w, 'm> Walk<'w, 'm> {
         knots.sort_by(f64::total_cmp);
         knots.dedup();
         let sums = vec![0.0; steepest.len()];
-        let places = vec![None; steepest.len()];
         Ok(Self {
             mover,
             origin,
@@ -628,7 +569,6 @@ impl<'w, 'm> Walk<'w, 'm> {
             shapes,
             slots,
             steepest,
-            places,
             ends: Vec::new(),
             days: Vec::new(),
             placed: Vec::new(),
@@ -697,11 +637,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     /// activity's own taken off, and the resource's limit there, looked up
     /// once in the check. Day `index` must be walked.
     #[inline]
-    fn placed(
-        &mut self,
-        (index, slot): (usize, usize),
-        look: &mut Look<'_, '_, '_>,
-    ) -> (f64, Option<f64>) {
+    fn placed(&mut self, (index, slot): (usize, usize), look: &mut Look<'_, '_>) -> Known {
         let at = index * self.steepest.len() + slot;
         if let Some(&Some(known)) = self.placed.get(at) {
             return known;
@@ -710,18 +646,16 @@ impl<'w, 'm> Walk<'w, 'm> {
     }
 
     /// [`Self::placed`], looked up and kept.
-    fn look_up(
-        &mut self,
-        (index, slot): (usize, usize),
-        look: &mut Look<'_, '_, '_>,
-    ) -> (f64, Option<f64>) {
+    fn look_up(&mut self, (index, slot): (usize, usize), look: &mut Look<'_, '_>) -> Known {
         let at = index * self.steepest.len() + slot;
         if self.placed.len() <= at {
             self.placed.resize(at + 1, None);
         }
         let (resource, day) = (self.steepest[slot].0, self.days[index]);
-        let place = *self.places[slot].get_or_insert_with(|| look.table.place(resource));
-        let (on, limit) = look.table.get((place, resource, day), look.pool);
+        let (on, limit) = (
+            look.without.profile.on(resource, day),
+            look.pool.limit(resource, day),
+        );
         // As `Without::less_own` gives it, from the activity's own demand
         // by day, kept in the walk.
         let own = self.own.get(at).copied().unwrap_or(0.0);
@@ -740,7 +674,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     /// beside `without`. A day with no work can't. Kept for the search: a
     /// day that can't lack room has room for any start.
     #[inline]
-    fn short(&mut self, index: usize, look: &mut Look<'_, '_, '_>) -> bool {
+    fn short(&mut self, index: usize, look: &mut Look<'_, '_>) -> bool {
         if let Some(&Some(known)) = self.shorts.get(index) {
             return known;
         }
@@ -748,7 +682,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     }
 
     /// [`Self::short`], worked out and kept.
-    fn work_out_short(&mut self, index: usize, look: &mut Look<'_, '_, '_>) -> bool {
+    fn work_out_short(&mut self, index: usize, look: &mut Look<'_, '_>) -> bool {
         let before = index.checked_sub(1).map_or(0, |b| self.ends[b]);
         let work = self.ends[index] - before;
         let short = work > 0 && self.could_lack(index, work, look);
@@ -760,7 +694,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     }
 
     /// Whether day `index`, with `work` minutes of work, could lack room.
-    fn could_lack(&mut self, index: usize, work: i64, look: &mut Look<'_, '_, '_>) -> bool {
+    fn could_lack(&mut self, index: usize, work: i64, look: &mut Look<'_, '_>) -> bool {
         #[allow(
             clippy::cast_precision_loss,
             reason = "work minutes stay far below 2^52"
@@ -779,7 +713,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     fn search(
         &mut self,
         (low, high): (i64, i64),
-        look: &mut Look<'_, '_, '_>,
+        look: &mut Look<'_, '_>,
     ) -> Result<Option<i64>, EngineError> {
         let breaks = self.breakpoints((low, high))?;
         let mut a = low - 1;
@@ -829,7 +763,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     /// ([`Self::short`]) are checked, since the others have room for any
     /// start, and its units on each are worked out by [`Self::units`],
     /// with no calendar to consult and no demand to build.
-    fn fits(&mut self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+    fn fits(&mut self, x: i64, look: &mut Look<'_, '_>) -> Result<bool, EngineError> {
         if self.duration <= 0 {
             return self.fits_spread(x, look);
         }
@@ -841,7 +775,7 @@ impl<'w, 'm> Walk<'w, 'm> {
     }
 
     /// [`Self::fits`] for an activity with a duration, day by day.
-    fn fits_by_day(&mut self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+    fn fits_by_day(&mut self, x: i64, look: &mut Look<'_, '_>) -> Result<bool, EngineError> {
         let (begins, ends) = self.span(x)?;
         let first = self.mover.data_date.map(DateTime::date);
         for index in begins..=ends {
@@ -939,7 +873,7 @@ impl<'w, 'm> Walk<'w, 'm> {
 
     /// [`Self::fits`], from the demand spread at the start: what it works
     /// out for a task with no duration, and what it is tested against.
-    fn fits_spread(&self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+    fn fits_spread(&self, x: i64, look: &mut Look<'_, '_>) -> Result<bool, EngineError> {
         let demand = self.mover.demand(self.at(x)?)?;
         Ok(look.without.fits(&demand, look.pool).is_ok())
     }

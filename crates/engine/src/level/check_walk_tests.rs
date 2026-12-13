@@ -132,13 +132,7 @@ proptest! {
             }
         }
         let without = Without { own: &own, profile: &profile };
-        let mut table = Table {
-            profile: &profile,
-            first: start.date(),
-            places: BTreeMap::new(),
-            days: Vec::new(),
-        };
-        let mut look = Look { without: &without, table: &mut table, pool: &mut pool };
+        let mut look = Look { without: &without, pool: &mut pool };
         let origin = midnight(start.date()).unwrap();
         let x0 = calendar.work_between(origin, start).get();
         let mut walk = Walk::new(&mover, origin, x0 + 60 * 60).unwrap();
