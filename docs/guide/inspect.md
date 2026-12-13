@@ -6,12 +6,13 @@
 totalfloat inspect plant.xer
 ```
 
-```text
-plant.xer (8227 bytes, windows-1252, CRLF)
+```text unchecked
+plant.xer (8268 bytes, windows-1252, CRLF)
 XER version 23.12, exported 2026-01-01
 
 projects (1):
   1 rel-fs-positive "rel-fs-positive": data date 2026-01-12 08:00; 2 activities, 1 relationship, 1 WBS node
+    status: 2 not started, 0 in progress, 0 completed
     options: retained-logic; lag calendar predecessor; finish float; critical total-float<=0h
 ```
 

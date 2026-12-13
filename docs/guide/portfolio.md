@@ -71,7 +71,7 @@ A resource in two files is one resource when its short name (its Resource ID in 
 
 ## In the app
 
-```text
+```text unchecked
 totalfloat serve plan.portfolio.toml
 ```
 
