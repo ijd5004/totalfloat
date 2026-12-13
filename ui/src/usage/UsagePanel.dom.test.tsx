@@ -110,6 +110,13 @@ describe("the usage panel", () => {
     await settle();
     expect(asked.at(-1)).toEqual({ resource: "CREW", by: "week" });
     expect(container.querySelector(".usage-leveled")).toBeNull();
+    // A resource typed in another case is asked again as typed, on the same schedule.
+    fireEvent.change(screen.getByLabelText("Resource"), { target: { value: "crew" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await settle();
+    rerender(<UsagePanel {...props} leveling="time_limited" />);
+    await settle();
+    expect(asked.at(-1)).toEqual({ resource: "crew", by: "week", level: "time_limited" });
   });
 
   it("asks again when the schedule shown changes", async () => {

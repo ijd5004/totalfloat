@@ -200,7 +200,7 @@ describe("a leveled explanation", () => {
   it("says when time-limited leveling put it over a limit at its latest start", () => {
     const step = { activity: 1, code: "A1", field: "leveled_start", date: null, text: "", cause: { kind: "late-start-reached", resource: "CREW", day: "2026-01-05" } } as never;
     expect(because(step, String)).toBe(
-      "It found no room before its latest start, so time-limited leveling starts it there, and CREW goes over its limit on 05 Jan 26.",
+      "It found no room for its work up to its latest start, so time-limited leveling placed it anyway, with CREW over its limit on 05 Jan 26.",
     );
   });
 

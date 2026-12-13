@@ -162,7 +162,7 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
     }
     case "late-start-reached": {
       const resource = cause.resource ?? "a resource";
-      return `It found no room before its latest start, so time-limited leveling starts it there, and ${resource} goes over its limit on ${readable(cause.day, false)}.`;
+      return `It found no room for its work up to its latest start, so time-limited leveling placed it anyway, with ${resource} over its limit on ${readable(cause.day, false)}.`;
     }
     default:
       return step.text;

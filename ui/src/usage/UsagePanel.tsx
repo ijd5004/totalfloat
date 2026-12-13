@@ -78,10 +78,14 @@ export function UsagePanel({ api, resources, head, leveling = "off", onClose, li
   // A changed schedule: what was asked, again, if the schedule has that
   // resource. Otherwise the panel starts over from the new list.
   const started = useRef(false);
+  const headWas = useRef(head);
   useEffect(() => {
     const last = active.current;
+    // Only a new schedule can lose the resource; leveling turned on or off asks again as it was.
+    const moved = headWas.current !== head;
+    headWas.current = head;
     if (started.current && last) {
-      if (resources.length > 0 && !resources.some((r) => r.short_name === last.resource)) {
+      if (moved && resources.length > 0 && !resources.some((r) => r.short_name === last.resource)) {
         asked.current++;
         active.current = null;
         setTyped(null);

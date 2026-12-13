@@ -175,6 +175,18 @@ export interface Bar {
 
 const usable = (x: number) => Number.isFinite(x);
 
+/**
+ * Where a task's plain bar sits in a row of height `h`: the row less its
+ * padding, or while leveling is on (`split`), the top half, the leveled bar
+ * taking the bottom half.
+ */
+function barBox(h: number, split: boolean): { top: number; height: number } {
+  const pad = Math.max(3, Math.round(h * 0.25));
+  if (!split) return { top: pad, height: h - 2 * pad };
+  const inset = Math.max(2, pad - 3);
+  return { top: inset, height: Math.floor((h - 2 * inset) / 2) - 1 };
+}
+
 /** The pieces of activity `i`'s bar, all from dates the server sent. */
 export function barOf(rows: Rows, times: Times, i: number, scale: Scale, dataDate: number | undefined): Bar {
   const critical = rows.critical[i] === true;
@@ -347,8 +359,9 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     // While leveling is on, the plain bar takes the row's top half and the
     // leveled bar its bottom half, so a delay shows as the two pulling apart.
     const split = p.leveling === true;
-    const barTop = split ? y + Math.max(2, pad - 3) : y + pad;
-    const barHeight = split ? Math.floor((h - 2 * Math.max(2, pad - 3)) / 2) - 1 : h - 2 * pad;
+    const box = barBox(h, split);
+    const barTop = y + box.top;
+    const barHeight = box.height;
     if (bar.float && !split) {
       ctx.fillStyle = colours.float;
       const [a, b] = bar.float;
@@ -418,6 +431,9 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
 function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, logic: Logic, first: number, last: number): Drawn {
   const { rows, arranged, times, scale, top, left, height, rowHeight: h } = p;
   const drawn: Drawn = { lines: [], arrows: [], bars: [] };
+  // Lines meet the plain bar's middle, which is the row's top half while leveling is on.
+  const box = barBox(h, p.leveling === true);
+  const middle = p.leveling === true ? box.top + box.height / 2 : h / 2;
   const ids: number[] = [];
   if (logic.mode === "selected") {
     if (logic.selected !== null) ids.push(logic.selected);
@@ -439,7 +455,7 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
     if (line === undefined || i === undefined || i < 0 || rows.id[i] !== id) return null;
     const bar = barOf(rows, times, i, scale, p.dataDates.get(rows.project[i] ?? -1));
     const ends = endsOf(bar);
-    return ends ? { left: ends.left - left, right: ends.right - left, y: line * h - top + h / 2 } : null;
+    return ends ? { left: ends.left - left, right: ends.right - left, y: line * h - top + middle } : null;
   };
   for (const id of ids) {
     for (const k of index.get(id) ?? []) {
