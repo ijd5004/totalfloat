@@ -455,7 +455,9 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
     if (line === undefined || i === undefined || i < 0 || rows.id[i] !== id) return null;
     const bar = barOf(rows, times, i, scale, p.dataDates.get(rows.project[i] ?? -1));
     const ends = endsOf(bar);
-    return ends ? { left: ends.left - left, right: ends.right - left, y: line * h - top + middle } : null;
+    // A milestone stays centred in its row.
+    const y = line * h - top + (bar.kind === "milestone" ? h / 2 : middle);
+    return ends ? { left: ends.left - left, right: ends.right - left, y } : null;
   };
   for (const id of ids) {
     for (const k of index.get(id) ?? []) {
