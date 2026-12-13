@@ -9,7 +9,7 @@ use super::{
 use std::collections::BTreeMap;
 use totalfloat_model::{
     ActivityId, ActivityStatus, ConstraintType, Minutes, OutOfSequenceMode, ProjectId,
-    Relationship, Schedule, ScheduleOptions,
+    Relationship, RelationshipId, Schedule, ScheduleOptions,
 };
 
 /// Whether a link's other end stands in with a date, or the link is one the
@@ -287,7 +287,19 @@ impl Context<'_> {
     }
 
     /// Limits late dates on work that hasn't finished.
-    pub(super) fn late_external(&self, i: usize, mut best: Dates) -> Result<Dates, EngineError> {
+    pub(super) fn late_external(&self, i: usize, best: Dates) -> Result<Dates, EngineError> {
+        let mut best = self.late_external_date(i, best)?;
+        for (_, candidate) in self.late_external_links(i)? {
+            if candidate.start < best.start {
+                best = candidate;
+            }
+        }
+        Ok(best)
+    }
+
+    /// Limits late dates on work that hasn't finished by its stored external
+    /// late finish.
+    pub(super) fn late_external_date(&self, i: usize, best: Dates) -> Result<Dates, EngineError> {
         let a = self.graph.activities[i];
         if a.status == ActivityStatus::Completed {
             return Ok(best);
@@ -296,8 +308,22 @@ impl Context<'_> {
             let cause = DateProvenance::ExternalDate { date };
             let candidate = self.backward(i, date, true, cause)?;
             if candidate.start < best.start {
-                best = candidate;
+                return Ok(candidate);
             }
+        }
+        Ok(best)
+    }
+
+    /// Where each link to another project holds back unfinished work, with
+    /// the link's ID.
+    pub(super) fn late_external_links(
+        &self,
+        i: usize,
+    ) -> Result<Vec<(RelationshipId, Dates)>, EngineError> {
+        let a = self.graph.activities[i];
+        let mut candidates = Vec::new();
+        if a.status == ActivityStatus::Completed {
+            return Ok(candidates);
         }
         for &edge in self.graph.external_from.get(&a.id).into_iter().flatten() {
             let succ = self.other(edge.successor)?;
@@ -323,11 +349,8 @@ impl Context<'_> {
             };
             let lag_calendar = self.options.lag_calendar;
             let cause = relationship(edge, lag, false, from_date, lag_calendar);
-            let candidate = self.backward(i, bound, pred_finish, cause)?;
-            if candidate.start < best.start {
-                best = candidate;
-            }
+            candidates.push((edge.id, self.backward(i, bound, pred_finish, cause)?));
         }
-        Ok(best)
+        Ok(candidates)
     }
 }

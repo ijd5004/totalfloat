@@ -131,7 +131,9 @@ fn late_one(
     } else {
         ctx.to_project_end(i, end, ctx.finish_cause.clone())?
     };
-    let mut winner = false;
+    // Every relationship, in this project or to another, with the lowest ID
+    // first where they give the same date (TF-014, item 11).
+    let mut relationships = ctx.late_external_links(i)?;
     for &e in &ctx.graph.outgoing[i] {
         if !ctx.limits_predecessor(e) {
             continue;
@@ -141,12 +143,16 @@ fn late_one(
             .as_ref()
             .ok_or(EngineError::InvalidInput("invalid reverse order"))?;
         let candidate = ctx.late_link(e, successor, false, Inverse::AsSpelled)?;
-        if candidate.start < best.start || (candidate.start == best.start && !winner) {
-            best = candidate;
-            winner = true;
-        }
+        relationships.push((ctx.graph.edges[e].id, candidate));
     }
-    best = ctx.late_external(i, best)?;
+    if let Some((_, candidate)) = relationships
+        .into_iter()
+        .min_by_key(|(id, dates)| (dates.start, *id))
+        .filter(|(_, dates)| dates.start <= best.start)
+    {
+        best = candidate;
+    }
+    best = ctx.late_external_date(i, best)?;
     let calendar = ctx
         .level
         .as_ref()

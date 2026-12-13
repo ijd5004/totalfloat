@@ -4,7 +4,9 @@
 
 use super::fixture::*;
 use super::link_tests::{kim, uses_resource};
-use super::tests::{any_network, build, crewed, level, level_with, store, two_projects};
+use super::tests::{
+    any_network, build, crewed, cross_link, level, level_with, store, store_with, two_projects,
+};
 use crate::{DateField, DateProvenance, ScheduleResult};
 use proptest::prelude::*;
 use totalfloat_model::{
@@ -310,4 +312,33 @@ fn a_wbs_summary_with_nothing_to_span() {
     let r = level(&s).unwrap();
     assert_eq!(late(&r, 3).1, at("2026-01-06 16:00"));
     assert_eq!(float(&r, 3), 8);
+}
+
+/// TF-043, item 27, with TF-014 item 11: among relationships that give the
+/// same leveled late date, the lowest ID is the cause, whether it runs to
+/// another project or not.
+#[test]
+fn equal_relationships_record_the_lowest_id_across_projects() {
+    let mut p1 = project();
+    task(&mut p1, 1, 8);
+    task(&mut p1, 2, 8);
+    link(&mut p1, 5, 1, 2, FS, 0);
+    store(&mut p1);
+    let mut p2 = project_with_id(2);
+    task(&mut p2, 101, 8);
+    cross_link(&mut p2, 1, (1, 1), 101);
+    store_with(&mut p2, &[p1.clone()]);
+    // Project 1 holds the link too, as a file of both projects does.
+    let mut shared = p2.relationships[&totalfloat_model::RelationshipId(1)].clone();
+    shared.successor_project = p2.project.id;
+    p1.relationships.insert(shared.id, shared);
+    store_with(&mut p1, &[p2.clone()]);
+    let r1 = level_with(&p1, &[p1.clone(), p2.clone()]);
+    assert!(matches!(
+        why_late(&r1, 1),
+        DateProvenance::Relationship {
+            from: ActivityId(101),
+            ..
+        }
+    ));
 }
