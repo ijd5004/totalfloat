@@ -1186,7 +1186,7 @@ fn a_link_between_projects_carries_a_delay() {
 }
 
 /// [`store`] for a project linked to others.
-fn store_with(s: &mut Schedule, others: &[Schedule]) {
+pub(super) fn store_with(s: &mut Schedule, others: &[Schedule]) {
     let r = crate::schedule_with_projects(s, &s.project.options, others).unwrap();
     for (id, a) in &mut s.activities {
         a.stored = r.activities[id].values.clone();

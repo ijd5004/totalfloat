@@ -94,6 +94,20 @@ impl Context<'_> {
             _ => self.calendar_at(i),
         }
     }
+    /// The calendar activity `i`'s late dates are worked out on: the one it
+    /// works on, or, in the backward pass over leveled dates, its leveling
+    /// calendar (TF-043, item 23). Lags keep [`Self::calendar_at`].
+    fn late_calendar(&self, i: usize) -> Result<&WorkCalendar, EngineError> {
+        match &self.level {
+            // Finished work keeps its own calendar, as in placement.
+            Some(level)
+                if level.late && self.graph.activities[i].status != ActivityStatus::Completed =>
+            {
+                Ok(level.calendar(i))
+            }
+            _ => self.calendar_at(i),
+        }
+    }
     /// The calendar activity `i` of the graph works on: [`Self::works_on`]
     /// without looking it up.
     pub(super) fn calendar_at(&self, i: usize) -> Result<&WorkCalendar, EngineError> {
@@ -176,7 +190,7 @@ impl Context<'_> {
         finish_bound: bool,
     ) -> Result<(DateTime, DateTime), EngineError> {
         let a = self.graph.activities[i];
-        let c = self.calendar_at(i)?;
+        let c = self.late_calendar(i)?;
         let d = self.durations[i];
         let shape = Shape::of(a, d);
         let spot = c.spot(bound);
@@ -238,7 +252,7 @@ impl Context<'_> {
         end: DateTime,
         cause: DateProvenance,
     ) -> Result<Dates, EngineError> {
-        let c = self.calendar_at(i)?;
+        let c = self.late_calendar(i)?;
         let mut dates = self.backward(i, end, true, cause.clone())?;
         if dates.finish < end && c.is_work(end) && c.work_between(dates.finish, end).get() == 0 {
             dates.finish = end;

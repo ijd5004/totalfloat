@@ -38,7 +38,12 @@ fn links(r: &ScheduleResult) -> Vec<(u64, u64, u64, Date, i64)> {
 }
 
 /// A task of `hours` on `resource` at `per_hour` units an hour.
-fn uses_resource(s: &mut Schedule, id: u64, hours: i64, (resource, per_hour): (u64, f64)) {
+pub(super) fn uses_resource(
+    s: &mut Schedule,
+    id: u64,
+    hours: i64,
+    (resource, per_hour): (u64, f64),
+) {
     task(s, id, hours);
     #[allow(clippy::cast_precision_loss, reason = "small numbers")]
     assign(s, id, id, Some(resource), hours as f64 * per_hour);
@@ -48,7 +53,7 @@ fn uses_resource(s: &mut Schedule, id: u64, hours: i64, (resource, per_hour): (u
 /// eight-hour day: resource 1 (Kim's type A) has a limit of two, resource 2
 /// (type B) one, and each activity uses one unit an hour of the resource it
 /// names. Activities 1 to 7 are Kim's A to G.
-fn kim() -> Schedule {
+pub(super) fn kim() -> Schedule {
     let mut s = project();
     resource(&mut s, 1, Some(FIVE_DAY), Some(2.0));
     resource(&mut s, 2, Some(FIVE_DAY), Some(1.0));

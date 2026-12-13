@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Dates, Places, Setup, Unit, Users, mover};
 use crate::EngineError;
-use crate::level::capacity::{NONE, Pool, Profile, demand, rounded};
+use crate::level::capacity::{NONE, Pool, Profile, demand, rounded, within};
 use crate::level::{ResourceLink, ResourceLinkSource};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{Date, DateTime, Minutes, ResourceId};
@@ -65,6 +65,35 @@ impl LinkGraph {
         }
         graph.order = graph.sorted();
         graph
+    }
+
+    /// Every activity, by unit and graph index, each after every activity it
+    /// links to, leaving out links from activities `cut` picks, if the links
+    /// left don't loop.
+    pub fn backward(&self, cut: impl Fn((usize, usize)) -> bool) -> Option<Vec<(usize, usize)>> {
+        let count = self.successors.len();
+        let place = |n: usize| {
+            let u = self.offsets.partition_point(|&o| o <= n) - 1;
+            (u, n - self.offsets[u])
+        };
+        let cut: Vec<bool> = (0..count).map(|n| cut(place(n))).collect();
+        let mut waiting: Vec<usize> = (0..count)
+            .map(|n| if cut[n] { 0 } else { self.successors[n].len() })
+            .collect();
+        let mut ready: Vec<usize> = (0..count).rev().filter(|&n| waiting[n] == 0).collect();
+        let mut order = Vec::with_capacity(count);
+        while let Some(n) = ready.pop() {
+            order.push(place(n));
+            for &p in &self.predecessors[n] {
+                if !cut[p] {
+                    waiting[p] -= 1;
+                    if waiting[p] == 0 {
+                        ready.push(p);
+                    }
+                }
+            }
+        }
+        (order.len() == count).then_some(order)
     }
 
     /// The node of activity `i` of unit `u`.
@@ -257,10 +286,7 @@ fn room(
 ) -> bool {
     own.iter().all(|(&day, &units)| {
         let placed = profile.on(resource, day) + moved.get(&day).copied().unwrap_or(0.0);
-        units.abs() <= NONE
-            || pool
-                .limit(resource, day)
-                .is_none_or(|limit| rounded(placed + units) <= rounded(limit))
+        units.abs() <= NONE || within(placed, units, pool.limit(resource, day))
     })
 }
 

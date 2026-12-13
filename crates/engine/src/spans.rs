@@ -96,7 +96,9 @@ impl Context<'_> {
         dates: &[Option<Dates>],
         pass: Pass,
     ) -> Result<Dates, EngineError> {
-        let c = self.calendar(self.works_on(self.graph.activities[i]))?;
+        // Its own calendar, or its leveling calendar in the backward pass over
+        // leveled dates (TF-043, item 23).
+        let c = self.late_calendar(i)?;
         let (start, finish) = self.neighbors(i, dates)?;
         let (start, finish) = match pass {
             Pass::Forward { floor } => {
@@ -289,6 +291,50 @@ impl Context<'_> {
         for (i, a) in self.graph.activities.iter().enumerate() {
             if a.activity_type == ActivityType::WbsSummary {
                 leveled[i] = Some(self.summary(i, leveled).unwrap_or_else(|| plain[i].clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Context<'_> {
+    /// Measures every span activity's leveled late dates from those of the
+    /// work it spans, by the backward-pass items of TF-027
+    /// (`docs/rules/TF-043-resource-leveling.md`, item 23), level of effort
+    /// first, counting back from `end` without a must-finish-by date. `late`
+    /// holds the other activities' leveled late dates and gets the spans'. A
+    /// summary with nothing to span keeps the dates the pass gave it.
+    pub(super) fn measure_leveled_late_spans(
+        &self,
+        late: &mut [Option<Dates>],
+        end: DateTime,
+    ) -> Result<(), EngineError> {
+        let deadline = self.input.project.must_finish_by.unwrap_or(end);
+        // Spans read only the work they span, as in the plain pass.
+        let mut known: Vec<Option<Dates>> = self
+            .graph
+            .activities
+            .iter()
+            .zip(late.iter())
+            .map(|(a, d)| d.clone().filter(|_| !is_span(a)))
+            .collect();
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type == ActivityType::LevelOfEffort {
+                let mut dates =
+                    self.level_of_effort(i, &known, Pass::Backward { end: deadline })?;
+                if a.status == ActivityStatus::Completed {
+                    dates.start = dates.finish;
+                    dates.start_cause = dates.finish_cause.clone();
+                }
+                known[i] = Some(dates.clone());
+                late[i] = Some(dates);
+            }
+        }
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type == ActivityType::WbsSummary
+                && let Some(dates) = self.summary(i, &known)
+            {
+                late[i] = Some(dates);
             }
         }
         Ok(())

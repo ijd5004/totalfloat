@@ -61,6 +61,19 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
             "file {index}: a leveled start for every activity"
         );
         assert_eq!(activity.values, plain.activities[id].values);
+        // Every leveled late date has a cause, and unfinished work has
+        // resource-aware float (TF-043, item 23).
+        for field in [DateField::LeveledLateStart, DateField::LeveledLateFinish] {
+            assert!(
+                activity.date(field).is_some() && activity.provenance.contains_key(&field),
+                "file {index}: a leveled late date missing, or with no cause"
+            );
+        }
+        assert_eq!(
+            activity.resource_aware_float.is_some(),
+            a.status != ActivityStatus::Completed,
+            "file {index}: resource-aware float on unfinished work only"
+        );
         if movable {
             assert!(
                 activity.leveled_start >= activity.values.early_start,
@@ -97,7 +110,12 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
     // Every leveled date records what set it (TF-043, item 18); a sample
     // is explained, since a long project's chains are long.
     for &id in result.activities.keys().take(EXPLAINED) {
-        for field in [DateField::LeveledStart, DateField::LeveledFinish] {
+        for field in [
+            DateField::LeveledStart,
+            DateField::LeveledFinish,
+            DateField::LeveledLateStart,
+            DateField::LeveledLateFinish,
+        ] {
             let explained = totalfloat_engine::explain(project, result, id, field);
             // A chain ends at what started it, never inside an activity.
             assert!(
@@ -212,10 +230,21 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
                     Ok(result) => {
                         *leveled.entry(format!("{leveling:?}")).or_default() += 1;
                         check(index, &project, &plain, &result);
+                        let by_links = result
+                            .activities
+                            .values()
+                            .filter(|a| {
+                                a.provenance
+                                    .get(&DateField::LeveledLateFinish)
+                                    .is_some_and(|p| {
+                                        matches!(p.driver(), DateProvenance::ResourceLink { .. })
+                                    })
+                            })
+                            .count();
                         let report = result.leveling.unwrap_or_default();
                         eprintln!(
                             "file {index}: {leveling:?} leveled {} activities in {took:.1?}, \
-                             {} resource days over, {} calendar warnings, {} resource links",
+                             {} resource days over, {} calendar warnings, {} resource links setting {by_links} late finishes",
                             result.activities.len(),
                             report.overloads.len(),
                             report.warnings.len(),

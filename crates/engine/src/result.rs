@@ -72,6 +72,18 @@ pub struct ActivityResult {
     /// late finish (TF-043, item 17). `None` when leveling is off, and for
     /// finished work.
     pub level_float: Option<Minutes>,
+    /// The latest start in the leveled schedule, from the backward pass over
+    /// the leveled dates, relationships and resource links (TF-043, item 23).
+    /// `None` when leveling is off. Not stored in files.
+    pub leveled_late_start: Option<DateTime>,
+    /// The latest finish in the leveled schedule (TF-043, item 23). `None`
+    /// when leveling is off. Not stored in files.
+    pub leveled_late_finish: Option<DateTime>,
+    /// Total float from the leveled dates to the leveled late dates, by the
+    /// project's float type, in work time on the activity's leveling
+    /// calendar (TF-043, item 23). `None` when leveling is off, and for
+    /// finished work.
+    pub resource_aware_float: Option<Minutes>,
 }
 
 impl ActivityResult {
@@ -91,6 +103,8 @@ impl ActivityResult {
             DateField::ActualFinish => self.actual_finish,
             DateField::LeveledStart => self.leveled_start,
             DateField::LeveledFinish => self.leveled_finish,
+            DateField::LeveledLateStart => self.leveled_late_start,
+            DateField::LeveledLateFinish => self.leveled_late_finish,
         }
     }
 }
@@ -311,7 +325,9 @@ mod tests {
                 DateField::ActualStart
                 | DateField::ActualFinish
                 | DateField::LeveledStart
-                | DateField::LeveledFinish => continue,
+                | DateField::LeveledFinish
+                | DateField::LeveledLateStart
+                | DateField::LeveledLateFinish => continue,
             };
             *slot = Some(at(text));
         }
