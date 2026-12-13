@@ -295,6 +295,38 @@ impl Context<'_> {
     }
 }
 
+impl Context<'_> {
+    /// Measures every span activity's leveled late dates from those of the
+    /// work it spans, by the backward-pass items of TF-027
+    /// (`docs/rules/TF-043-resource-leveling.md`, item 23), level of effort
+    /// first, counting back from `end` without a must-finish-by date. `late`
+    /// holds the other activities' leveled late dates and gets the spans'. A
+    /// summary with nothing to span has none.
+    pub(super) fn measure_leveled_late_spans(
+        &self,
+        late: &mut [Option<Dates>],
+        end: DateTime,
+    ) -> Result<(), EngineError> {
+        let deadline = self.input.project.must_finish_by.unwrap_or(end);
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type == ActivityType::LevelOfEffort {
+                let mut dates = self.level_of_effort(i, late, Pass::Backward { end: deadline })?;
+                if a.status == ActivityStatus::Completed {
+                    dates.start = dates.finish;
+                    dates.start_cause = dates.finish_cause.clone();
+                }
+                late[i] = Some(dates);
+            }
+        }
+        for (i, a) in self.graph.activities.iter().enumerate() {
+            if a.activity_type == ActivityType::WbsSummary {
+                late[i] = self.summary(i, late);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn span_dates(start: DateTime, finish: DateTime, cause: DateProvenance) -> Dates {
     Dates {
         start,

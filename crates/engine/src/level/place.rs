@@ -36,6 +36,13 @@ pub(in crate::cpm) struct LevelCalendars {
     /// The leveled start and finish of activities placed in other projects
     /// opened together, which links from them read (item 19).
     pub others: BTreeMap<ActivityId, (DateTime, DateTime)>,
+    /// Whether the backward pass over leveled dates is running, so every
+    /// activity's late dates are worked out on its leveling calendar (item
+    /// 23).
+    pub late: bool,
+    /// The leveled late start and finish of activities in other projects
+    /// opened together, which links to them read in that pass.
+    pub late_others: BTreeMap<ActivityId, (DateTime, DateTime)>,
 }
 
 impl LevelCalendars {
@@ -126,7 +133,15 @@ pub(in crate::cpm) fn level_together(
         result.leveled_start = from.leveled_start;
         result.leveled_finish = from.leveled_finish;
         result.level_float = from.level_float;
-        for field in [DateField::LeveledStart, DateField::LeveledFinish] {
+        result.leveled_late_start = from.leveled_late_start;
+        result.leveled_late_finish = from.leveled_late_finish;
+        result.resource_aware_float = from.resource_aware_float;
+        for field in [
+            DateField::LeveledStart,
+            DateField::LeveledFinish,
+            DateField::LeveledLateStart,
+            DateField::LeveledLateFinish,
+        ] {
             result.provenance.remove(&field);
             if let Some(cause) = from.provenance.get(&field) {
                 result.provenance.insert(field, cause.clone());
@@ -334,7 +349,7 @@ pub(in crate::cpm) fn level(units: &mut [Unit<'_, '_>]) -> Result<(), EngineErro
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or(EngineError::InvalidInput("leveling calendars missing"))?;
-    finish(units, (&setups, &levels), placed, &mut pool)
+    finish(units, (&setups, levels), placed, &mut pool)
 }
 
 /// Each activity's setup in `unit`, and its leveling calendars, which go
@@ -430,16 +445,19 @@ fn prepare<'a>(unit: &mut Unit<'_, 'a>, pool: &Pool<'a>) -> Result<Vec<Setup<'a>
         of,
         now: None,
         others: BTreeMap::new(),
+        late: false,
+        late_others: BTreeMap::new(),
     });
     Ok(setups)
 }
 
 /// Measures spans from the leveled dates of the work they span (item 4),
-/// and writes the leveled dates, level float, each project's leveled finish
-/// and the report into each unit's result.
+/// and writes the leveled dates, level float, each project's leveled finish,
+/// the leveled late dates and resource-aware float (item 23) and the report
+/// into each unit's result.
 fn finish(
     units: &mut [Unit<'_, '_>],
-    (setups, levels): (&[Vec<Setup<'_>>], &[LevelCalendars]),
+    (setups, levels): (&[Vec<Setup<'_>>], Vec<LevelCalendars>),
     placed: Placed,
     pool: &mut Pool<'_>,
 ) -> Result<(), EngineError> {
@@ -449,6 +467,7 @@ fn finish(
         over,
         profile,
         links,
+        graph,
     } = placed;
     let mut warnings = Vec::with_capacity(units.len());
     for (u, unit) in units.iter_mut().enumerate() {
@@ -472,7 +491,17 @@ fn finish(
             .filter_map(|a| a.leveled_finish)
             .max();
     }
-    let overloads = overloads(units, (setups, levels), (&leveled, &over), (profile, pool))?;
+    let overloads = overloads(units, (setups, &levels), (&leveled, &over), (profile, pool))?;
+    // The backward pass works out late dates on the leveling calendars.
+    for (unit, level) in units.iter_mut().zip(levels) {
+        unit.ctx.level = Some(level);
+    }
+    let late = late::pass(units, &leveled, (&links, &graph));
+    let recorded = late.and_then(|late| record_late(units, setups, (&leveled, &late)));
+    for unit in units.iter_mut() {
+        unit.ctx.level = None;
+    }
+    recorded?;
     let mut links: Vec<_> = links.iter().map(|l| l.link(units)).collect();
     links.sort_by_key(|l| (l.successor, l.predecessor, l.resource));
     for (unit, warnings) in units.iter_mut().zip(warnings) {
@@ -632,6 +661,47 @@ fn record(
     Ok(warnings)
 }
 
+/// Writes each activity's leveled late dates and resource-aware float into
+/// its unit's result (item 23).
+fn record_late(
+    units: &mut [Unit<'_, '_>],
+    setups: &[Vec<Setup<'_>>],
+    (leveled, late): (&[Vec<Option<Dates>>], &late::Late),
+) -> Result<(), EngineError> {
+    for (u, unit) in units.iter_mut().enumerate() {
+        let input = unit.ctx.input;
+        for (i, a) in unit.ctx.graph.activities.iter().enumerate() {
+            let float = match (&leveled[u][i], &late[u][i]) {
+                (Some(early), Some(dates)) => late::float(unit, i, (early, dates))?,
+                _ => None,
+            };
+            let Some(result) = unit.output.activities.get_mut(&a.id) else {
+                continue;
+            };
+            result.leveled_late_start = None;
+            result.leveled_late_finish = None;
+            result.resource_aware_float = None;
+            result.provenance.remove(&DateField::LeveledLateStart);
+            result.provenance.remove(&DateField::LeveledLateFinish);
+            let Some(dates) = &late[u][i] else {
+                continue;
+            };
+            result.leveled_late_start = Some(dates.start);
+            result.leveled_late_finish = Some(dates.finish);
+            result.resource_aware_float = float;
+            let own = &input.calendars[&unit.ctx.calendar_ids[i]];
+            for (field, cause) in [
+                (DateField::LeveledLateStart, &dates.start_cause),
+                (DateField::LeveledLateFinish, &dates.finish_cause),
+            ] {
+                let cause = blame(cause.clone(), own, &setups[u][i].theirs);
+                result.provenance.insert(field, cause);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What placement found, by unit and graph index.
 struct Placed {
     /// Leveled dates; none yet for spans.
@@ -645,6 +715,8 @@ struct Placed {
     profile: Profile,
     /// The resource links placement found (item 22).
     links: Vec<Found>,
+    /// The relationships and resource links, as one graph.
+    graph: LinkGraph,
 }
 
 /// Where each activity of the units is, by ID: its unit and graph index.
@@ -814,6 +886,7 @@ fn place<'a>(
         over,
         profile: load.profile,
         links,
+        graph,
     })
 }
 
@@ -1343,5 +1416,7 @@ fn first_day_off(
     None
 }
 
+#[path = "late.rs"]
+mod late;
 #[path = "links.rs"]
 mod links;

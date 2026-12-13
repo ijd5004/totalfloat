@@ -165,7 +165,10 @@ The lag makes each link hold exactly at the leveled dates: a start inside a day 
 
 - `crates/engine/src/level/link_tests.rs`: resource links found at placement (item 22): Kim's worked example, with one link from B to C and no lag; a single hand-off; the joint trial's pick by units, then leveled finish, then ID; a start held by a limit rise with no link; two resources on one activity; a start inside a day with a lag; a seven-day activity on a five-day resource; a gap only the predecessor's calendar works, counted in the lag; a link between projects opened together; no link into time-limited work at its late start; a candidate left out because its link would close a loop through a negative-lag relationship; and a property test on random networks that every link has no slack at the leveled dates, its predecessor used the resource on the day recorded, its successor waited for room, and a second run gives the same links. `crates/engine/src/level/links.rs` tests the loop check.
 
-Items 23 to 27 aren't implemented yet; the issues that implement them under #51 add their tests here.
+- `crates/engine/src/level/late_tests.rs`: leveled late dates and resource-aware float (item 23): Kim's worked example before the float check (A, B, C and G with none, D 3 days, E 7, F 2); Kim's phantom-float example, where the resource link leaves A and B none; a must-finish-by date before the leveled finish; a relationship before a resource link, and resource links by the other activity's ID, where causes are equal (item 27); an open end; a mandatory date; a level of effort; two projects opened together, in either order, with a link between them carrying float back; and a property test that with no resource delays the leveled late dates and float are the plain ones.
+- `crates/cli/tests/corpus_leveling.rs` also checks that every leveled late date has a cause and every unfinished activity has resource-aware float.
+
+Items 24 to 27 aren't implemented yet; the issues that implement them under #51 add their tests here.
 
 ## Differences
 

@@ -67,6 +67,23 @@ impl LinkGraph {
         graph
     }
 
+    /// Every activity, by unit and graph index, in an order every link runs
+    /// backward in, if the links don't loop.
+    pub fn backward(&self) -> Option<Vec<(usize, usize)>> {
+        let order = self.order.as_ref()?;
+        let mut nodes: Vec<usize> = (0..order.len()).collect();
+        nodes.sort_by_key(|&n| std::cmp::Reverse(order[n]));
+        Some(
+            nodes
+                .into_iter()
+                .map(|n| {
+                    let u = self.offsets.partition_point(|&o| o <= n) - 1;
+                    (u, n - self.offsets[u])
+                })
+                .collect(),
+        )
+    }
+
     /// The node of activity `i` of unit `u`.
     pub fn node(&self, (u, i): (usize, usize)) -> usize {
         self.offsets[u] + i

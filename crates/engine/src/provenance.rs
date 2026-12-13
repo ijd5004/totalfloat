@@ -34,6 +34,12 @@ pub enum DateField {
     /// The finish leveling gives the activity (TF-043, item 17). Not stored
     /// in files.
     LeveledFinish,
+    /// The latest start in the leveled schedule, from the backward pass over
+    /// the leveled dates (TF-043, item 23). Not stored in files.
+    LeveledLateStart,
+    /// The latest finish in the leveled schedule, from the backward pass over
+    /// the leveled dates (TF-043, item 23). Not stored in files.
+    LeveledLateFinish,
 }
 
 /// What controlled a computed date.
@@ -126,6 +132,20 @@ pub enum DateProvenance {
         /// The day.
         day: Date,
     },
+    /// A resource link drove this date (TF-043, items 22 and 27): in the
+    /// leveled backward pass `from` is the successor the activity hands the
+    /// resource on to.
+    ResourceLink {
+        /// The activity at the other end.
+        from: ActivityId,
+        /// The date on `from` that drove this one.
+        from_date: DateField,
+        /// The resource handed on.
+        resource: ResourceId,
+        /// The link's lag, in work time on the predecessor's leveling
+        /// calendar.
+        lag: Minutes,
+    },
     /// `cause` gave a time the calendar doesn't work, so the date moved.
     CalendarAdjustment {
         /// The time before moving to working time.
@@ -160,6 +180,7 @@ impl DateProvenance {
             Self::WbsSummarySpan => "wbs-summary-span",
             Self::ResourceLimit { .. } => "resource-limit",
             Self::LateStartReached { .. } => "late-start-reached",
+            Self::ResourceLink { .. } => "resource-link",
             Self::CalendarAdjustment { .. } => "calendar-adjustment",
         }
     }

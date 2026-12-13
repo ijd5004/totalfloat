@@ -111,6 +111,12 @@ impl Names {
                 Some(DateProvenance::LateStartReached { resource: r, .. }) => {
                     resource(&mut names, *r);
                 }
+                Some(DateProvenance::ResourceLink {
+                    resource: r, from, ..
+                }) => {
+                    resource(&mut names, *r);
+                    activity(&mut names, *from);
+                }
                 _ => {}
             }
         }
@@ -380,6 +386,7 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
              {day}",
             names.resource(*resource)
         ),
+        DateProvenance::ResourceLink { .. } => link_reason(provenance, next, names),
         DateProvenance::CalendarAdjustment {
             unadjusted,
             calendar,
@@ -390,6 +397,30 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
             calendar.0
         ),
     }
+}
+
+/// The reason a resource link gives (TF-043, item 27).
+fn link_reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names) -> String {
+    let DateProvenance::ResourceLink {
+        from,
+        from_date,
+        resource,
+        lag,
+    } = provenance
+    else {
+        return String::new();
+    };
+    let lag = if lag.get() == 0 {
+        String::new()
+    } else {
+        format!(" with {} lag", hours(*lag))
+    };
+    let from = next.map_or_else(|| names.activity(*from), name);
+    format!(
+        "resource link{lag}: it hands resource {} on to {from}, by its {}",
+        names.resource(*resource),
+        field_name(*from_date)
+    )
 }
 
 fn hours(lag: Minutes) -> String {
@@ -415,6 +446,8 @@ fn field_name(field: DateField) -> &'static str {
         DateField::ActualFinish => "actual finish",
         DateField::LeveledStart => "leveled start",
         DateField::LeveledFinish => "leveled finish",
+        DateField::LeveledLateStart => "leveled late start",
+        DateField::LeveledLateFinish => "leveled late finish",
     }
 }
 

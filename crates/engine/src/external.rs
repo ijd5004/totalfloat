@@ -169,6 +169,19 @@ impl Context<'_> {
         }
     }
 
+    /// In the backward pass over leveled dates, the leveled late date of an
+    /// activity in another project opened with this one, on the side a link
+    /// reaches (TF-043, item 23).
+    fn leveled_late_other(&self, succ: &Activity, finish: bool) -> Option<(DateTime, DateField)> {
+        let level = self.level.as_ref().filter(|level| level.late)?;
+        let &(start, end) = level.late_others.get(&succ.id)?;
+        Some(if finish {
+            (end, DateField::LeveledLateFinish)
+        } else {
+            (start, DateField::LeveledLateStart)
+        })
+    }
+
     /// The date on the other end of a link out of this project. Started work
     /// stores what's left of it in its remaining late dates.
     fn other_late(succ: &Activity, finish: bool) -> Result<(DateTime, DateField), EngineError> {
@@ -295,7 +308,10 @@ impl Context<'_> {
             {
                 continue;
             }
-            let (date, from_date) = Self::other_late(succ, succ_finish)?;
+            let (date, from_date) = match self.leveled_late_other(succ, succ_finish) {
+                Some(leveled) => leveled,
+                None => Self::other_late(succ, succ_finish)?,
+            };
             let lag = self.lag_left(i, edge)?;
             let calendar = self.lag_calendar(edge)?;
             let bound = calendar.add_work(date, negate(lag)?)?;
