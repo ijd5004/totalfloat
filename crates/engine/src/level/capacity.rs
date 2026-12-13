@@ -282,6 +282,17 @@ impl<'a> Pool<'a> {
         self.supplies.get(&id).map(|s| s.calendar.0)
     }
 
+    /// Whether the resource has a maximum in any of its rates, so a limit
+    /// on some day (TF-043, item 10).
+    pub fn limited(&self, id: ResourceId) -> bool {
+        self.supplies.get(&id).is_some_and(|s| {
+            s.resource
+                .rates
+                .iter()
+                .any(|r| r.max_units_per_hour.is_some())
+        })
+    }
+
     /// The moments the resource's limit changes: its rates' start dates.
     pub fn rate_changes(&self, id: ResourceId) -> impl Iterator<Item = DateTime> + '_ {
         self.supplies

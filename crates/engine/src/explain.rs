@@ -391,18 +391,8 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
              {day}",
             names.resource(*resource)
         ),
-        DateProvenance::ResourceLink { .. } => link_reason(provenance, next, names),
-        DateProvenance::FloatCheckBound {
-            resource,
-            day,
-            using,
-        } => {
-            let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
-            format!(
-                "float check: a minute later it had no room on resource {} on {day}, used by {}",
-                names.resource(*resource),
-                listed(&using)
-            )
+        DateProvenance::ResourceLink { .. } | DateProvenance::FloatCheckBound { .. } => {
+            link_reason(provenance, next, names)
         }
         DateProvenance::CalendarAdjustment {
             unadjusted,
@@ -416,8 +406,29 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
     }
 }
 
-/// The reason a resource link gives (TF-043, item 27).
+/// The reason a resource link or a float-check bound gives (TF-043, item
+/// 27).
 fn link_reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names) -> String {
+    if let DateProvenance::FloatCheckBound {
+        resource,
+        day,
+        using,
+    } = provenance
+    {
+        let resource = names.resource(*resource);
+        if using.is_empty() {
+            return format!(
+                "float check: a minute later it needed more of resource {resource} on {day} \
+                 than its limit"
+            );
+        }
+        let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
+        return format!(
+            "float check: a minute later it had no room on resource {resource} on {day}, used \
+             by {}",
+            listed(&using)
+        );
+    }
     let DateProvenance::ResourceLink {
         from,
         from_date,

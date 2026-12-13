@@ -78,6 +78,14 @@ fn a_bound_with_no_candidate() {
         }
     );
     assert_eq!(checked(&r), []);
+    let lines = crate::explain(&s, &r, ActivityId(1), crate::DateField::LeveledLateStart)
+        .unwrap()
+        .lines();
+    assert_eq!(
+        lines[0],
+        "A1 leveled late start 2026-01-06 08:00: float check: a minute later it needed more of \
+         resource R1 on 2026-01-07 than its limit"
+    );
 }
 
 /// TF-043, item 24, step 2: on Wednesday A3 takes resource 1 and resource

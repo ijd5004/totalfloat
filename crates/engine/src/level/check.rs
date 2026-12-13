@@ -74,7 +74,7 @@ pub(super) fn check(
             let positive = passed.floats[u][i].is_some_and(|f| f.get() > 0);
             if a.status == ActivityStatus::Completed
                 || setup.kind == Kind::Span
-                || setup.uses.is_empty()
+                || !setup.uses.iter().any(|one| pool.limited(one.resource))
                 || !positive
             {
                 continue;
@@ -161,7 +161,14 @@ fn check_one(
         };
         let chosen = trial.chosen(placing, users, pool, graph)?;
         if chosen.is_empty() {
-            let mut using: Vec<ActivityId> = users.into_iter().flatten().copied().collect();
+            // Its own work isn't what left it without room.
+            let me = placing.units[u].ctx.graph.activities[i].id;
+            let mut using: Vec<ActivityId> = users
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&id| id != me)
+                .collect();
             using.sort_unstable();
             bounds.push(Bound {
                 start: latest,
@@ -319,180 +326,270 @@ fn midnight(day: Date) -> Result<DateTime, EngineError> {
 }
 
 /// The first working minute after `from`, up to `to`, at which `mover`
-/// has no room beside `without`, or `None` (item 24, step 1). Only starts
-/// whose work reaches a day that could lack room are tried.
+/// has no room beside `without`, or `None` (item 24, step 1). Days are
+/// walked in order; only starts whose work reaches a day that could lack
+/// room are tried, and the walk stops at the first start without room.
 fn first_misfit(
     mover: &Mover<'_>,
     (from, to): (DateTime, DateTime),
     without: &Without<'_>,
     pool: &mut Pool<'_>,
 ) -> Result<Option<DateTime>, EngineError> {
-    let calendar = mover.calendar;
     let origin = midnight(from.date())?;
-    let x0 = calendar.work_between(origin, from).get();
-    let last = calendar.work_between(origin, to).get();
+    let x0 = mover.calendar.work_between(origin, from).get();
+    let last = mover.calendar.work_between(origin, to).get();
     if last <= x0 {
         return Ok(None);
     }
-    let at = |x: i64| -> Result<DateTime, EngineError> {
-        calendar
-            .spot(origin)
-            .plus(Minutes(x))
-            .and_then(totalfloat_calendar::Spot::start)
-            .map_err(calendar_error)
-    };
-    let fits = |x: i64, pool: &mut Pool<'_>| -> Result<bool, EngineError> {
-        Ok(without.fits(&mover.demand(at(x)?)?, pool).is_ok())
-    };
-    let Scan { breaks, tight } = scan(mover, origin, (x0, last), without, pool)?;
-    for (low, high) in tight {
-        let first = breaks.partition_point(|&b| b < low);
-        let inside = breaks[first..].iter().copied().take_while(|&b| b < high);
+    let mut walk = Walk::new(mover, origin, (x0, last))?;
+    // The starts tried so far run up to this one.
+    let mut tried = x0;
+    let mut index: usize = 0;
+    loop {
+        let (before, end) = (walk.end(index.checked_sub(1))?, walk.end(Some(index))?);
+        let day = walk.day(index)?;
+        if end > before && walk.short(day, end - before, without, pool) {
+            // The starts whose work reaches this day, from the first not
+            // tried yet. Days come in order, so these come in order too.
+            let low = (before - walk.duration - 1).max(tried + 1);
+            let high = (end + 1).min(last);
+            if low <= high {
+                if let Some(found) = walk.search((low, high), without, pool)? {
+                    return Ok(Some(found));
+                }
+                tried = high;
+            }
+        }
+        if end > last + walk.duration || tried >= last {
+            break;
+        }
+        index += 1;
+    }
+    Ok(None)
+}
+
+/// What the search of one activity's float keeps as it walks its days.
+struct Walk<'w, 'm> {
+    mover: &'w Mover<'m>,
+    origin: DateTime,
+    last: i64,
+    /// Its duration in work minutes; none for a task with no duration.
+    duration: i64,
+    /// Where its shapes change slope, as shares of its work.
+    knots: Vec<f64>,
+    /// For each resource the activity uses: the most units it can put on a
+    /// day as work begins, the most more per minute of the day's work, from
+    /// each shape's steepest part, and all its units.
+    steepest: Vec<(ResourceId, f64, f64, f64)>,
+    /// The work time from `origin` to the end of each day walked.
+    ends: Vec<i64>,
+}
+
+impl<'w, 'm> Walk<'w, 'm> {
+    fn new(
+        mover: &'w Mover<'m>,
+        origin: DateTime,
+        (_, last): (i64, i64),
+    ) -> Result<Self, EngineError> {
+        let duration = if mover.zero_task {
+            0
+        } else {
+            mover.duration.get().max(0)
+        };
+        let mut knots: Vec<f64> = vec![0.0, 1.0];
+        let mut steepest: Vec<(ResourceId, f64, f64, f64)> = Vec::new();
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "work minutes stay far below 2^52"
+        )]
+        let total = duration as f64;
+        for one in mover.uses {
+            let shape = Shape::new(one.distribution)
+                .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+            let own = shape.knots();
+            let begins = shape.fraction_at(1e-9, 1.0);
+            let mut slope: f64 = 0.0;
+            for pair in own.windows(2) {
+                let (from, to) = (pair[0].max(1e-9), pair[1]);
+                if to > from {
+                    let rise = shape.fraction_at(to, 1.0) - shape.fraction_at(from, 1.0);
+                    slope = slope.max(rise / (to - from));
+                }
+            }
+            knots.extend(own);
+            // With no duration, all of it at once.
+            let (begin, per_minute) = if total > 0.0 {
+                (one.units * begins, one.units * slope / total)
+            } else {
+                (one.units, 0.0)
+            };
+            match steepest.iter_mut().find(|(r, ..)| *r == one.resource) {
+                Some((_, b, p, all)) => {
+                    *b += begin;
+                    *p += per_minute;
+                    *all += one.units;
+                }
+                None => steepest.push((one.resource, begin, per_minute, one.units)),
+            }
+        }
+        knots.sort_by(f64::total_cmp);
+        knots.dedup();
+        Ok(Self {
+            mover,
+            origin,
+            last,
+            duration,
+            knots,
+            steepest,
+            ends: Vec::new(),
+        })
+    }
+
+    /// The day `index` days after the origin's.
+    fn day(&self, index: usize) -> Result<Date, EngineError> {
+        let days = i32::try_from(index)
+            .map_err(|_| calendar_error(totalfloat_calendar::CalendarError::OutOfRange))?;
+        self.origin
+            .date()
+            .checked_add_days(days)
+            .ok_or(calendar_error(
+                totalfloat_calendar::CalendarError::OutOfRange,
+            ))
+    }
+
+    /// The work time from the origin to the end of day `index`, or to the
+    /// origin itself for none.
+    fn end(&mut self, index: Option<usize>) -> Result<i64, EngineError> {
+        let Some(index) = index else {
+            return Ok(0);
+        };
+        while self.ends.len() <= index {
+            let following = self.day(self.ends.len() + 1)?;
+            let end = self
+                .mover
+                .calendar
+                .work_between(self.origin, midnight(following)?)
+                .get();
+            self.ends.push(end);
+        }
+        Ok(self.ends[index])
+    }
+
+    /// Whether `day`, with `work` minutes of work, could lack room: the most
+    /// the activity can put on it, from the steepest part of each shape,
+    /// doesn't fit beside `without`.
+    fn short(&self, day: Date, work: i64, without: &Without<'_>, pool: &mut Pool<'_>) -> bool {
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "work minutes stay far below 2^52"
+        )]
+        let work = work as f64;
+        self.steepest
+            .iter()
+            .any(|&(resource, begin, per_minute, all)| {
+                let most = (begin + per_minute * work).min(all) * 1.000_001 + 1e-6;
+                !without.room(resource, day, most, pool)
+            })
+    }
+
+    /// The first start without room from `low` to `high`, whole minutes in
+    /// work time from the origin.
+    fn search(
+        &mut self,
+        (low, high): (i64, i64),
+        without: &Without<'_>,
+        pool: &mut Pool<'_>,
+    ) -> Result<Option<DateTime>, EngineError> {
+        let breaks = self.breakpoints((low, high))?;
         let mut a = low - 1;
-        for b in inside.chain([high]) {
+        for b in breaks.into_iter().chain([high]) {
             // The whole minutes after the last range up to this breakpoint.
-            let (low, high) = (a + 1, b);
+            let (first, last) = (a + 1, b);
             a = b;
-            if low > high {
+            if first > last {
                 continue;
             }
-            if !fits(low, pool)? {
-                return Ok(Some(at(low)?));
+            if !self.fits(first, without, pool)? {
+                return self.at(first).map(Some);
             }
-            if fits(high, pool)? {
+            if self.fits(last, without, pool)? {
                 continue;
             }
-            // The minutes with room run from `low` to some minute before
-            // `high`: halve to the first without.
-            let (mut good, mut bad) = (low, high);
+            // The minutes with room run from `first` to some minute before
+            // `last`: halve to the first without.
+            let (mut good, mut bad) = (first, last);
             while bad - good > 1 {
                 let middle = good + (bad - good) / 2;
-                if fits(middle, pool)? {
+                if self.fits(middle, without, pool)? {
                     good = middle;
                 } else {
                     bad = middle;
                 }
             }
-            return Ok(Some(at(bad)?));
+            return self.at(bad).map(Some);
         }
+        Ok(None)
     }
-    Ok(None)
-}
 
-/// What [`scan`] finds between two starts.
-struct Scan {
-    /// The whole minutes at or below which a breakpoint falls, in order.
-    breaks: Vec<i64>,
-    /// The runs of starts, as first and last whole minute, whose work
-    /// reaches a day that could lack room, in order.
-    tight: Vec<(i64, i64)>,
-}
-
-/// The breakpoints and the starts worth trying between `x0` and `last`, in
-/// work time from `origin`. A breakpoint is a start at which the start, the
-/// finish, or a curve or typed spread's knot crosses a day boundary. A day
-/// could lack room when the most the activity can put on it, from the
-/// steepest part of each of its shapes, doesn't fit beside `without`.
-fn scan(
-    mover: &Mover<'_>,
-    origin: DateTime,
-    (x0, last): (i64, i64),
-    without: &Without<'_>,
-    pool: &mut Pool<'_>,
-) -> Result<Scan, EngineError> {
-    let duration = if mover.zero_task {
-        0
-    } else {
-        mover.duration.get().max(0)
-    };
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "work minutes stay far below 2^52"
-    )]
-    let total = duration as f64;
-    let mut knots: Vec<f64> = vec![0.0, 1.0];
-    // Each use's resource, units, share placed as work begins, and steepest
-    // share per share of the work.
-    let mut steepest = Vec::with_capacity(mover.uses.len());
-    for one in mover.uses {
-        let shape = Shape::new(one.distribution)
-            .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
-        let own = shape.knots();
-        let begins = shape.fraction_at(1e-9, 1.0);
-        let mut slope: f64 = 0.0;
-        for pair in own.windows(2) {
-            let (from, to) = (pair[0].max(1e-9), pair[1]);
-            if to > from {
-                slope = slope
-                    .max((shape.fraction_at(to, 1.0) - shape.fraction_at(from, 1.0)) / (to - from));
-            }
-        }
-        knots.extend(own);
-        steepest.push((one.resource, one.units, begins, slope));
-    }
-    let (mut breaks, mut tight): (BTreeSet<i64>, Vec<(i64, i64)>) = (BTreeSet::new(), Vec::new());
-    let mut day = origin.date();
-    let mut before = 0_i64;
-    loop {
-        let following = day.checked_add_days(1).ok_or(calendar_error(
-            totalfloat_calendar::CalendarError::OutOfRange,
-        ))?;
-        let end = mover
+    /// The start `x` work minutes after the origin.
+    fn at(&self, x: i64) -> Result<DateTime, EngineError> {
+        self.mover
             .calendar
-            .work_between(origin, midnight(following)?)
-            .get();
+            .spot(self.origin)
+            .plus(Minutes(x))
+            .and_then(totalfloat_calendar::Spot::start)
+            .map_err(calendar_error)
+    }
+
+    /// Whether the activity has room starting `x` work minutes after the
+    /// origin.
+    fn fits(
+        &self,
+        x: i64,
+        without: &Without<'_>,
+        pool: &mut Pool<'_>,
+    ) -> Result<bool, EngineError> {
+        Ok(without.fits(&self.mover.demand(self.at(x)?)?, pool).is_ok())
+    }
+
+    /// The whole minutes from `low` to before `high` at or below which a
+    /// breakpoint falls: a start at which the start, the finish or a knot
+    /// of a shape crosses a day boundary. Both minutes around one end a
+    /// range, since the demand there can jump.
+    fn breakpoints(&mut self, (low, high): (i64, i64)) -> Result<Vec<i64>, EngineError> {
         #[allow(
             clippy::cast_precision_loss,
             reason = "work minutes stay far below 2^52"
         )]
-        let (boundary, work) = (end as f64, (end - before) as f64);
-        for &knot in &knots {
-            let at = boundary - knot * total;
-            // Both whole minutes around a breakpoint end a range, since the
-            // demand there can jump.
-            #[allow(clippy::cast_possible_truncation, reason = "minutes in range")]
-            let below = at.floor() as i64;
-            for x in [below - 1, below] {
-                if x > x0 && x < last {
-                    breaks.insert(x);
-                }
-            }
-        }
-        if work > 0.0 {
-            let mut most: BTreeMap<ResourceId, f64> = BTreeMap::new();
-            for &(resource, units, begins, slope) in &steepest {
-                let share = if total > 0.0 {
-                    (begins + slope * work / total).min(1.0)
-                } else {
-                    1.0
-                };
-                *most.entry(resource).or_default() += units * share * 1.000_001 + 1e-6;
-            }
-            let short = most
-                .into_iter()
-                .any(|(resource, units)| !without.room(resource, day, units, pool));
-            if short {
-                // The starts whose work reaches this day.
-                let low = (before - duration - 1).max(x0 + 1);
-                let high = (end + 1).min(last);
-                if low <= high {
-                    match tight.last_mut() {
-                        Some((_, previous)) if *previous + 1 >= low => {
-                            *previous = (*previous).max(high);
-                        }
-                        _ => tight.push((low, high)),
+        let total = self.duration as f64;
+        let mut breaks = BTreeSet::new();
+        // Day boundaries from the one ending the day `low` is in, to the
+        // first past `high` plus the duration.
+        let mut index = self
+            .ends
+            .partition_point(|&end| end < low)
+            .saturating_sub(1);
+        loop {
+            let end = self.end(Some(index))?;
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "work minutes stay far below 2^52"
+            )]
+            let boundary = end as f64;
+            for &knot in &self.knots {
+                #[allow(clippy::cast_possible_truncation, reason = "minutes in range")]
+                let below = (boundary - knot * total).floor() as i64;
+                for x in [below - 1, below] {
+                    if x >= low && x < high {
+                        breaks.insert(x);
                     }
                 }
             }
+            if end > high + self.duration || end > self.last + self.duration {
+                break;
+            }
+            index += 1;
         }
-        if end > last + duration {
-            break;
-        }
-        before = end;
-        day = following;
+        Ok(breaks.into_iter().collect())
     }
-    Ok(Scan {
-        breaks: breaks.into_iter().collect(),
-        tight,
-    })
 }
