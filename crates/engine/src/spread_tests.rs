@@ -616,3 +616,26 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// A curve's running sums, kept to place units quickly, are the sums of
+    /// its points from the first, to the last bit.
+    #[test]
+    fn a_curve_s_running_sums_match_summing_its_points(
+        hundredths in proptest::collection::vec(0_u32..100_000, CURVE_POINTS),
+    ) {
+        let mut points = [0.0; CURVE_POINTS];
+        for (point, value) in points.iter_mut().zip(&hundredths) {
+            *point = f64::from(*value) / 100.0;
+        }
+        points[20] += 0.01;
+        let model = curve(points);
+        let Ok(Shape::Curve(_, _, through)) = Shape::new(Distribution::Curve(&model)) else {
+            panic!("a curve");
+        };
+        for j in 0..CURVE_POINTS {
+            let summed: f64 = points[..=j].iter().sum();
+            prop_assert_eq!(through[j].to_bits(), summed.to_bits());
+        }
+    }
+}

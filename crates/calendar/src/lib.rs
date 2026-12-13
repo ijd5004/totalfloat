@@ -457,6 +457,12 @@ impl WorkCalendar {
     pub fn work_between(&self, a: DateTime, b: DateTime) -> Minutes {
         Minutes(self.coordinate(b) - self.coordinate(a))
     }
+    /// The work minutes on `day`, from its midnight to the next: the same as
+    /// [`Self::work_between`] the two, from one lookup.
+    #[must_use]
+    pub fn work_on(&self, day: Date) -> Minutes {
+        Minutes(self.pattern(day).total)
+    }
     /// Add signed work minutes. Positive amounts choose the earliest finish;
     /// negative amounts choose the latest start at the target work coordinate.
     /// Zero preserves the input instant, including a nonworking instant.

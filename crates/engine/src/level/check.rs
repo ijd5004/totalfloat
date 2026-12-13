@@ -18,6 +18,15 @@
 //! there are one interval: where the range's first and last whole minutes
 //! have room, every minute between does, and otherwise the first without
 //! room is found by halving.
+//!
+//! What a start costs to try is kept low, without changing what it finds.
+//! Each activity's units on a day come from the work time to the day's end
+//! by the arithmetic the spread uses (item 11), so they are the spread's to
+//! the last bit; only the days that could lack room are checked; and the
+//! demand placed and the limits, which stay as they are through the check,
+//! are looked up once for each resource and day. The links the check adds
+//! run forward in time, so the graph that finds loops is first put in
+//! leveled-date order, where they seldom need it reordered.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,6 +37,7 @@ use crate::level::ResourceLinkSource;
 use crate::level::capacity::{Demand, Misfit, NONE, Pool, Profile, demand, rounded, within};
 use crate::level::search::Mover;
 use crate::spread::Shape;
+use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
     ActivityId, ActivityStatus, Date, DateTime, Minutes, ResourceId, TimeOfDay,
 };
@@ -90,9 +100,28 @@ pub(super) fn check(
         }
     }
     order.sort_unstable();
+    // Each link the check adds runs from work that finishes by the time the
+    // other starts, so with the graph in leveled-date order it seldom needs
+    // the graph reordered.
+    graph.reorder(|(u, i)| placing.dates[u][i].as_ref().map(|d| (d.start, d.finish)));
     let (mut links, mut bounds) = (Vec::new(), Bounds::new());
+    // Every walk begins on the day of a checked activity's leveled start.
+    let first = order
+        .iter()
+        .filter_map(|&(_, _, u, i)| placing.dates[u][i].as_ref())
+        .map(|d| d.start.date())
+        .min();
+    let Some(first) = first else {
+        return Ok((links, bounds));
+    };
+    let mut table = Table {
+        profile: placing.profile,
+        first,
+        places: BTreeMap::new(),
+        days: Vec::new(),
+    };
     for (_, _, u, i) in order {
-        let (found, bound) = check_one(placing, (u, i), passed, pool, graph)?;
+        let (found, bound) = check_one(placing, (u, i), passed, (&mut table, pool), graph)?;
         links.extend(found);
         if !bound.is_empty() {
             bounds.insert((u, i), bound);
@@ -106,7 +135,7 @@ fn check_one(
     placing: &Placing<'_, '_, '_>,
     (u, i): (usize, usize),
     passed: &Passed<'_>,
-    pool: &mut Pool<'_>,
+    (table, pool): (&mut Table<'_>, &mut Pool<'_>),
     graph: &mut LinkGraph,
 ) -> Result<(Vec<Found>, Vec<Bound>), EngineError> {
     let ctx = &placing.units[u].ctx;
@@ -115,29 +144,111 @@ fn check_one(
     let missing = || EngineError::InvalidInput("an activity checked without its dates");
     let dates = placing.dates[u][i].as_ref().ok_or_else(missing)?;
     let late = passed.late[u][i].as_ref().ok_or_else(missing)?;
-    // Its own demand, as placement added it, comes off.
-    let own = demand(
-        &setup.uses,
-        (dates.start, dates.finish.max(dates.start)),
-        checked.calendar,
-        checked.data_date,
-    )
-    .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?;
+    // Starts are measured in work time from the midnight before its
+    // leveled start; it is tried up to its leveled late start.
+    let origin = midnight(dates.start.date())?;
+    let x0 = checked.calendar.work_between(origin, dates.start).get();
+    let last = checked.calendar.work_between(origin, late.start).get();
+    if last <= x0 {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut walk = Walk::new(&checked, origin, last)?;
+    // Its own demand, as placement added it, comes off. Placement spread it
+    // from its leveled start to its leveled finish, which is the finish its
+    // duration gives unless it was placed otherwise.
+    let given = checked.finish(dates.start)?.max(dates.start) == dates.finish.max(dates.start);
+    let from_walk = given && walk.at(x0).is_ok_and(|start| start == dates.start);
+    let own = if from_walk {
+        walk.demand(x0)?
+    } else {
+        demand(
+            &setup.uses,
+            (dates.start, dates.finish.max(dates.start)),
+            checked.calendar,
+            checked.data_date,
+        )
+        .map_err(|_| EngineError::InvalidInput("assignment units that can't be spread"))?
+    };
+    walk.take_off(&own);
     let without = Without {
         own: &own,
         profile: placing.profile,
     };
-    // Only an activity with room where it is is checked.
-    if without.fits(&checked.demand(dates.start)?, pool).is_err() {
+    let mut look = Look {
+        without: &without,
+        table,
+        pool,
+    };
+    // Only an activity with room where it is is checked. Its demand there
+    // is its own, unless its leveled finish isn't the one its duration gives.
+    let room = if from_walk {
+        walk.fits(x0, &mut look)?
+    } else if given {
+        without.fits(&own, look.pool).is_ok()
+    } else {
+        without
+            .fits(&checked.demand(dates.start)?, look.pool)
+            .is_ok()
+    };
+    if !room {
         return Ok((Vec::new(), Vec::new()));
     }
-    let Some(first) = first_misfit(&checked, (dates.start, late.start), &without, pool)? else {
+    let found = first_misfit(&mut walk, x0, &mut look)?;
+    let Some(x) = found else {
         return Ok((Vec::new(), Vec::new()));
     };
+    let first = walk.at(x)?;
     let latest = minute_before(checked.calendar, first)?;
-    let finish = checked.finish(latest)?;
-    let at_first = checked.demand(first)?;
-    let at_latest = checked.demand(latest)?;
+    let ends = Ends {
+        at_first: walk.demand(x)?,
+        at_latest: if walk.at(x - 1).is_ok_and(|start| start == latest) {
+            walk.demand(x - 1)?
+        } else {
+            checked.demand(latest)?
+        },
+        latest,
+        finish: checked.finish(latest)?,
+    };
+    links_and_bounds(
+        placing,
+        (u, i),
+        &ends,
+        (&without, checked.calendar),
+        look.pool,
+        graph,
+    )
+}
+
+/// Where a checked activity's float ends (item 24, step 1): its demand at
+/// its first minute without room and at its latest start with room, that
+/// start, and its finish from it.
+struct Ends {
+    at_first: Demand,
+    at_latest: Demand,
+    latest: DateTime,
+    finish: DateTime,
+}
+
+/// The links from checked activity `(u, i)` and the bounds on it, for each
+/// resource without room where its float `ends` (item 24, steps 2 and 3).
+/// `calendar` is its leveling calendar.
+fn links_and_bounds(
+    placing: &Placing<'_, '_, '_>,
+    (u, i): (usize, usize),
+    ends: &Ends,
+    (without, calendar): (&Without<'_>, &WorkCalendar),
+    pool: &mut Pool<'_>,
+    graph: &mut LinkGraph,
+) -> Result<(Vec<Found>, Vec<Bound>), EngineError> {
+    let missing = || EngineError::InvalidInput("an activity checked without its dates");
+    let Ends {
+        at_first,
+        at_latest,
+        latest,
+        finish,
+    } = ends;
+    let (latest, finish) = (*latest, *finish);
+    let setup = &placing.setups[u][i];
     let resources: BTreeSet<ResourceId> = setup.uses.iter().map(|u| u.resource).collect();
     let from = graph.node((u, i));
     let (mut links, mut bounds) = (Vec::new(), Vec::new());
@@ -156,8 +267,8 @@ fn check_one(
             resource,
             day,
             finish,
-            mine: units_on(&at_latest, resource),
-            own: units_on(&own, resource),
+            mine: units_on(at_latest, resource),
+            own: units_on(without.own, resource),
         };
         let chosen = trial.chosen(placing, users, pool, graph)?;
         if chosen.is_empty() {
@@ -182,7 +293,7 @@ fn check_one(
             let theirs = placing.dates[place.0][place.1]
                 .as_ref()
                 .ok_or_else(missing)?;
-            let lag = checked.calendar.work_between(finish, theirs.start);
+            let lag = calendar.work_between(finish, theirs.start);
             graph.add(from, graph.node(place));
             links.push(Found {
                 predecessor: (u, i),
@@ -297,10 +408,15 @@ struct Without<'w> {
 }
 
 impl Without<'_> {
+    /// `on`, the demand placed on `resource` on `day`, with the activity's
+    /// own taken off.
+    fn less_own(&self, on: f64, resource: ResourceId, day: Date) -> f64 {
+        on - self.own.get(&(day, resource)).copied().unwrap_or(0.0)
+    }
+
     /// Whether `units` more of `resource` on `day` stay within its limit.
     fn room(&self, resource: ResourceId, day: Date, units: f64, pool: &mut Pool<'_>) -> bool {
-        let placed =
-            self.profile.on(resource, day) - self.own.get(&(day, resource)).copied().unwrap_or(0.0);
+        let placed = self.less_own(self.profile.on(resource, day), resource, day);
         within(placed, units, pool.limit(resource, day))
     }
 
@@ -316,6 +432,59 @@ impl Without<'_> {
     }
 }
 
+/// The demand placed on a resource on a day, and its limit there.
+type Known = (f64, Option<f64>);
+
+/// The demand placed on each resource by day, and its limit, looked up once
+/// in the whole check: neither changes while it runs.
+struct Table<'t> {
+    profile: &'t Profile,
+    /// The first day held; days before it are looked up each time.
+    first: Date,
+    /// Each resource's place in `days`.
+    places: BTreeMap<ResourceId, usize>,
+    /// By resource place and day from `first`.
+    days: Vec<Vec<Option<Known>>>,
+}
+
+impl Table<'_> {
+    /// The resource's place in the table.
+    fn place(&mut self, resource: ResourceId) -> usize {
+        let next = self.places.len();
+        let place = *self.places.entry(resource).or_insert(next);
+        if place == next {
+            self.days.push(Vec::new());
+        }
+        place
+    }
+
+    /// The demand placed on the resource at `place` on `day`, and its
+    /// limit there.
+    fn get(
+        &mut self,
+        (place, resource, day): (usize, ResourceId, Date),
+        pool: &mut Pool<'_>,
+    ) -> (f64, Option<f64>) {
+        let profile = self.profile;
+        let look = |pool: &mut Pool<'_>| (profile.on(resource, day), pool.limit(resource, day));
+        let Ok(offset) = usize::try_from(day.days_since(self.first)) else {
+            return look(pool);
+        };
+        let row = &mut self.days[place];
+        if row.len() <= offset {
+            row.resize(offset + 1, None);
+        }
+        *row[offset].get_or_insert_with(|| look(pool))
+    }
+}
+
+/// What a search of one activity's float looks room up in.
+struct Look<'l, 't, 'p> {
+    without: &'l Without<'l>,
+    table: &'l mut Table<'t>,
+    pool: &'l mut Pool<'p>,
+}
+
 fn calendar_error(e: totalfloat_calendar::CalendarError) -> EngineError {
     EngineError::Calendar(e)
 }
@@ -326,36 +495,29 @@ fn midnight(day: Date) -> Result<DateTime, EngineError> {
     ))
 }
 
-/// The first working minute after `from`, up to `to`, at which `mover`
-/// has no room beside `without`, or `None` (item 24, step 1). Days are
+/// The first working minute after `x0`, up to the walk's last, at which
+/// the walked activity has no room beside the demand `look` holds, or
+/// `None` (item 24, step 1), in work time from the walk's origin. Days are
 /// walked in order; only starts whose work reaches a day that could lack
 /// room are tried, and the walk stops at the first start without room.
 fn first_misfit(
-    mover: &Mover<'_>,
-    (from, to): (DateTime, DateTime),
-    without: &Without<'_>,
-    pool: &mut Pool<'_>,
-) -> Result<Option<DateTime>, EngineError> {
-    let origin = midnight(from.date())?;
-    let x0 = mover.calendar.work_between(origin, from).get();
-    let last = mover.calendar.work_between(origin, to).get();
-    if last <= x0 {
-        return Ok(None);
-    }
-    let mut walk = Walk::new(mover, origin, (x0, last))?;
+    walk: &mut Walk<'_, '_>,
+    x0: i64,
+    look: &mut Look<'_, '_, '_>,
+) -> Result<Option<i64>, EngineError> {
+    let last = walk.last;
     // The starts tried so far run up to this one.
     let mut tried = x0;
     let mut index: usize = 0;
     loop {
         let (before, end) = (walk.end(index.checked_sub(1))?, walk.end(Some(index))?);
-        let day = walk.day(index)?;
-        if end > before && walk.short(day, end - before, without, pool) {
+        if walk.short(index, look) {
             // The starts whose work reaches this day, from the first not
             // tried yet. Days come in order, so these come in order too.
             let low = (before - walk.duration - 1).max(tried + 1);
             let high = (end + 1).min(last);
             if low <= high {
-                if let Some(found) = walk.search((low, high), without, pool)? {
+                if let Some(found) = walk.search((low, high), look)? {
                     return Ok(Some(found));
                 }
                 tried = high;
@@ -378,20 +540,36 @@ struct Walk<'w, 'm> {
     duration: i64,
     /// Where its shapes change slope, as shares of its work.
     knots: Vec<f64>,
-    /// For each resource the activity uses: the most units it can put on a
-    /// day as work begins, the most more per minute of the day's work, from
-    /// each shape's steepest part, and all its units.
+    /// Each use's shape, and its place among `steepest`'s resources.
+    shapes: Vec<Shape>,
+    slots: Vec<usize>,
+    /// For each resource the activity uses, in the order the uses first
+    /// name them: the most units it can put on a day as work begins, the
+    /// most more per minute of the day's work, from each shape's steepest
+    /// part, and all its units.
     steepest: Vec<(ResourceId, f64, f64, f64)>,
-    /// The work time from `origin` to the end of each day walked.
+    /// Each of those resources' place in the [`Table`], once looked up.
+    places: Vec<Option<usize>>,
+    /// The work time from `origin` to the end of each day walked, and the
+    /// day.
     ends: Vec<i64>,
+    days: Vec<Date>,
+    /// By day from the origin's and resource slot, the demand placed with
+    /// the activity's own taken off, and the resource's limit, which stay as
+    /// they are while one activity is checked.
+    placed: Vec<Option<(f64, Option<f64>)>>,
+    /// The activity's own demand, by day from the origin's and resource
+    /// slot, as the demand placed holds it.
+    own: Vec<f64>,
+    /// Whether each day walked could lack room, once worked out.
+    shorts: Vec<Option<bool>>,
+    /// Each resource's units on a day, reused from one fit check to the
+    /// next.
+    sums: Vec<f64>,
 }
 
 impl<'w, 'm> Walk<'w, 'm> {
-    fn new(
-        mover: &'w Mover<'m>,
-        origin: DateTime,
-        (_, last): (i64, i64),
-    ) -> Result<Self, EngineError> {
+    fn new(mover: &'w Mover<'m>, origin: DateTime, last: i64) -> Result<Self, EngineError> {
         let duration = if mover.zero_task {
             0
         } else {
@@ -399,6 +577,7 @@ impl<'w, 'm> Walk<'w, 'm> {
         };
         let mut knots: Vec<f64> = vec![0.0, 1.0];
         let mut steepest: Vec<(ResourceId, f64, f64, f64)> = Vec::new();
+        let (mut shapes, mut slots) = (Vec::new(), Vec::new());
         #[allow(
             clippy::cast_precision_loss,
             reason = "work minutes stay far below 2^52"
@@ -418,31 +597,44 @@ impl<'w, 'm> Walk<'w, 'm> {
                 }
             }
             knots.extend(own);
+            shapes.push(shape);
             // With no duration, all of it at once.
             let (begin, per_minute) = if total > 0.0 {
                 (one.units * begins, one.units * slope / total)
             } else {
                 (one.units, 0.0)
             };
-            match steepest.iter_mut().find(|(r, ..)| *r == one.resource) {
-                Some((_, b, p, all)) => {
-                    *b += begin;
-                    *p += per_minute;
-                    *all += one.units;
-                }
-                None => steepest.push((one.resource, begin, per_minute, one.units)),
+            if let Some(slot) = steepest.iter().position(|(r, ..)| *r == one.resource) {
+                let (_, b, p, all) = &mut steepest[slot];
+                *b += begin;
+                *p += per_minute;
+                *all += one.units;
+                slots.push(slot);
+            } else {
+                slots.push(steepest.len());
+                steepest.push((one.resource, begin, per_minute, one.units));
             }
         }
         knots.sort_by(f64::total_cmp);
         knots.dedup();
+        let sums = vec![0.0; steepest.len()];
+        let places = vec![None; steepest.len()];
         Ok(Self {
             mover,
             origin,
             last,
             duration,
             knots,
+            shapes,
+            slots,
             steepest,
+            places,
             ends: Vec::new(),
+            days: Vec::new(),
+            placed: Vec::new(),
+            own: Vec::new(),
+            shorts: Vec::new(),
+            sums,
         })
     }
 
@@ -460,37 +652,126 @@ impl<'w, 'm> Walk<'w, 'm> {
 
     /// The work time from the origin to the end of day `index`, or to the
     /// origin itself for none.
+    #[inline]
     fn end(&mut self, index: Option<usize>) -> Result<i64, EngineError> {
         let Some(index) = index else {
             return Ok(0);
         };
+        if let Some(&end) = self.ends.get(index) {
+            return Ok(end);
+        }
+        self.walk_to(index)
+    }
+
+    /// Walks the days up to day `index`, and gives the end of it.
+    fn walk_to(&mut self, index: usize) -> Result<i64, EngineError> {
         while self.ends.len() <= index {
-            let following = self.day(self.ends.len() + 1)?;
-            let end = self
-                .mover
-                .calendar
-                .work_between(self.origin, midnight(following)?)
-                .get();
+            // Each day's work added to the end of the day before: the work
+            // time from the origin to the next midnight.
+            let day = self.day(self.ends.len())?;
+            let end =
+                self.ends.last().copied().unwrap_or(0) + self.mover.calendar.work_on(day).get();
             self.ends.push(end);
+            self.days.push(day);
         }
         Ok(self.ends[index])
     }
 
-    /// Whether `day`, with `work` minutes of work, could lack room: the most
-    /// the activity can put on it, from the steepest part of each shape,
-    /// doesn't fit beside `without`.
-    fn short(&self, day: Date, work: i64, without: &Without<'_>, pool: &mut Pool<'_>) -> bool {
+    /// Keeps `own`, the activity's own demand as placement added it, which
+    /// comes off the demand placed.
+    fn take_off(&mut self, own: &Demand) {
+        let first = self.origin.date();
+        for (&(day, resource), &units) in own {
+            let slot = self.steepest.iter().position(|s| s.0 == resource);
+            if let (Ok(index), Some(slot)) = (usize::try_from(day.days_since(first)), slot) {
+                let at = index * self.steepest.len() + slot;
+                if self.own.len() <= at {
+                    self.own.resize(at + 1, 0.0);
+                }
+                self.own[at] = units;
+            }
+        }
+    }
+
+    /// The demand placed on the resource in `slot` on day `index`, with the
+    /// activity's own taken off, and the resource's limit there, looked up
+    /// once in the check. Day `index` must be walked.
+    #[inline]
+    fn placed(
+        &mut self,
+        (index, slot): (usize, usize),
+        look: &mut Look<'_, '_, '_>,
+    ) -> (f64, Option<f64>) {
+        let at = index * self.steepest.len() + slot;
+        if let Some(&Some(known)) = self.placed.get(at) {
+            return known;
+        }
+        self.look_up((index, slot), look)
+    }
+
+    /// [`Self::placed`], looked up and kept.
+    fn look_up(
+        &mut self,
+        (index, slot): (usize, usize),
+        look: &mut Look<'_, '_, '_>,
+    ) -> (f64, Option<f64>) {
+        let at = index * self.steepest.len() + slot;
+        if self.placed.len() <= at {
+            self.placed.resize(at + 1, None);
+        }
+        let (resource, day) = (self.steepest[slot].0, self.days[index]);
+        let place = *self.places[slot].get_or_insert_with(|| look.table.place(resource));
+        let (on, limit) = look.table.get((place, resource, day), look.pool);
+        // As `Without::less_own` gives it, from the activity's own demand
+        // by day, kept in the walk.
+        let own = self.own.get(at).copied().unwrap_or(0.0);
+        let known = (on - own, limit);
+        #[cfg(test)]
+        assert_eq!(
+            known.0.to_bits(),
+            look.without.less_own(on, resource, day).to_bits()
+        );
+        self.placed[at] = Some(known);
+        known
+    }
+
+    /// Whether day `index`, walked, could lack room: the most the activity
+    /// can put on it, from the steepest part of each shape, doesn't fit
+    /// beside `without`. A day with no work can't. Kept for the search: a
+    /// day that can't lack room has room for any start.
+    #[inline]
+    fn short(&mut self, index: usize, look: &mut Look<'_, '_, '_>) -> bool {
+        if let Some(&Some(known)) = self.shorts.get(index) {
+            return known;
+        }
+        self.work_out_short(index, look)
+    }
+
+    /// [`Self::short`], worked out and kept.
+    fn work_out_short(&mut self, index: usize, look: &mut Look<'_, '_, '_>) -> bool {
+        let before = index.checked_sub(1).map_or(0, |b| self.ends[b]);
+        let work = self.ends[index] - before;
+        let short = work > 0 && self.could_lack(index, work, look);
+        if self.shorts.len() <= index {
+            self.shorts.resize(index + 1, None);
+        }
+        self.shorts[index] = Some(short);
+        short
+    }
+
+    /// Whether day `index`, with `work` minutes of work, could lack room.
+    fn could_lack(&mut self, index: usize, work: i64, look: &mut Look<'_, '_, '_>) -> bool {
         #[allow(
             clippy::cast_precision_loss,
             reason = "work minutes stay far below 2^52"
         )]
         let work = work as f64;
-        self.steepest
-            .iter()
-            .any(|&(resource, begin, per_minute, all)| {
-                let most = (begin + per_minute * work).min(all) * 1.000_001 + 1e-6;
-                !without.room(resource, day, most, pool)
-            })
+        (0..self.steepest.len()).any(|slot| {
+            let (_, begin, per_minute, all) = self.steepest[slot];
+            let most = (begin + per_minute * work).min(all) * 1.000_001 + 1e-6;
+            let (placed, limit) = self.placed((index, slot), look);
+            !within(placed, most, limit)
+        })
     }
 
     /// The first start without room from `low` to `high`, whole minutes in
@@ -498,9 +779,8 @@ impl<'w, 'm> Walk<'w, 'm> {
     fn search(
         &mut self,
         (low, high): (i64, i64),
-        without: &Without<'_>,
-        pool: &mut Pool<'_>,
-    ) -> Result<Option<DateTime>, EngineError> {
+        look: &mut Look<'_, '_, '_>,
+    ) -> Result<Option<i64>, EngineError> {
         let breaks = self.breakpoints((low, high))?;
         let mut a = low - 1;
         for b in breaks.into_iter().chain([high]) {
@@ -510,10 +790,10 @@ impl<'w, 'm> Walk<'w, 'm> {
             if first > last {
                 continue;
             }
-            if !self.fits(first, without, pool)? {
-                return self.at(first).map(Some);
+            if !self.fits(first, look)? {
+                return Ok(Some(first));
             }
-            if self.fits(last, without, pool)? {
+            if self.fits(last, look)? {
                 continue;
             }
             // The minutes with room run from `first` to some minute before
@@ -521,13 +801,13 @@ impl<'w, 'm> Walk<'w, 'm> {
             let (mut good, mut bad) = (first, last);
             while bad - good > 1 {
                 let middle = good + (bad - good) / 2;
-                if self.fits(middle, without, pool)? {
+                if self.fits(middle, look)? {
                     good = middle;
                 } else {
                     bad = middle;
                 }
             }
-            return self.at(bad).map(Some);
+            return Ok(Some(bad));
         }
         Ok(None)
     }
@@ -543,14 +823,125 @@ impl<'w, 'm> Walk<'w, 'm> {
     }
 
     /// Whether the activity has room starting `x` work minutes after the
-    /// origin.
-    fn fits(
-        &self,
-        x: i64,
-        without: &Without<'_>,
-        pool: &mut Pool<'_>,
-    ) -> Result<bool, EngineError> {
-        Ok(without.fits(&self.mover.demand(self.at(x)?)?, pool).is_ok())
+    /// origin, as [`Without::fits`] finds for its demand spread there.
+    ///
+    /// With a duration, only the days that could lack room
+    /// ([`Self::short`]) are checked, since the others have room for any
+    /// start, and its units on each are worked out by [`Self::units`],
+    /// with no calendar to consult and no demand to build.
+    fn fits(&mut self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+        if self.duration <= 0 {
+            return self.fits_spread(x, look);
+        }
+        let fits = self.fits_by_day(x, look)?;
+        // Tests hold it to the spread at every start the check tries.
+        #[cfg(test)]
+        assert_eq!(fits, self.fits_spread(x, look)?, "start {x}");
+        Ok(fits)
+    }
+
+    /// [`Self::fits`] for an activity with a duration, day by day.
+    fn fits_by_day(&mut self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+        let (begins, ends) = self.span(x)?;
+        let first = self.mover.data_date.map(DateTime::date);
+        for index in begins..=ends {
+            // A day that can't lack room has room for whatever falls on it.
+            if !self.short(index, look) || first.is_some_and(|first| self.days[index] < first) {
+                continue;
+            }
+            self.sums.fill(0.0);
+            for j in 0..self.mover.uses.len() {
+                let units = self.units(j, x, (begins, index, ends));
+                if units.abs() > NONE {
+                    self.sums[self.slots[j]] += units;
+                }
+            }
+            for slot in 0..self.sums.len() {
+                let units = self.sums[slot];
+                if units.abs() > NONE {
+                    let (placed, limit) = self.placed((index, slot), look);
+                    if !within(placed, units, limit) {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// The days, by index, that the work started `x` work minutes after the
+    /// origin begins and ends on: the first whose end is past `x`, and the
+    /// first whose end is at or past `x` plus its duration, which must be
+    /// more than none. Both are walked.
+    fn span(&mut self, x: i64) -> Result<(usize, usize), EngineError> {
+        let finish = x + self.duration;
+        while self.ends.last().is_none_or(|&end| end < finish) {
+            self.end(Some(self.ends.len()))?;
+        }
+        Ok((
+            self.ends.partition_point(|&end| end <= x),
+            self.ends.partition_point(|&end| end < finish),
+        ))
+    }
+
+    /// Use `j`'s units on day `index` with the work started `x` work minutes
+    /// after the origin, on days `begins` to `ends`, as
+    /// [`crate::spread::spread`] works them out: the units through the end
+    /// of the day less those through the end of the day before, none before
+    /// the first day, and on the last day what's left. The same arithmetic
+    /// on the same whole minutes, so the same units, to the last bit.
+    fn units(&self, j: usize, x: i64, (begins, index, ends): (usize, usize, usize)) -> f64 {
+        let (one, shape) = (&self.mover.uses[j], &self.shapes[j]);
+        let through = |end: i64| one.units * shape.fraction(end - x, self.duration);
+        let before = if index == begins {
+            0.0
+        } else {
+            through(self.ends[index - 1])
+        };
+        if index == ends {
+            one.units - before
+        } else {
+            through(self.ends[index]) - before
+        }
+    }
+
+    /// The activity's demand started `x` work minutes after the origin, as
+    /// [`Mover::demand`] gives it, with no calendar to consult.
+    fn demand(&mut self, x: i64) -> Result<Demand, EngineError> {
+        if self.duration <= 0 {
+            return self.mover.demand(self.at(x)?);
+        }
+        let (begins, ends) = self.span(x)?;
+        let first = self.mover.data_date.map(DateTime::date);
+        let mut demand = Demand::new();
+        for index in begins..=ends {
+            let day = self.days[index];
+            if first.is_some_and(|first| day < first) {
+                continue;
+            }
+            for (j, one) in self.mover.uses.iter().enumerate() {
+                let units = self.units(j, x, (begins, index, ends));
+                if units.abs() > NONE {
+                    *demand.entry((day, one.resource)).or_default() += units;
+                }
+            }
+        }
+        // Tests hold it to the spread, to the bit.
+        #[cfg(test)]
+        {
+            let spread = self.mover.demand(self.at(x)?)?;
+            let bits =
+                |d: &Demand| -> Vec<_> { d.iter().map(|(k, v)| (*k, v.to_bits())).collect() };
+            assert_eq!(bits(&demand), bits(&spread), "start {x}");
+        }
+        Ok(demand)
+    }
+
+    /// [`Self::fits`], from the demand spread at the start: what it works
+    /// out for a task with no duration, and what it is tested against.
+    fn fits_spread(&self, x: i64, look: &mut Look<'_, '_, '_>) -> Result<bool, EngineError> {
+        let demand = self.mover.demand(self.at(x)?)?;
+        Ok(look.without.fits(&demand, look.pool).is_ok())
     }
 
     /// The whole minutes from `low` to before `high` at or below which a
@@ -563,7 +954,7 @@ impl<'w, 'm> Walk<'w, 'm> {
             reason = "work minutes stay far below 2^52"
         )]
         let total = self.duration as f64;
-        let mut breaks = BTreeSet::new();
+        let mut breaks = Vec::new();
         // Day boundaries from the one ending the day `low` is in, to the
         // first past `high` plus the duration.
         let mut index = self
@@ -582,7 +973,7 @@ impl<'w, 'm> Walk<'w, 'm> {
                 let below = (boundary - knot * total).floor() as i64;
                 for x in [below - 1, below] {
                     if x >= low && x < high {
-                        breaks.insert(x);
+                        breaks.push(x);
                     }
                 }
             }
@@ -591,6 +982,12 @@ impl<'w, 'm> Walk<'w, 'm> {
             }
             index += 1;
         }
-        Ok(breaks.into_iter().collect())
+        breaks.sort_unstable();
+        breaks.dedup();
+        Ok(breaks)
     }
 }
+
+#[cfg(test)]
+#[path = "check_walk_tests.rs"]
+mod tests;

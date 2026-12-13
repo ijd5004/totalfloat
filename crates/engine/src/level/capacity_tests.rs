@@ -439,3 +439,50 @@ fn room_is_within_the_rounded_limit() {
     assert!(within(100.0, 100.0, None));
     assert!(!within(0.0, 1.0, Some(f64::NAN)));
 }
+
+/// Values kept by day read back as put, in day order, whether a day comes
+/// after the first, before it, or further out than the vector holds.
+#[test]
+fn values_by_day_read_back_as_put() {
+    let mut by_day = ByDay::default();
+    let first = day("2026-01-05");
+    let on = |days: i32| first.checked_add_days(days).unwrap();
+    let days = [0, 3, -2, -40, 1, 2 * 131_072, -3 * 131_072, 3];
+    for (n, &d) in days.iter().enumerate() {
+        by_day.put(on(d), f64::from(i32::try_from(n).unwrap()));
+    }
+    assert_eq!(by_day.get(on(0)), Some(0.0));
+    assert_eq!(by_day.get(on(3)), Some(7.0));
+    assert_eq!(by_day.get(on(-2)), Some(2.0));
+    assert_eq!(by_day.get(on(-40)), Some(3.0));
+    assert_eq!(by_day.get(on(2 * 131_072)), Some(5.0));
+    assert_eq!(by_day.get(on(-3 * 131_072)), Some(6.0));
+    assert_eq!(by_day.get(on(-1)), None);
+    assert_eq!(by_day.get(on(9)), None);
+    let held: Vec<i32> = by_day.iter().map(|(d, _)| d.days_since(first)).collect();
+    assert_eq!(held, [-3 * 131_072, -40, -2, 0, 1, 3, 2 * 131_072]);
+    assert!(by_day.values.len() <= SPAN);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// The demand placed and the limits, kept by day, read back what a map
+    /// by day gives, put in any order.
+    #[test]
+    fn values_by_day_match_a_map(puts in proptest::collection::vec((-400_i32..400, 0_u32..100), 1..60)) {
+        let mut by_day = ByDay::default();
+        let mut map = BTreeMap::new();
+        let first = day("2026-01-05");
+        for &(d, v) in &puts {
+            let on = first.checked_add_days(d).unwrap();
+            by_day.put(on, f64::from(v));
+            map.insert(on, f64::from(v));
+        }
+        for d in -401..401 {
+            let on = first.checked_add_days(d).unwrap();
+            prop_assert_eq!(by_day.get(on), map.get(&on).copied());
+        }
+        prop_assert_eq!(by_day.iter().collect::<Vec<_>>(), map.into_iter().collect::<Vec<_>>());
+    }
+}

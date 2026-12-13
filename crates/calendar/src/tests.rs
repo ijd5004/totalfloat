@@ -175,6 +175,16 @@ proptest::proptest! {
         let amount = c.work_between(a, b);
         let selected = c.add_work(a, amount).unwrap();
         proptest::prop_assert_eq!(c.work_between(selected, b), Minutes(0));
+        // A day's work is the work between its midnight and the next,
+        // exceptions included.
+        for days in -1..40 {
+            let day = base.date().checked_add_days(days).unwrap();
+            let midnight = |d: totalfloat_model::Date| d.at(totalfloat_model::TimeOfDay::MIDNIGHT).unwrap();
+            proptest::prop_assert_eq!(
+                c.work_on(day),
+                c.work_between(midnight(day), midnight(day.checked_add_days(1).unwrap()))
+            );
+        }
     }
 }
 

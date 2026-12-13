@@ -39,6 +39,17 @@ pub fn period_limit(
         .collect();
     cuts.sort_unstable();
     cuts.dedup();
+    if period == Period::Day && cuts.is_empty() {
+        // One day at one rate: its work, as `work_between` its midnights
+        // gives it, from one lookup.
+        let per_hour = per_hour_at(start)?;
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "work minutes are far below 2^52"
+        )]
+        let hours = calendar.work_on(first).get() as f64 / 60.0;
+        return Some(0.0 + per_hour * hours);
+    }
     let mut total = 0.0;
     let mut from = start;
     for to in cuts.into_iter().chain([end]) {
@@ -205,23 +216,118 @@ pub(crate) fn resource_calendar<'a>(
         .or_else(|| by_id.iter().find_map(|s| s.calendars.get(&calendar)))
 }
 
+/// The most days [`ByDay`] holds in a row; days further out go in a map.
+const SPAN: usize = 1 << 17;
+
+/// Values by day, in a vector from the first day held, which leveling reads
+/// many times for each day. Days that would stretch the vector past
+/// [`SPAN`] days are held in a map.
+#[derive(Debug, Clone)]
+struct ByDay<T> {
+    first: Option<Date>,
+    values: Vec<Option<T>>,
+    far: BTreeMap<Date, T>,
+}
+
+impl<T> Default for ByDay<T> {
+    fn default() -> Self {
+        Self {
+            first: None,
+            values: Vec::new(),
+            far: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T: Copy> ByDay<T> {
+    /// Day `day`'s place in the vector, if it has one.
+    fn index(&self, day: Date) -> Option<usize> {
+        let first = self.first?;
+        usize::try_from(day.days_since(first))
+            .ok()
+            .filter(|&index| index < self.values.len())
+    }
+
+    /// The value held for `day`.
+    fn get(&self, day: Date) -> Option<T> {
+        match self.index(day) {
+            Some(index) => self.values[index],
+            None => self.far.get(&day).copied(),
+        }
+    }
+
+    /// Holds `value` for `day`.
+    fn put(&mut self, day: Date, value: T) {
+        let first = *self.first.get_or_insert(day);
+        let held = self.values.len();
+        match usize::try_from(day.days_since(first)) {
+            // After the first day: the vector grows to it, within the span.
+            Ok(offset) if offset < SPAN => {
+                if offset >= held {
+                    self.values.resize(offset + 1, None);
+                }
+            }
+            Ok(_) => {}
+            // Before it: room is made at the front, as much again as is held
+            // so days added going back cost little each, within the span.
+            Err(_) => {
+                let back = usize::try_from(first.days_since(day)).unwrap_or(usize::MAX);
+                if back.saturating_add(held) <= SPAN {
+                    let more = back.max(held).min(SPAN - held);
+                    if let Some(new_first) = i32::try_from(more)
+                        .ok()
+                        .and_then(|more| first.checked_add_days(-more))
+                    {
+                        self.values.splice(0..0, std::iter::repeat_n(None, more));
+                        self.first = Some(new_first);
+                    }
+                }
+            }
+        }
+        match self.index(day) {
+            Some(index) => self.values[index] = Some(value),
+            None => {
+                self.far.insert(day, value);
+            }
+        }
+    }
+
+    /// The days held and their values, in day order.
+    #[cfg(test)]
+    fn iter(&self) -> impl Iterator<Item = (Date, T)> + '_ {
+        let mut all: Vec<(Date, T)> = self
+            .values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, value)| {
+                let first = self.first?;
+                let day = first.checked_add_days(i32::try_from(index).ok()?)?;
+                Some((day, (*value)?))
+            })
+            .chain(self.far.iter().map(|(&day, &value)| (day, value)))
+            .collect();
+        all.sort_by_key(|&(day, _)| day);
+        all.into_iter()
+    }
+}
+
 /// One resource as leveling checks it.
 pub(crate) struct Supply<'a> {
     resource: &'a Resource,
     /// The calendar its limit is set by, and the model it was compiled from.
     calendar: (&'a Calendar, WorkCalendar),
     /// Limits worked out so far, by day.
-    limits: BTreeMap<Date, Option<f64>>,
+    limits: ByDay<Option<f64>>,
 }
 
 impl Supply<'_> {
     /// The resource's limit on `day`, or `None` with no maximum in force.
     fn limit(&mut self, day: Date) -> Option<f64> {
-        if let Some(known) = self.limits.get(&day) {
-            return *known;
+        if let Some(known) = self.limits.get(day) {
+            return known;
         }
         let limit = resource_limit(self.resource, &self.calendar.1, day, Period::Day);
-        self.limits.insert(day, limit);
+        self.limits.put(day, limit);
         limit
     }
 }
@@ -265,7 +371,7 @@ impl<'a> Pool<'a> {
                 Supply {
                     resource,
                     calendar,
-                    limits: BTreeMap::new(),
+                    limits: ByDay::default(),
                 },
             );
         }
@@ -399,7 +505,7 @@ pub(crate) struct Misfit {
 /// The demand placed so far, by resource and day (TF-043, item 15).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Profile {
-    placed: BTreeMap<ResourceId, BTreeMap<Date, f64>>,
+    placed: BTreeMap<ResourceId, ByDay<f64>>,
 }
 
 impl Profile {
@@ -407,20 +513,15 @@ impl Profile {
     pub fn on(&self, resource: ResourceId, day: Date) -> f64 {
         self.placed
             .get(&resource)
-            .and_then(|days| days.get(&day))
-            .copied()
+            .and_then(|days| days.get(day))
             .unwrap_or(0.0)
     }
 
     /// Adds `demand`, whether or not it fits.
     pub fn add(&mut self, demand: &Demand) {
         for (&(day, resource), units) in demand {
-            *self
-                .placed
-                .entry(resource)
-                .or_default()
-                .entry(day)
-                .or_default() += units;
+            let days = self.placed.entry(resource).or_default();
+            days.put(day, days.get(day).unwrap_or(0.0) + units);
         }
     }
 
@@ -429,7 +530,7 @@ impl Profile {
     pub fn days(&self) -> impl Iterator<Item = (ResourceId, Date, f64)> + '_ {
         self.placed
             .iter()
-            .flat_map(|(&r, days)| days.iter().map(move |(&d, &u)| (r, d, u)))
+            .flat_map(|(&r, days)| days.iter().map(move |(d, u)| (r, d, u)))
     }
 
     /// Whether `demand` fits (TF-043, item 12): on every day of it, every
