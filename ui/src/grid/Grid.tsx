@@ -17,7 +17,7 @@ import {
   inputKind,
   inputText,
 } from "../edit/cells";
-import { COLUMN_BY_ID, COLUMNS, COMPARE_COLUMNS, type ColumnId, type Compared, type Units, showCompared } from "./columns";
+import { COLUMN_BY_ID, COLUMNS, COMPARE_COLUMNS, type ColumnId, type Compared, LEVELED_COLUMNS, type Units, isLeveled, isShownWhileOn, showCompared } from "./columns";
 import { INDENT, type Palette, draw, palette } from "./draw";
 import { FrameClock, framesWanted } from "./frames";
 import { type CodeChoices, FilterBuilder, type SavedFilters, said } from "./FilterBuilder";
@@ -249,7 +249,7 @@ function valuesOf(report: QueryReport, field: string): Map<number, string | numb
 /** What the grid needs to edit: typed values, refusals, and where to send cells. */
 /** How the grid is set out, as a layout file keeps it. */
 export interface GridLayout {
-  /** The columns shown, in order, with their widths; Before and After aren't among them. */
+  /** The columns shown, in order, with their widths; Before and After, and the leveled columns, aren't among them. */
   columns: { field: ColumnId; width: number }[];
   sort: readonly SortKey[];
   grouped: boolean;
@@ -263,11 +263,18 @@ export interface GridLayout {
   built: readonly Condition[];
 }
 
-/** The columns in order with Before and After placed after the name (or the first column), where a comparison shows them. */
-function withCompareColumns(fields: readonly ColumnId[]): ColumnId[] {
-  const plain = fields.filter((id) => !COMPARE_COLUMNS.has(id));
+/**
+ * The columns in order with Before and After placed after the name (or the
+ * first column), where a comparison shows them, and the leveled columns after
+ * the finish (or the start, the float, or last), where leveling shows them.
+ */
+export function withShownWhileOn(fields: readonly ColumnId[]): ColumnId[] {
+  const plain = fields.filter((id) => !isShownWhileOn(id));
   const at = plain.includes("name") ? plain.indexOf("name") + 1 : Math.min(1, plain.length);
-  return [...plain.slice(0, at), "before", "after", ...plain.slice(at)];
+  const compared: ColumnId[] = [...plain.slice(0, at), "before", "after", ...plain.slice(at)];
+  const anchor = (["finish", "start", "float"] as const).find((id) => compared.includes(id));
+  const after = anchor ? compared.indexOf(anchor) + 1 : compared.length;
+  return [...compared.slice(0, after), "leveled_start", "leveled_finish", "level_float", ...compared.slice(after)];
 }
 
 export interface GridEditing {
@@ -381,6 +388,8 @@ export function Grid({
   // Set as the grid renders, so its text, sorting and drawing all read it.
   showCompared(compared);
   const comparing = compared !== null;
+  // The leveled columns show while the rows carry leveled dates.
+  const leveled = isLeveled(rows);
   const model = useMemo(() => (rows ? buildModel(rows) : null), [rows]);
   const [arrangement, setArrangement] = useState<Arrangement>(DEFAULT_ARRANGEMENT);
   // The built filter applied and the activities the server found for it,
@@ -651,12 +660,19 @@ export function Grid({
     }),
     [arrangement, onPath, path, matching, by, thenShown, wbsPaths, wbsRow],
   );
-  // A sort on Before or After goes when they do.
+  // A sort on Before or After goes when they do, and on a leveled column when leveling does.
   const [comparingWas, setComparingWas] = useState(comparing);
   if (comparingWas !== comparing) {
     setComparingWas(comparing);
     if (!comparing && arrangement.sort.some((key) => COMPARE_COLUMNS.has(key.column))) {
       setArrangement((now) => ({ ...now, sort: now.sort.filter((key) => !COMPARE_COLUMNS.has(key.column)) }));
+    }
+  }
+  const [leveledWas, setLeveledWas] = useState(leveled);
+  if (leveledWas !== leveled) {
+    setLeveledWas(leveled);
+    if (!leveled && arrangement.sort.some((key) => LEVELED_COLUMNS.has(key.column))) {
+      setArrangement((now) => ({ ...now, sort: now.sort.filter((key) => !LEVELED_COLUMNS.has(key.column)) }));
     }
   }
   const arranged = useMemo(
@@ -666,10 +682,10 @@ export function Grid({
     [model, shownArrangement, bandOrder, bandNames, compared],
   );
   const [allColumns, setOrder] = useState<ColumnId[]>(COLUMNS.map((c) => c.id));
-  // Before and After show only while there's a comparison.
+  // Before and After show only while there's a comparison, and the leveled columns while leveling is on.
   const order = useMemo(
-    () => allColumns.filter((id) => comparing || !COMPARE_COLUMNS.has(id)),
-    [allColumns, comparing],
+    () => allColumns.filter((id) => (comparing || !COMPARE_COLUMNS.has(id)) && (leveled || !LEVELED_COLUMNS.has(id))),
+    [allColumns, comparing, leveled],
   );
   const [widths, setWidths] = useState<Record<ColumnId, number>>(
     () => Object.fromEntries(COLUMNS.map((c) => [c.id, c.width])) as Record<ColumnId, number>,
@@ -678,7 +694,7 @@ export function Grid({
   const [layoutWas, setLayoutWas] = useState<GridLayout | null>(null);
   if (layout && layoutWas !== layout) {
     setLayoutWas(layout);
-    setOrder(withCompareColumns(layout.columns.map((c) => c.field)));
+    setOrder(withShownWhileOn(layout.columns.map((c) => c.field)));
     setWidths((now) => ({ ...now, ...Object.fromEntries(layout.columns.map((c) => [c.field, c.width])) }));
     setGroupField(layout.groupBy);
     setThenFields(layout.thenBy ?? []);
@@ -696,8 +712,8 @@ export function Grid({
   // How it's set out now, for whoever keeps layouts.
   useEffect(() => {
     onLayout?.({
-      columns: allColumns.filter((id) => !COMPARE_COLUMNS.has(id)).map((field) => ({ field, width: widths[field] })),
-      sort: arrangement.sort.filter((key) => !COMPARE_COLUMNS.has(key.column)),
+      columns: allColumns.filter((id) => !isShownWhileOn(id)).map((field) => ({ field, width: widths[field] })),
+      sort: arrangement.sort.filter((key) => !isShownWhileOn(key.column)),
       grouped: arrangement.grouped,
       groupBy: arrangement.grouped ? groupBy : null,
       ...(arrangement.grouped && thenBy.length > 0 ? { thenBy: [...thenBy] } : {}),

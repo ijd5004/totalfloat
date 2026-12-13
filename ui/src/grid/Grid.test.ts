@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Rows } from "../api";
-import { nextSort, rangeText } from "./Grid";
+import { nextSort, rangeText, withShownWhileOn } from "./Grid";
 
 describe("clicking a header", () => {
   it("sorts ascending, then descending, then not", () => {
@@ -54,5 +54,26 @@ describe("copying a range", () => {
     const text = rangeText(rows, lines, ["code", "name", "float"], { line: 3, column: 2 }, { line: 0, column: 0 });
     // No hours in a day for these rows, so float shows in hours, marked.
     expect(text).toBe("A1\tPour slab\t0h\nA2\tCure\t8.5h\nA3\tStrip\t");
+  });
+});
+
+describe("columns shown only while something is on", () => {
+  it("go back after a layout's columns: Before and After after the name, the leveled ones after the finish", () => {
+    expect(withShownWhileOn(["code", "name", "start", "finish", "float", "calendar"])).toEqual([
+      "code",
+      "name",
+      "before",
+      "after",
+      "start",
+      "finish",
+      "leveled_start",
+      "leveled_finish",
+      "level_float",
+      "float",
+      "calendar",
+    ]);
+    // Without the finish, after the start or the float; with none of them, last.
+    expect(withShownWhileOn(["code", "float", "wbs"])).toEqual(["code", "before", "after", "float", "leveled_start", "leveled_finish", "level_float", "wbs"]);
+    expect(withShownWhileOn(["code", "wbs"]).slice(-3)).toEqual(["leveled_start", "leveled_finish", "level_float"]);
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type Api, ApiError, type Explanation, type Fields, type Layout, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
+import { type Api, ApiError, type Explanation, type Fields, type Layout, type Leveling, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
 import { type Registry, appTakes, bindingOf } from "../commands";
 import { ChangesPanel } from "../edit/ChangesPanel";
 import { type Change, Editing, changesWaiting, latest as latestChanges, wbsNamed } from "../edit/editing";
@@ -13,12 +13,12 @@ import { DeleteDialog, type Deleting } from "./DeleteDialog";
 import { finderOf } from "./finder";
 import type { Band } from "../grid/model";
 import { type PrintColumn, PrintView } from "../print/PrintView";
-import { COLUMNS, COMPARE_COLUMNS, type Compared, type Units, showUnits } from "../grid/columns";
+import { COLUMNS, type Compared, type Units, isLeveled, isShownWhileOn, showUnits } from "../grid/columns";
 import { type WbsRef, wbsNames, wbsOrder, wbsRefs } from "../grid/model";
 import { type NewActivity, addEdit, changeKey, rowsWith, wbsProblem, wbsWith } from "../edit/shape";
 import { WbsPicker, wbsChoices } from "./WbsPicker";
 import { nextId } from "../edit/ids";
-import { DATE_STYLES, type DateFormat, DEFAULT_DATES, isDateStyle, showDates } from "../dates";
+import { DATE_STYLES, type DateFormat, DEFAULT_DATES, dateText, isDateStyle, showDates } from "../dates";
 import { download } from "../history/download";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { Inspector, type InspectorEditing } from "../inspector/Inspector";
@@ -61,9 +61,44 @@ interface Shown {
   refs: Map<string, WbsRef> | null;
   /** Every activity code type and user field, for filtering and grouping; null without them. */
   fields: Fields | null;
+  /** Why the leveling asked for was refused, when it was: the rows are then the plain ones. */
+  levelRefused?: ApiError | null;
 }
 
 const NOTHING: Shown = { summary: null, rows: null, links: null, order: null, names: null, refs: null, fields: null };
+
+/**
+ * The rows with `level`'s leveled dates; if leveling is refused, as for work
+ * that fits nowhere, the plain rows and the refusal.
+ */
+async function rowsLeveled(api: Api, level: Leveling): Promise<{ rows: Rows; refused: ApiError | null }> {
+  if (level === "off") return { rows: await api.rows(), refused: null };
+  try {
+    return { rows: await api.rows({ level }), refused: null };
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status === 0) throw error;
+    return { rows: await api.rows(), refused: error };
+  }
+}
+
+/**
+ * What the status bar says once leveling is on: the latest leveled finish
+ * beside the latest finish without leveling, both as the rows give them.
+ */
+export function levelingWords(rows: Rows): string {
+  const leveled = rows.leveled_finish ?? [];
+  let latest = "";
+  let plain = "";
+  for (let i = 0; i < rows.count; i++) {
+    const at = leveled[i] ?? "";
+    if (at > latest) latest = at;
+    const finish = rows.actual_finish[i] ?? rows.early_finish[i] ?? "";
+    if (finish > plain) plain = finish;
+  }
+  const how = rows.leveling === "time_limited" ? "time-limited" : "resource-limited";
+  if (!latest) return `Leveled ${how}.`;
+  return `Leveled ${how}: the latest leveled finish is ${dateText(latest)}, against ${dateText(plain) || "none"} without leveling.`;
+}
 
 type Overlay = "palette" | "keys" | "layouts" | null;
 
@@ -104,15 +139,15 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
 ];
 
 /** Everything the shell shows, or why it couldn't be fetched. */
-async function fetchShown(api: Api): Promise<Shown | ApiError> {
+async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
     const summary = await api.summary();
     // The WBS tree only orders the bands; without it they fall back to code order.
     const wbs = api.wbs().catch(() => null);
     // Without them the grid still shows, with no filtering or grouping by codes and fields.
     const fields = api.fields().catch(() => null);
-    const [rows, links, tree, found] = await Promise.all([api.rows(), api.links(), wbs, fields]);
-    return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found };
+    const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level), api.links(), wbs, fields]);
+    return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
   } catch (error) {
     return error instanceof ApiError
       ? error
@@ -492,15 +527,24 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
 
   // The latest load, so a caller can wait for what ends up shown.
   const inflight = useRef<Promise<Shown | null>>(Promise.resolve(null));
+  // Resource leveling: off, or every project leveled together; each load
+  // asks for the rows with the leveling chosen when it starts.
+  const [leveling, setLeveling] = useState<Leveling>("off");
+  const levelingNow = useRef<Leveling>("off");
 
   /** Fetches everything shown again, and shows it; resolves with it, or null if it isn't shown. */
   const load = useCallback((): Promise<Shown | null> => {
     const ticket = ++latest.current;
-    const loading = fetchShown(api).then((result) => {
+    const loading = fetchShown(api, levelingNow.current).then((result) => {
       if (!mounted.current || ticket !== latest.current) return null;
       if (result instanceof ApiError) {
         setFailed(result);
         return null;
+      }
+      // Leveling refused: the plain rows show, and leveling goes off.
+      if (result.levelRefused) {
+        levelingNow.current = "off";
+        setLeveling("off");
       }
       setShown(result);
       setFailed(null);
@@ -545,6 +589,24 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     } else editing.say("Select an activity in a schedule you can edit to link it.");
   }, [addAsked, editing]);
   const say = useCallback<Say>((text, tone, hint) => editing.say(text, tone, hint), [editing]);
+  // Why leveling was refused, said once for each refusal.
+  const levelRefused = shown.levelRefused ?? null;
+  useEffect(() => {
+    if (levelRefused) editing.say(`Leveling was turned off: ${levelRefused.message}`, "bad", levelRefused.hint);
+  }, [levelRefused, editing]);
+  /** Shows the schedule leveled as chosen, or plain; says what leveling found. */
+  const chooseLeveling = useCallback(
+    async (next: Leveling) => {
+      if (next === levelingNow.current) return;
+      levelingNow.current = next;
+      setLeveling(next);
+      editing.say(next === "off" ? "Turning leveling off…" : `Leveling ${next === "time_limited" ? "time-limited" : "resource-limited"}…`);
+      const loaded = await loadShown();
+      if (!loaded?.rows || loaded.levelRefused || levelingNow.current !== next) return;
+      editing.say(next === "off" ? "Leveling off: the plain CPM dates show." : levelingWords(loaded.rows), "done");
+    },
+    [editing, loadShown],
+  );
   /** Switches the store's checked-out branch, and shows it if this page follows it. */
   const switchTo = useCallback(
     (name: string) => switchBranch(api, editing, name, loadShown, say),
@@ -1127,6 +1189,31 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
         run: () => showPanel("review"),
       }),
       registry.register({
+        id: "level.resource",
+        name: "Level resources, resource-limited (or turn leveling off)",
+        label: "Level resource-limited",
+        group: "Schedule",
+        keys: ["alt+shift+l"],
+        run: () => void chooseLeveling(levelingNow.current === "resource_limited" ? "off" : "resource_limited"),
+      }),
+      registry.register({
+        id: "level.time",
+        name: "Level resources, time-limited (or turn leveling off)",
+        label: "Level time-limited",
+        group: "Schedule",
+        keys: [],
+        run: () => void chooseLeveling(levelingNow.current === "time_limited" ? "off" : "time_limited"),
+      }),
+      registry.register({
+        id: "level.off",
+        name: "Turn resource leveling off",
+        label: "Leveling off",
+        group: "Schedule",
+        keys: [],
+        enabled: () => levelingNow.current !== "off",
+        run: () => void chooseLeveling("off"),
+      }),
+      registry.register({
         id: "view.units",
         name: "Durations and float in hours (or days)",
         label: "Hours or days",
@@ -1351,7 +1438,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             return;
           }
           const columns = (gridNow.current?.columns ?? COLUMNS.map((c) => ({ field: c.id, width: c.width }))).filter(
-            (c) => !COMPARE_COLUMNS.has(c.field),
+            (c) => !isShownWhileOn(c.field),
           );
           setPrinting({
             rows: now.rows,
@@ -1428,7 +1515,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       }),
     ];
     return () => removers.forEach((remove) => remove());
-  }, [registry, load, editing, showPath, api, saveLayout, view, showPanel]);
+  }, [registry, load, editing, showPath, api, saveLayout, view, showPanel, chooseLeveling]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1529,6 +1616,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           { command: "view.panel", icon: "panel", pressed: panel !== null && page === "schedule" },
         ]}
         onSlot={setToolbar}
+        leveling={leveling}
+        onLeveling={(next) => void chooseLeveling(next)}
         onAdd={
           shown.summary?.writable
             ? () => {
@@ -1655,6 +1744,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             api={api}
             resources={shown.summary?.inspect.resources ?? []}
             head={scheduleIdentity(shown.summary)}
+            leveling={isLeveled(shown.rows) ? (shown.rows?.leveling as Leveling) : "off"}
             onClose={() => setPage("schedule")}
             limits={usageLimits}
           />

@@ -5,7 +5,7 @@
 import type { Layout } from "../api";
 import type { LineMode } from "../gantt/draw";
 import { ZOOMS, type ZoomChoice, nearestLevel } from "../gantt/time";
-import type { ColumnId } from "../grid/columns";
+import { type ColumnId, isShownWhileOn } from "../grid/columns";
 import { builtOf, conditionsOf } from "../grid/filters";
 import type { GridLayout } from "../grid/Grid";
 
@@ -22,9 +22,9 @@ export interface Setting {
 
 type Field = Layout["columns"][number]["field"];
 
-/** A column the layout format names: every grid column but Before and After. */
+/** A column the layout format names: every grid column but Before and After and the leveled columns. */
 function isField(id: ColumnId): id is Field {
-  return id !== "before" && id !== "after";
+  return !isShownWhileOn(id);
 }
 
 /** The layout for what's shown now. */

@@ -199,6 +199,9 @@ export interface Times {
   lateFinish: Float64Array;
   actualStart: Float64Array;
   actualFinish: Float64Array;
+  /** Leveled dates, all NaN when the rows carry none. */
+  leveledStart: Float64Array;
+  leveledFinish: Float64Array;
   /** The first and last minute any of them holds. */
   first: number;
   last: number;
@@ -209,9 +212,9 @@ const cache = new WeakMap<Rows, Times>();
 export function timesOf(rows: Rows): Times {
   const known = cache.get(rows);
   if (known) return known;
-  const read = (column: (string | null)[]) => {
+  const read = (column: (string | null)[] | null | undefined) => {
     const out = new Float64Array(rows.count);
-    for (let i = 0; i < rows.count; i++) out[i] = minutesOf(column[i]);
+    for (let i = 0; i < rows.count; i++) out[i] = minutesOf(column?.[i]);
     return out;
   };
   const times: Times = {
@@ -220,13 +223,15 @@ export function timesOf(rows: Rows): Times {
     lateFinish: read(rows.late_finish),
     actualStart: read(rows.actual_start),
     actualFinish: read(rows.actual_finish),
+    leveledStart: read(rows.leveled_start),
+    leveledFinish: read(rows.leveled_finish),
     first: Number.POSITIVE_INFINITY,
     last: Number.NEGATIVE_INFINITY,
   };
   for (const column of [times.earlyStart, times.actualStart]) {
     for (const value of column) if (value < times.first) times.first = value;
   }
-  for (const column of [times.earlyFinish, times.lateFinish, times.actualFinish]) {
+  for (const column of [times.earlyFinish, times.lateFinish, times.actualFinish, times.leveledFinish]) {
     for (const value of column) if (value > times.last) times.last = value;
   }
   cache.set(rows, times);

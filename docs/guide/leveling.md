@@ -136,6 +136,10 @@ Check the resource's limit and its calendar, or level time-limited, which goes o
 
 Without `--project`, every project in the file is leveled together, as one network with one pool of resources, so projects sharing a crew compete for it. With `--project`, only that project is opened, and demand from the others isn't counted.
 
+## In the app
+
+In the local app (`totalfloat serve`), the toolbar's leveling picker, or Alt+Shift+L, levels the schedule shown. The grid adds leveled start, leveled finish and level float columns, the Gantt draws the leveled dates under the plain bars, the inspector's **Leveled** tab says why leveling put the selected activity where it is, and the **Resources** view spreads usage over the leveled dates. See [Leveling](serve.md#leveling).
+
 ## Files and agents
 
 A file written with `-o` holds the plain CPM dates, the same as without `--level`. Leveled dates aren't written into files.

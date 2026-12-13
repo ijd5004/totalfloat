@@ -13,7 +13,7 @@ pub mod exit {
 }
 
 /// A command failure an agent can act on.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CliError {
     /// Stable, machine-readable code, e.g. `file-not-readable`.
     pub code: &'static str,

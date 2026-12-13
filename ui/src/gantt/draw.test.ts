@@ -23,6 +23,25 @@ describe("an activity's bar", () => {
     expect(barOf(rows, times, 2, scale, undefined).float).toBeUndefined();
   });
 
+  it("carries the leveled dates while leveling is on, for unfinished work and milestones", () => {
+    const rows = sample({
+      type: ["task", "finish-milestone", "task"],
+      status: ["not-started", "not-started", "completed"],
+      actual_start: [null, null, "2026-01-02 08:00"],
+      actual_finish: [null, null, "2026-01-03 17:00"],
+      leveled_start: ["2026-01-08 08:00", "2026-01-13 17:00", "2026-01-02 08:00"],
+      leveled_finish: ["2026-01-12 17:00", "2026-01-13 17:00", "2026-01-03 17:00"],
+    } as never);
+    const times = timesOf(rows);
+    expect(barOf(rows, times, 0, scale, undefined).leveled).toEqual([x("2026-01-08 08:00"), x("2026-01-12 17:00")]);
+    expect(barOf(rows, times, 1, scale, undefined).leveledAt).toBe(x("2026-01-13 17:00"));
+    // Finished work has no leveled bar of its own.
+    expect(barOf(rows, times, 2, scale, undefined).leveled).toBeUndefined();
+    // The time axis reaches the latest leveled finish.
+    expect(times.last).toBe(minutesOf("2026-01-13 17:00"));
+    expect(barOf(sample(), timesOf(sample()), 0, scale, undefined).leveled).toBeUndefined();
+  });
+
   it("shows work done up to the data date, then what's left", () => {
     const rows = sample({
       status: ["in-progress", "completed", "not-started"],
@@ -68,7 +87,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {

@@ -81,6 +81,44 @@ describe("the usage panel", () => {
     expect(screen.getByRole("alert").textContent).toContain("no resource matches NOPE");
   });
 
+  it("spreads over the leveled dates while leveling is on, and asks again when it's turned on or off", async () => {
+    const asked: { resource: string; by?: string; level?: string }[] = [];
+    const leveledApi = {
+      usage: (query: { resource: string; by?: "week" | "month"; level?: string }) => {
+        asked.push(query);
+        const plain = report("week");
+        if (!query.level) return Promise.resolve(plain);
+        return Promise.resolve({
+          ...plain,
+          leveling: query.level,
+          periods: plain.periods.map((p) => ({ ...p, remaining: 10, total: p.actual + 10, over: false })),
+        });
+      },
+    } as unknown as Api;
+    const props = { api: leveledApi, resources: [{ short_name: "CREW", name: "Civil crew" }], head: "a", onClose: () => {} };
+    const { container, rerender } = render(<UsagePanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await settle();
+    expect(container.querySelector(".usage-leveled")).toBeNull();
+    rerender(<UsagePanel {...props} leveling="resource_limited" />);
+    await settle();
+    expect(asked.at(-1)).toEqual({ resource: "CREW", by: "week", level: "resource_limited" });
+    expect(container.querySelector(".usage-leveled")?.textContent).toBe("Spread over the leveled dates (resource-limited leveling).");
+    expect(container.querySelector(".usage-summary")?.textContent).toContain("no week over its limit");
+    expect(container.querySelectorAll(".usage-period.usage-over")).toHaveLength(0);
+    rerender(<UsagePanel {...props} leveling="off" />);
+    await settle();
+    expect(asked.at(-1)).toEqual({ resource: "CREW", by: "week" });
+    expect(container.querySelector(".usage-leveled")).toBeNull();
+    // A resource typed in another case is asked again as typed, on the same schedule.
+    fireEvent.change(screen.getByLabelText("Resource"), { target: { value: "crew" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await settle();
+    rerender(<UsagePanel {...props} leveling="time_limited" />);
+    await settle();
+    expect(asked.at(-1)).toEqual({ resource: "crew", by: "week", level: "time_limited" });
+  });
+
   it("asks again when the schedule shown changes", async () => {
     const asked: { resource: string; by?: string }[] = [];
     const props = { api: api(asked), resources: [{ short_name: "CREW", name: "Civil crew" }], onClose: () => {} };

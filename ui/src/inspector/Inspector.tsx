@@ -373,6 +373,9 @@ export function Inspector({
           {field("Actual finish", "actual_finish", dateText(rows.actual_finish[i]))}
           {fixed("Total float", spanLabel(rows.total_float_hours[i], perDay))}
           {fixed("Free float", spanLabel(rows.free_float_hours[i], perDay))}
+          {rows.leveled_start && fixed("Leveled start", dateText(rows.leveled_start[i]))}
+          {rows.leveled_finish && fixed("Leveled finish", dateText(rows.leveled_finish[i]))}
+          {rows.level_float_hours && fixed("Level float", spanLabel(rows.level_float_hours[i], perDay))}
           {field("Calendar", "calendar", rows.calendar[i] ?? "")}
           {field("Constraint", "constraint", constraint)}
           {field("Constraint date", "constraint_date", dateText(rows.constraint_date[i]))}

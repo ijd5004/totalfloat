@@ -5,9 +5,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { type Api, ApiError, type Explanation, type Rows } from "../api";
+import { type Api, ApiError, type Explanation, type Leveling, type Rows } from "../api";
 import type { DateFormat } from "../dates";
-import { type Narrative, narrate } from "../explain/narrate";
+import { type Narrative, chainsTold, narrate, warningWords } from "../explain/narrate";
 import type { DrivingPath } from "../gantt/draw";
 import type { View } from "../view";
 import type { Selected } from "./selected";
@@ -20,7 +20,16 @@ export const FIELDS = [
   { id: "total_float", label: "Float", title: "Why its float" },
 ] as const;
 
-export type Field = (typeof FIELDS)[number]["id"];
+/** The tab shown while leveling is on: the leveled start and finish (docs/rules/TF-043-resource-leveling.md). */
+export const LEVELED_FIELD = { id: "leveled", label: "Leveled", title: "Why it's leveled there" } as const;
+
+export type Field = (typeof FIELDS)[number]["id"] | typeof LEVELED_FIELD.id;
+
+/** The leveling the rows were calculated with, if any. */
+function levelingOf(rows: Rows | undefined): Leveling | null {
+  const leveling = rows?.leveling;
+  return leveling === "resource_limited" || leveling === "time_limited" ? leveling : null;
+}
 
 /** An activity to explain, in the rows it was selected in. A new object asks again. */
 export interface Asked {
@@ -91,19 +100,29 @@ export function Why({
   /** How dates are shown; the steps are told again when it changes. */
   dates?: DateFormat | undefined;
 }) {
-  const [field, setField] = useState<Field>("early_start");
+  // Leveling turned on opens the Leveled tab; turned off, it goes back to the start.
+  const leveling = levelingOf(asked?.rows);
+  const [field, setField] = useState<Field>(leveling ? LEVELED_FIELD.id : "early_start");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
+  const tabs = leveling ? [...FIELDS, LEVELED_FIELD] : FIELDS;
+  const [levelingWas, setLevelingWas] = useState(leveling);
+  if (levelingWas !== leveling && asked) {
+    setLevelingWas(leveling);
+    if (leveling && !levelingWas) setField(LEVELED_FIELD.id);
+    else if (!leveling && field === LEVELED_FIELD.id) setField("early_start");
+  }
 
   useEffect(() => {
     if (!asked) return;
     let live = true;
     const { of } = asked;
+    const level = field === LEVELED_FIELD.id ? (levelingOf(asked.rows) ?? undefined) : undefined;
     // Asked once the selection rests, so a held arrow key asks for the row
     // it stops on, and the rows passed over cost nothing.
     const timer = setTimeout(() => {
       api
-        .explain(of.code, field, of.project === undefined ? {} : { project: of.project })
+        .explain(of.code, field, { ...(of.project === undefined ? {} : { project: of.project }), ...(level ? { level } : {}) })
         .then((report) => live && setAnswer({ asked, field, state: "shown", report }))
         .catch((error: unknown) => {
           if (!live) return;
@@ -128,7 +147,7 @@ export function Why({
   const told = useMemo(() => {
     if (current?.state !== "shown") return [];
     const index = indexOf(current.asked.rows);
-    return current.report.chains.map((_, k) => narrate(current.report, k, current.asked.rows, index));
+    return chainsTold(current.report).map((k) => narrate(current.report, k, current.asked.rows, index));
     // The steps' dates are written in the format shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, dates]);
@@ -142,7 +161,7 @@ export function Why({
   }, [mapped, focus, onChain]);
   useEffect(() => () => onChain?.(null), [onChain]);
 
-  const title = FIELDS.find((f) => f.id === field)?.title ?? "Why";
+  const title = tabs.find((f) => f.id === field)?.title ?? "Why";
   return (
     <section className="inspector-section explain" id="inspector-why" aria-labelledby="inspector-why-title">
       <div className="inspector-section-head">
@@ -153,25 +172,25 @@ export function Why({
           aria-label="Which date"
           onKeyDown={(event) => {
             // Arrows, Home and End move between the tabs, choosing as they go.
-            const at = FIELDS.findIndex((f) => f.id === field);
+            const at = tabs.findIndex((f) => f.id === field);
             const to =
               event.key === "ArrowRight"
-                ? (at + 1) % FIELDS.length
+                ? (at + 1) % tabs.length
                 : event.key === "ArrowLeft"
-                  ? (at - 1 + FIELDS.length) % FIELDS.length
+                  ? (at - 1 + tabs.length) % tabs.length
                   : event.key === "Home"
                     ? 0
                     : event.key === "End"
-                      ? FIELDS.length - 1
+                      ? tabs.length - 1
                       : -1;
-            const next = FIELDS[to];
+            const next = tabs[to];
             if (!next) return;
             event.preventDefault();
             setField(next.id);
             document.getElementById(`explain-tab-${next.id}`)?.focus();
           }}
         >
-          {FIELDS.map((f) => (
+          {tabs.map((f) => (
             <button
               key={f.id}
               id={`explain-tab-${f.id}`}
@@ -198,6 +217,11 @@ export function Why({
           </p>
         )}
         {current?.state === "shown" && field === "total_float" && <p className="explain-float">{floatWords(current.report)}</p>}
+        {current?.state === "shown" && field === LEVELED_FIELD.id && (
+          <p className="explain-float">
+            Leveled {current.report.leveling === "time_limited" ? "time-limited" : "resource-limited"}. The plain CPM dates and float don&apos;t change.
+          </p>
+        )}
         {told.map((chain, k) => (
           <div key={k} className="explain-chain">
             <h4 className="explain-question">{chain.question}</h4>
@@ -238,6 +262,12 @@ export function Why({
             </ol>
           </div>
         ))}
+        {current?.state === "shown" &&
+          (current.report.calendar_warnings ?? []).map((warning) => (
+            <p key={`${warning.resource}:${warning.first_day}`} className="explain-warning">
+              {warningWords(warning)}
+            </p>
+          ))}
       </div>
     </section>
   );

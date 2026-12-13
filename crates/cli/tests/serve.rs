@@ -500,7 +500,12 @@ fn rows_match_the_published_schema() {
     let mut published: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
     fields.sort();
     published.sort();
-    assert_eq!(fields, published);
+    // With leveling, every published field; without it, the required ones.
+    let (status, leveled) = served.get("/api/1/rows?level=resource_limited");
+    assert_eq!(status, 200, "{leveled}");
+    let mut all: Vec<&String> = leveled.as_object().unwrap().keys().collect();
+    all.sort();
+    assert_eq!(all, published);
     let mut required: Vec<&str> = schema["required"]
         .as_array()
         .unwrap()

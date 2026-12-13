@@ -1322,6 +1322,10 @@ pub fn unwritten_from(
     )
 }
 
+/// Projects calculated and leveled together: each project's schedule with
+/// its plain CPM results in place, and its leveled result by project ID.
+pub type LeveledRun = (Vec<Schedule>, BTreeMap<u64, ScheduleResult>);
+
 /// The selected projects, `project` or else every project in the file,
 /// calculated and leveled together as `schedule --level` gives them, without
 /// writing anything: each project's schedule with its plain CPM results in
@@ -1336,7 +1340,7 @@ pub fn leveled(
     loaded: &Loaded,
     project: Option<u64>,
     leveling: Leveling,
-) -> Result<(Vec<Schedule>, BTreeMap<u64, ScheduleResult>), CliError> {
+) -> Result<LeveledRun, CliError> {
     let file = (
         &loaded.raw,
         loaded.schedules.as_slice(),

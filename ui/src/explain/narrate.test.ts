@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Explanation, Rows } from "../api";
 import report from "./e1040.fixture.json";
-import { type Stop, because, days, narrate, readable } from "./narrate";
+import { type Stop, because, chainsTold, days, listWords, narrate, readable, warningWords } from "./narrate";
 import { type DateFormat, showDates } from "../dates";
 
 // With times, so the steps say the hour each date falls at.
@@ -107,6 +107,111 @@ describe("plain words", () => {
     );
     expect(because(step("late_finish", { kind: "opened-projects-finish" }), other)).toBe(
       "Nothing after it holds it sooner, so the latest finish of the projects open with it sets it.",
+    );
+  });
+});
+
+// `explain leveling.xer A2 --level --json`, the synthetic fixture's report.
+const LEVELED = {
+  schema: "totalfloat.explain/1",
+  file: "leveling.xer",
+  project: 1,
+  activity: { id: 103, code: "A2" },
+  field: "leveled",
+  leveling: "resource_limited",
+  total_float_hours: null,
+  chains: [
+    {
+      field: "leveled_start",
+      date: "2026-01-08 08:00",
+      origin: "resource-limit",
+      total_steps: 1,
+      steps: [
+        {
+          activity: 103,
+          code: "A2",
+          field: "leveled_start",
+          hours_per_day: 8,
+          date: "2026-01-08 08:00",
+          text: "",
+          cause: { kind: "resource-limit", resource: "CREW", day: "2026-01-07", using: ["A1"] },
+        },
+      ],
+    },
+    {
+      field: "leveled_finish",
+      date: "2026-01-12 17:00",
+      origin: "resource-limit",
+      total_steps: 2,
+      steps: [
+        {
+          activity: 103,
+          code: "A2",
+          field: "leveled_finish",
+          hours_per_day: 8,
+          date: "2026-01-12 17:00",
+          text: "",
+          cause: { kind: "duration", from_field: "leveled_start" },
+        },
+        {
+          activity: 103,
+          code: "A2",
+          field: "leveled_start",
+          hours_per_day: 8,
+          date: "2026-01-08 08:00",
+          text: "",
+          cause: { kind: "resource-limit", resource: "CREW", day: "2026-01-07", using: ["A1"] },
+        },
+      ],
+    },
+  ],
+  calendar_warnings: [
+    { resource: "CREW", activity_calendar: "Synthetic six-day week", resource_calendar: "Synthetic workweek", first_day: "2026-01-10" },
+  ],
+} as unknown as Explanation;
+
+describe("a leveled explanation", () => {
+  const leveledRows = {
+    id: [102, 103],
+    project: [1, 1],
+    code: ["A1", "A2"],
+    name: ["Excavate", "Pour"],
+  } as unknown as Rows;
+  const leveledIndex = new Map([
+    [102, 0],
+    [103, 1],
+  ]);
+
+  it("tells the finish's chain once, as it runs back through the start's", () => {
+    expect(chainsTold(LEVELED)).toEqual([1]);
+    expect(chainsTold(report as Explanation)).toEqual([0]);
+  });
+
+  it("names the resource that held it back and the activity using it", () => {
+    const told = narrate(LEVELED, 1, leveledRows, leveledIndex);
+    expect(told.question).toBe("Why does A2 finish on 12 Jan 26 after leveling?");
+    expect(told.stops).toHaveLength(1);
+    expect(told.stops[0]?.date).toBe("Leveled start 08 Jan 26 08:00");
+    expect(told.stops[0]?.why).toBe(
+      "It waits for resource CREW: starting any earlier would put CREW over its limit on 07 Jan 26, when A1 Excavate is using it. Its leveled finish follows from that and its duration.",
+    );
+  });
+
+  it("says when time-limited leveling put it over a limit at its latest start", () => {
+    const step = { activity: 1, code: "A1", field: "leveled_start", date: null, text: "", cause: { kind: "late-start-reached", resource: "CREW", day: "2026-01-05" } } as never;
+    expect(because(step, String)).toBe(
+      "It found no room for its work up to its latest start, so time-limited leveling placed it anyway, with CREW over its limit on 05 Jan 26.",
+    );
+  });
+
+  it("lists the work using a resource, and the days it skips", () => {
+    expect(listWords(["A1"])).toBe("A1");
+    expect(listWords(["A1", "A2"])).toBe("A1 and A2");
+    expect(listWords(["A1", "A2", "A3"])).toBe("A1, A2 and A3");
+    expect(listWords(["A1", "A2", "A3", "A4", "A5"])).toBe("A1, A2, A3 and 2 more");
+    const [warning] = LEVELED.calendar_warnings ?? [];
+    expect(warning && warningWords(warning)).toBe(
+      "From 10 Jan 26, its work skips days its calendar Synthetic six-day week works and CREW's calendar Synthetic workweek doesn't.",
     );
   });
 });

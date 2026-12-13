@@ -77,6 +77,29 @@ describe("the toolbar", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("chooses a leveling from its menu, and shows the one on", () => {
+    const { keys } = registry();
+    const chosen: string[] = [];
+    const props = { registry: keys, mac: false, layout: null, zoom: "fit" as const, onZoom: () => {}, toggles: [], onSlot: () => {} };
+    const { rerender } = render(<Toolbar {...props} leveling="off" onLeveling={(level) => chosen.push(level)} />);
+    const picker = screen.getByRole("button", { name: "Resource leveling: Leveling off" });
+    expect(picker.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(picker);
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
+    expect(items.map((item) => item.querySelector(".level-choice")?.textContent)).toEqual(["No leveling", "Resource-limited", "Time-limited"]);
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    fireEvent.click(items[1] as HTMLElement);
+    expect(chosen).toEqual(["resource_limited"]);
+    expect(screen.queryByRole("menu")).toBeNull();
+    rerender(<Toolbar {...props} leveling="time_limited" onLeveling={(level) => chosen.push(level)} />);
+    const on = screen.getByRole("button", { name: "Resource leveling: Leveled: time-limited" });
+    expect(on.getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+    // Without a way to choose, there's no picker.
+    render(<Toolbar {...props} />);
+    expect(screen.queryByRole("button", { name: /Resource leveling/ })).toBeNull();
+  });
+
   it("hides Add activity until it's given something to do", () => {
     toolbar("fit");
     expect(screen.queryByRole("button", { name: "Add activity" })).toBeNull();

@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 
+import type { Leveling } from "../api";
 import { type Registry, describeKey } from "../commands";
 import type { ZoomChoice } from "../gantt/time";
 import { ToolPopover } from "../grid/ToolPopover";
@@ -17,6 +18,18 @@ export const ZOOM_CHOICES: readonly { label: string; zoom: ZoomChoice }[] = [
   { label: "Quarter", zoom: 0 },
   { label: "Fit", zoom: "fit" },
 ];
+
+/** The leveling choices, in the leveling picker's menu, with the command that chooses each. */
+export const LEVELING_CHOICES: readonly { leveling: Leveling; label: string; detail: string }[] = [
+  { leveling: "off", label: "No leveling", detail: "Plain CPM dates" },
+  { leveling: "resource_limited", label: "Resource-limited", detail: "Keep every resource within its limit" },
+  { leveling: "time_limited", label: "Time-limited", detail: "Keep work within its float" },
+];
+
+/** What the leveling picker's button says. */
+export function levelingLabel(leveling: Leveling): string {
+  return leveling === "off" ? "Leveling off" : `Leveled: ${leveling === "time_limited" ? "time-limited" : "resource-limited"}`;
+}
 
 /** The layout commands, in the picker's menu. */
 const LAYOUT_ITEMS = [
@@ -35,6 +48,8 @@ export function Toolbar({
   toggles,
   onSlot,
   onAdd,
+  leveling = "off",
+  onLeveling,
 }: {
   registry: Registry;
   mac: boolean;
@@ -48,9 +63,15 @@ export function Toolbar({
   onSlot: (slot: HTMLDivElement | null) => void;
   /** Adds an activity; until it's given, the button is hidden. */
   onAdd?: (() => void) | undefined;
+  /** The leveling shown (docs/rules/TF-043-resource-leveling.md). */
+  leveling?: Leveling;
+  /** Chooses a leveling; until it's given, the picker is hidden. */
+  onLeveling?: ((leveling: Leveling) => void) | undefined;
 }) {
   const [picking, setPicking] = useState(false);
+  const [levelPicking, setLevelPicking] = useState(false);
   const action = (id: string) => registry.inOrder().find((a) => a.id === id);
+  const levelKey = action("level.resource")?.keys[0];
   const run = (id: string) => {
     const found = action(id);
     if (found && (!found.enabled || found.enabled())) found.run();
@@ -88,6 +109,40 @@ export function Toolbar({
       <span className="tool-sep" aria-hidden="true" />
       <div className="toolbar-grid" ref={onSlot} />
       <div className="toolbar-end">
+        {onLeveling && (
+          <ToolPopover
+            label={
+              <>
+                <Icon name="level" size={15} />
+                <span className="tool-words">{levelingLabel(leveling)}</span>
+                <Icon name="down" size={13} />
+              </>
+            }
+            name={`Resource leveling: ${levelingLabel(leveling)}`}
+            title={levelKey ? `Resource leveling (${describeKey(levelKey, mac)} turns resource-limited leveling on or off)` : "Resource leveling"}
+            role="menu"
+            open={levelPicking}
+            onOpen={setLevelPicking}
+            pressed={leveling !== "off"}
+          >
+            {LEVELING_CHOICES.map((choice) => (
+              <button
+                key={choice.leveling}
+                type="button"
+                role="menuitemradio"
+                aria-checked={leveling === choice.leveling}
+                className="tool-item level-item"
+                onClick={() => {
+                  setLevelPicking(false);
+                  onLeveling(choice.leveling);
+                }}
+              >
+                <span className="level-choice">{choice.label}</span>
+                <span className="level-detail">{choice.detail}</span>
+              </button>
+            ))}
+          </ToolPopover>
+        )}
         <div className="segmented" role="radiogroup" aria-label="Zoom">
           {ZOOM_CHOICES.map((choice) => (
             <button
