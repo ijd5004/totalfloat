@@ -36,8 +36,9 @@ pub enum Field {
     LateFinish,
     /// `TASK.total_float_hr_cnt`: the gap between an early and a late date.
     TotalFloat,
-    /// The leveled start and the leveled finish, with `--level`
-    /// (docs/rules/TF-043-resource-leveling.md). Not stored in files.
+    /// The leveled start and finish and the leveled late start and finish,
+    /// with `--level` (docs/rules/TF-043-resource-leveling.md). Not stored
+    /// in files.
     Leveled,
     /// The leveled start, with `--level`.
     LeveledStart,
@@ -499,18 +500,21 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
         let _ = writeln!(out, "Total float {} hours, between:", rounded(hours));
     }
     let mut late_heading = report.field == "leveled";
+    // A chain another one runs through would only repeat it: a leveled
+    // finish usually runs back through the leveled start, and a late start
+    // through the late finish.
+    let repeated = |index: usize| -> Option<usize> {
+        let first = explanations[index].steps.first()?;
+        let length = explanations[index].steps.len();
+        explanations.iter().enumerate().position(|(other, e)| {
+            other != index && e.steps.contains(first) && (e.steps.len(), other) > (length, index)
+        })
+    };
+    let skipped: Vec<Option<usize>> = (0..explanations.len())
+        .map(|index| repeated(index).filter(|_| leveled))
+        .collect();
     for (index, explanation) in explanations.iter().enumerate() {
-        // A chain another one runs through would only repeat it: a leveled
-        // finish usually runs back through the leveled start, and a late
-        // start through the late finish.
-        let repeated = explanation.steps.first().is_some_and(|first| {
-            explanations.iter().enumerate().any(|(other, e)| {
-                other != index
-                    && e.steps.contains(first)
-                    && (e.steps.len(), other) > (explanation.steps.len(), index)
-            })
-        });
-        if repeated {
+        if skipped[index].is_some() {
             continue;
         }
         let late = explanation.steps.first().is_some_and(|s| {
@@ -524,6 +528,15 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
             late_heading = false;
         }
         out.push_str(&explanation.render());
+        // The calendar warnings of a chain left out come after the one that
+        // runs through it.
+        for (other, into) in skipped.iter().enumerate() {
+            if *into == Some(index) && !explanations[other].warnings.is_empty() {
+                let mut warnings = explanations[other].clone();
+                warnings.steps.clear();
+                out.push_str(&warnings.render());
+            }
+        }
     }
     if let Some(on_path) = report.on_resource_critical_path {
         let float = report.resource_aware_float_hours.map_or_else(
