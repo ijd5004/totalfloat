@@ -304,7 +304,9 @@ fn a_leveled_start_names_another_project_s_work() {
     let result = crate::schedule_with_projects(&p2, &options, &all).unwrap();
     let alone = explain(&p2, &result, ActivityId(101), DateField::LeveledStart).unwrap();
     assert!(
-        alone.render().contains("used by activity 1\n"),
+        alone
+            .render()
+            .contains("used by activity 1; handed on by activity 1\n"),
         "{}",
         alone.render()
     );

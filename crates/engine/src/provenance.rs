@@ -121,6 +121,10 @@ pub enum DateProvenance {
         day: Date,
         /// The activities using the resource that day, in ID order.
         using: Vec<ActivityId>,
+        /// The activities that hand a resource on to it: the predecessors
+        /// of the resource links into it (items 22 and 27), in ID order.
+        /// Empty when it waited for a limit or a calendar.
+        links: Vec<ActivityId>,
     },
     /// Under time-limited leveling, the activity fit at no working minute up
     /// to its late start and went over a limit (TF-043, items 14 and 18): at

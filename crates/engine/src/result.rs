@@ -84,6 +84,15 @@ pub struct ActivityResult {
     /// calendar (TF-043, item 23). `None` when leveling is off, and for
     /// finished work.
     pub resource_aware_float: Option<Minutes>,
+    /// On the resource critical path: the chain of driving relationships
+    /// and resource links back from the project's leveled finish (TF-043,
+    /// item 25). `None` when leveling is off. Not stored in files.
+    pub on_resource_critical_path: Option<bool>,
+    /// Critical after leveling, under the project's definition, with
+    /// resource-aware float and the resource critical path in place of
+    /// total float and the longest path (TF-043, item 25). `None` when
+    /// leveling is off. Not stored in files.
+    pub leveled_critical: Option<bool>,
 }
 
 impl ActivityResult {
@@ -147,10 +156,23 @@ impl ScheduleResult {
                 provenance,
             });
             next = match provenance.map(DateProvenance::driver) {
-                Some(DateProvenance::Relationship {
-                    from, from_date, ..
-                }) => Some((*from, *from_date)),
+                // A resource link hands a resource on (TF-043, items 25 and
+                // 27): the chain runs back through it as through a
+                // relationship.
+                Some(
+                    DateProvenance::Relationship {
+                        from, from_date, ..
+                    }
+                    | DateProvenance::ResourceLink {
+                        from, from_date, ..
+                    },
+                ) => Some((*from, *from_date)),
                 Some(DateProvenance::Duration { from_date }) => Some((activity, *from_date)),
+                // From a delayed start, to the first predecessor's leveled
+                // finish.
+                Some(DateProvenance::ResourceLimit { links, .. }) => {
+                    links.first().map(|&from| (from, DateField::LeveledFinish))
+                }
                 _ => None,
             };
         }

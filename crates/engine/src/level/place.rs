@@ -136,6 +136,8 @@ pub(in crate::cpm) fn level_together(
         result.leveled_late_start = from.leveled_late_start;
         result.leveled_late_finish = from.leveled_late_finish;
         result.resource_aware_float = from.resource_aware_float;
+        result.on_resource_critical_path = from.on_resource_critical_path;
+        result.leveled_critical = from.leveled_critical;
         for field in [
             DateField::LeveledStart,
             DateField::LeveledFinish,
@@ -501,7 +503,9 @@ fn finish<'a>(
     }
     let placement = (leveled.as_slice(), &placed_demand, &users, &places);
     let late = late_dates(units, setups, placement, (&mut links, &mut graph), pool);
-    let recorded = late.and_then(|late| record_late(units, setups, (&leveled, &late)));
+    let recorded = late
+        .and_then(|late| record_late(units, setups, (&leveled, &late)))
+        .and_then(|()| path::mark(units, &leveled, &links));
     for unit in units.iter_mut() {
         unit.ctx.level = None;
     }
@@ -876,13 +880,22 @@ fn place<'a>(
             &mut dates[u],
             (&load, pool),
         )?;
-        links.extend(settle(
+        let found = settle(
             (units, setups),
             (&dates, &places),
             ((u, i), &one.dates),
             (&mut load, pool),
             &mut graph,
-        )?);
+        )?;
+        // The start names the resource links into it (item 27).
+        let mut one = one;
+        if let DateProvenance::ResourceLimit { links: into, .. } = &mut one.dates.start_cause {
+            let id = |(v, j): (usize, usize)| units[v].ctx.graph.activities[j].id;
+            *into = found.iter().map(|f| id(f.predecessor)).collect();
+            into.sort_unstable();
+            into.dedup();
+        }
+        links.extend(found);
         earliest[u][i] = Some(one.earliest);
         over[u][i] = one.over;
         done[u][i] = true;
@@ -1278,6 +1291,7 @@ fn delay(
                         .flatten()
                         .copied()
                         .collect(),
+                    links: Vec::new(),
                 },
                 duration,
             ),
@@ -1473,3 +1487,5 @@ mod check;
 mod late;
 #[path = "links.rs"]
 mod links;
+#[path = "path.rs"]
+mod path;

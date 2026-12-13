@@ -112,6 +112,13 @@ impl Names {
                     for &id in using {
                         activity(&mut names, id);
                     }
+                    if let Some(DateProvenance::ResourceLimit { links, .. }) =
+                        step.provenance.as_ref().map(DateProvenance::driver)
+                    {
+                        for &id in links {
+                            activity(&mut names, id);
+                        }
+                    }
                 }
                 Some(DateProvenance::LateStartReached { resource: r, .. }) => {
                     resource(&mut names, *r);
@@ -366,34 +373,14 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
         }
         DateProvenance::LoeSpan => "level-of-effort span".to_owned(),
         DateProvenance::WbsSummarySpan => "WBS summary span".to_owned(),
-        DateProvenance::ResourceLimit {
-            resource,
-            day,
-            using,
-        } => {
-            let resource = names.resource(*resource);
-            if using.is_empty() {
-                format!(
-                    "waited for resource {resource}: a minute earlier it needed more of it on \
-                     {day} than its limit"
-                )
-            } else {
-                let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
-                format!(
-                    "waited for resource {resource}: a minute earlier it had no room on {day}, \
-                     used by {}",
-                    listed(&using)
-                )
-            }
-        }
         DateProvenance::LateStartReached { resource, day } => format!(
             "fit at no working minute up to its late start: resource {} is over its limit on \
              {day}",
             names.resource(*resource)
         ),
-        DateProvenance::ResourceLink { .. } | DateProvenance::FloatCheckBound { .. } => {
-            link_reason(provenance, next, names)
-        }
+        DateProvenance::ResourceLimit { .. }
+        | DateProvenance::ResourceLink { .. }
+        | DateProvenance::FloatCheckBound { .. } => link_reason(provenance, next, names),
         DateProvenance::CalendarAdjustment {
             unadjusted,
             calendar,
@@ -406,9 +393,36 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
     }
 }
 
-/// The reason a resource link or a float-check bound gives (TF-043, item
-/// 27).
+/// The reason a resource delay, a resource link or a float-check bound
+/// gives (TF-043, items 18 and 27).
 fn link_reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names) -> String {
+    if let DateProvenance::ResourceLimit {
+        resource,
+        day,
+        using,
+        links,
+    } = provenance
+    {
+        let resource = names.resource(*resource);
+        let held = if using.is_empty() {
+            format!(
+                "waited for resource {resource}: a minute earlier it needed more of it on {day} \
+                 than its limit"
+            )
+        } else {
+            let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
+            format!(
+                "waited for resource {resource}: a minute earlier it had no room on {day}, used \
+                 by {}",
+                listed(&using)
+            )
+        };
+        if links.is_empty() {
+            return held;
+        }
+        let links: Vec<String> = links.iter().map(|&id| names.activity(id)).collect();
+        return format!("{held}; handed on by {}", listed(&links));
+    }
     if let DateProvenance::FloatCheckBound {
         resource,
         day,

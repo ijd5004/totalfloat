@@ -86,7 +86,7 @@ fn kim_s_phantom_float_example() {
 
 /// Two eight-hour activities on resource 1, a unit an hour: A2 waits for
 /// A1, with a resource link from A1.
-fn hand_off() -> Schedule {
+pub(super) fn hand_off() -> Schedule {
     let mut s = project();
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
     crewed(&mut s, 1, 8, 1.0);
@@ -279,7 +279,9 @@ fn a_late_finish_from_a_resource_link_is_explained() {
         [
             "A1 leveled late finish 2026-01-05 16:00: resource link: it hands resource R1 on to A2, \
              by its leveled late start, moved from 2026-01-06 08:00 to working time \
-             on calendar 1"
+             on calendar 1",
+            "A2 leveled late start 2026-01-06 08:00: its leveled late finish and its duration",
+            "A2 leveled late finish 2026-01-06 16:00: project finish",
         ]
     );
 }

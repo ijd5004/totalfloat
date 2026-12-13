@@ -17,8 +17,8 @@ expression: stdout
     {
       "field": "leveled_start",
       "date": "2026-01-08 08:00",
-      "origin": "resource-limit",
-      "total_steps": 1,
+      "origin": "data-date",
+      "total_steps": 3,
       "steps": [
         {
           "activity": 103,
@@ -26,7 +26,7 @@ expression: stdout
           "field": "leveled_start",
           "hours_per_day": 8.0,
           "date": "2026-01-08 08:00",
-          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1",
+          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1; handed on by A1",
           "cause": {
             "kind": "resource-limit",
             "resource": "CREW",
@@ -35,14 +35,37 @@ expression: stdout
               "A1"
             ]
           }
+        },
+        {
+          "activity": 101,
+          "code": "A1",
+          "field": "leveled_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-07 17:00",
+          "text": "A1 leveled finish 2026-01-07 17:00: its leveled start and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_start"
+          }
+        },
+        {
+          "activity": 101,
+          "code": "A1",
+          "field": "leveled_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-05 08:00",
+          "text": "A1 leveled start 2026-01-05 08:00: data date",
+          "cause": {
+            "kind": "data-date"
+          }
         }
       ]
     },
     {
       "field": "leveled_finish",
       "date": "2026-01-12 17:00",
-      "origin": "resource-limit",
-      "total_steps": 2,
+      "origin": "data-date",
+      "total_steps": 4,
       "steps": [
         {
           "activity": 103,
@@ -62,7 +85,7 @@ expression: stdout
           "field": "leveled_start",
           "hours_per_day": 8.0,
           "date": "2026-01-08 08:00",
-          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1",
+          "text": "A2 leveled start 2026-01-08 08:00: waited for resource CREW: a minute earlier it had no room on 2026-01-07, used by A1; handed on by A1",
           "cause": {
             "kind": "resource-limit",
             "resource": "CREW",
@@ -70,6 +93,29 @@ expression: stdout
             "using": [
               "A1"
             ]
+          }
+        },
+        {
+          "activity": 101,
+          "code": "A1",
+          "field": "leveled_finish",
+          "hours_per_day": 8.0,
+          "date": "2026-01-07 17:00",
+          "text": "A1 leveled finish 2026-01-07 17:00: its leveled start and its duration",
+          "cause": {
+            "kind": "duration",
+            "from_field": "leveled_start"
+          }
+        },
+        {
+          "activity": 101,
+          "code": "A1",
+          "field": "leveled_start",
+          "hours_per_day": 8.0,
+          "date": "2026-01-05 08:00",
+          "text": "A1 leveled start 2026-01-05 08:00: data date",
+          "cause": {
+            "kind": "data-date"
           }
         }
       ]

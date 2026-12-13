@@ -290,6 +290,7 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
             resource,
             day,
             using,
+            ..
         } => {
             cause.resource = Some(names.resource(*resource));
             cause.day = Some(day.to_string());
