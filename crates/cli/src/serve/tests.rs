@@ -1035,7 +1035,7 @@ mod against_mcp {
         assert_eq!(cause["resource"], "CREW");
         assert_eq!(cause["using"], json!(["A1"]));
 
-        // Leveled, the crew's week of 5 January is at its limit, not over.
+        // Leveled, the crew's week of 5 January is at its limit.
         let over = |usage: &Value| {
             usage["periods"]
                 .as_array()

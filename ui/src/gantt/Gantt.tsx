@@ -153,7 +153,7 @@ export function spanShown(times: Times, arranged: Arranged): { first: number; la
       finish = !Number.isNaN(done) ? done : Number.isNaN(late) ? early : Math.max(early, late);
       // A leveled finish later still, while leveling is on.
       const leveled = times.leveledFinish[value] ?? Number.NaN;
-      if (Number.isNaN(done) && leveled > finish) finish = leveled;
+      if (Number.isNaN(done) && (Number.isNaN(finish) || leveled > finish)) finish = leveled;
     }
     if (start < first) first = start;
     if (finish > last) last = finish;

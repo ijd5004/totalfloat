@@ -71,6 +71,7 @@ export function Toolbar({
   const [picking, setPicking] = useState(false);
   const [levelPicking, setLevelPicking] = useState(false);
   const action = (id: string) => registry.inOrder().find((a) => a.id === id);
+  const levelKey = action("level.resource")?.keys[0];
   const run = (id: string) => {
     const found = action(id);
     if (found && (!found.enabled || found.enabled())) found.run();
@@ -118,7 +119,7 @@ export function Toolbar({
               </>
             }
             name={`Resource leveling: ${levelingLabel(leveling)}`}
-            title="Resource leveling (Alt+Shift+L turns resource-limited leveling on or off)"
+            title={levelKey ? `Resource leveling (${describeKey(levelKey, mac)} turns resource-limited leveling on or off)` : "Resource leveling"}
             role="menu"
             open={levelPicking}
             onOpen={setLevelPicking}

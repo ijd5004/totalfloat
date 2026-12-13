@@ -324,6 +324,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         ctx.closePath();
         ctx.stroke();
         ctx.lineWidth = 1;
+        if (bar.at === undefined) bars.push({ left: x - r, right: x + r, top: y, bottom: y + h, id });
       }
       if (bar.at === undefined) continue;
       const x = bar.at - left;

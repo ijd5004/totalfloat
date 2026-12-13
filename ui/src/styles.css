@@ -63,9 +63,9 @@
   --slate-bad: #ff9a94;
   /* The highlighted menu item: white text reads on it in both themes. */
   --menu-active: #1f6fd1;
-  /* Hi-vis: what drives a date, the driving path and the explain chain. */
   /* Leveled dates in the Gantt: apart from the plain bars, the paths' hi-vis and the data date. */
   --leveled: #7b3fa0;
+  /* Hi-vis: what drives a date, the driving path and the explain chain. */
   --hivis: #ffb000;
   --hivis-ink: #4a2f00;
   --hivis-wash: #fff3d6;
