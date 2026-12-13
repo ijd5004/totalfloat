@@ -392,3 +392,66 @@ fn fits(value: &serde_json::Value, definition: &serde_json::Value) {
         );
     }
 }
+
+/// `--log` with `--level` records the leveling asked for and what it did;
+/// without `--level`, the log has none of it.
+#[test]
+fn the_log_records_leveling() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("run.log");
+    let plain = directory.path().join("plain.log");
+    ok(&[
+        "schedule",
+        FIXTURE,
+        "--level",
+        "--log",
+        log.to_str().unwrap(),
+    ]);
+    ok(&["schedule", FIXTURE, "--log", plain.to_str().unwrap()]);
+    let log = std::fs::read_to_string(log).unwrap();
+    let plain = std::fs::read_to_string(plain).unwrap();
+    for line in [
+        "  Leveling: resource_limited\n",
+        "  Leveled finish: 2026-01-13 17:00\n",
+        "  Activities delayed by leveling: 3\n",
+        "  Resource-days over a limit after leveling: 0\n",
+        "  Leveling calendar warnings: 1\n",
+    ] {
+        assert!(log.contains(line), "{line:?} missing from\n{log}");
+    }
+    assert!(
+        !plain.contains("Leveling") && !plain.contains("Leveled"),
+        "{plain}"
+    );
+    // The rest of the log is the plain run's, line for line.
+    let rest: String = log
+        .lines()
+        .filter(|l| {
+            !l.contains("Leveling")
+                && !l.contains("Leveled")
+                && !l.contains("by leveling")
+                && !l.contains("after leveling")
+        })
+        .flat_map(|l| [l, "\n"])
+        .collect();
+    assert_eq!(rest, plain);
+    // Time-limited leveling keeps the finish and leaves days over a limit.
+    let timed = directory.path().join("timed.log");
+    ok(&[
+        "schedule",
+        FIXTURE,
+        "--level=time-limited",
+        "--log",
+        timed.to_str().unwrap(),
+    ]);
+    let timed = std::fs::read_to_string(timed).unwrap();
+    assert!(timed.contains("  Leveling: time_limited\n"), "{timed}");
+    assert!(
+        timed.contains("  Leveled finish: 2026-01-08 17:00\n"),
+        "{timed}"
+    );
+    assert!(
+        timed.contains("  Resource-days over a limit after leveling: 3\n"),
+        "{timed}"
+    );
+}

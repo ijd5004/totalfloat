@@ -4,7 +4,7 @@
 //! layout are TotalFloat's own. The same inputs always give the same bytes:
 //! there's no clock time in it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use totalfloat_model::{
@@ -14,6 +14,11 @@ use totalfloat_model::{
 
 use crate::output::hours_of;
 use crate::query::{constraint_label, link_label};
+use crate::schedule::Leveled;
+
+/// The leveling a run asked for, as TF-043 names it, and each project's
+/// leveled result by project ID.
+pub type Leveling<'a> = (&'static str, &'a BTreeMap<u64, Leveled>);
 
 fn yes(flag: bool) -> &'static str {
     if flag { "yes" } else { "no" }
@@ -329,7 +334,12 @@ fn problems(out: &mut String, s: &Schedule, projects: &[Schedule], ignore_extern
     list(out, "External dates from other projects", &external);
 }
 
-fn results(out: &mut String, before: &Schedule, after: &Schedule, critical: &BTreeSet<ActivityId>) {
+fn results(
+    out: &mut String,
+    (before, after): (&Schedule, &Schedule),
+    critical: &BTreeSet<ActivityId>,
+    leveled: Option<&Leveled>,
+) {
     let start = after
         .activities
         .values()
@@ -358,15 +368,28 @@ fn results(out: &mut String, before: &Schedule, after: &Schedule, critical: &BTr
         };
         let _ = writeln!(out, "  Must finish by: {must}; {met}");
     }
+    // With `--level`: what leveling did (docs/rules/TF-043-resource-leveling.md).
+    if let Some(leveled) = leveled {
+        let (finish, delayed, overloads, warnings) = leveled.counts();
+        let _ = writeln!(out, "  Leveled finish: {}", finish.unwrap_or("none"));
+        let _ = writeln!(out, "  Activities delayed by leveling: {delayed}");
+        let _ = writeln!(
+            out,
+            "  Resource-days over a limit after leveling: {overloads}"
+        );
+        let _ = writeln!(out, "  Leveling calendar warnings: {warnings}");
+    }
 }
 
 /// The log of a calculation: each project calculated, before and after, with
-/// the activities the engine found critical.
+/// the activities the engine found critical, and with `--level` the leveling
+/// asked for and what it did.
 pub fn text(
     file: &str,
     (before, after): (&[Schedule], &[Schedule]),
     critical: &BTreeSet<ActivityId>,
     ignore_external: bool,
+    leveling: Option<Leveling<'_>>,
 ) -> String {
     let mut out = format!("TotalFloat scheduling log\nFile: {file}\n");
     for project in after {
@@ -381,12 +404,16 @@ pub fn text(
             project.project.name.as_deref().unwrap_or("")
         );
         settings(&mut out, project, ignore_external);
+        if let Some((name, _)) = leveling {
+            let _ = writeln!(out, "  Leveling: {name}");
+        }
         out.push('\n');
         statistics(&mut out, project);
         out.push('\n');
         problems(&mut out, project, before, ignore_external);
         out.push('\n');
-        results(&mut out, was, project, critical);
+        let leveled = leveling.and_then(|(_, each)| each.get(&project.project.id.0));
+        results(&mut out, (was, project), critical, leveled);
     }
     out
 }
@@ -452,6 +479,7 @@ mod tests {
             (&projects, std::slice::from_ref(&two)),
             &BTreeSet::new(),
             false,
+            None,
         );
         assert!(log.contains("B1 has progress before A2 allows it"), "{log}");
         let mut ignoring = two;
