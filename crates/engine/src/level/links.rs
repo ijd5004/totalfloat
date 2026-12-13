@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Dates, Places, Setup, Unit, Users, mover};
 use crate::EngineError;
-use crate::level::capacity::{NONE, Pool, Profile, demand, rounded};
+use crate::level::capacity::{NONE, Pool, Profile, demand, rounded, within};
 use crate::level::{ResourceLink, ResourceLinkSource};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{Date, DateTime, Minutes, ResourceId};
@@ -286,10 +286,7 @@ fn room(
 ) -> bool {
     own.iter().all(|(&day, &units)| {
         let placed = profile.on(resource, day) + moved.get(&day).copied().unwrap_or(0.0);
-        units.abs() <= NONE
-            || pool
-                .limit(resource, day)
-                .is_none_or(|limit| rounded(placed + units) <= rounded(limit))
+        units.abs() <= NONE || within(placed, units, pool.limit(resource, day))
     })
 }
 
