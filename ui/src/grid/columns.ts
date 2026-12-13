@@ -22,7 +22,10 @@ export type ColumnId =
   | "constraint"
   | "constraint_date"
   | "before"
-  | "after";
+  | "after"
+  | "leveled_start"
+  | "leveled_finish"
+  | "level_float";
 
 export interface Column {
   id: ColumnId;
@@ -117,6 +120,22 @@ export function comparedKey(project: string, code: string): string {
 /** The Before and After columns: shown only while there's a comparison to show. */
 export const COMPARE_COLUMNS: ReadonlySet<ColumnId> = new Set(["before", "after"]);
 
+/**
+ * The leveled columns: shown only while leveling is on, when the rows carry
+ * leveled dates (docs/rules/TF-043-resource-leveling.md).
+ */
+export const LEVELED_COLUMNS: ReadonlySet<ColumnId> = new Set(["leveled_start", "leveled_finish", "level_float"]);
+
+/** Columns shown only while something is on: a comparison or leveling. Layouts don't keep them. */
+export function isShownWhileOn(column: ColumnId): boolean {
+  return COMPARE_COLUMNS.has(column) || LEVELED_COLUMNS.has(column);
+}
+
+/** Whether the rows carry leveled dates. */
+export function isLeveled(rows: Rows | null | undefined): boolean {
+  return Boolean(rows?.leveling && rows.leveled_start);
+}
+
 /** A date as the server writes one. */
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
@@ -206,6 +225,39 @@ export const COLUMNS: Column[] = [
   },
   { id: "start", title: "Start", width: 116, align: "left", text: (r, i) => dateText(start(r, i)), raw: (r, i) => start(r, i) ?? "", key: start },
   { id: "finish", title: "Finish", width: 116, align: "left", text: (r, i) => dateText(finish(r, i)), raw: (r, i) => finish(r, i) ?? "", key: finish },
+  {
+    id: "leveled_start",
+    title: "Leveled start",
+    short: "Lev. start",
+    width: 116,
+    align: "left",
+    text: (r, i) => dateText(r.leveled_start?.[i]),
+    raw: (r, i) => r.leveled_start?.[i] ?? "",
+    key: (r, i) => r.leveled_start?.[i] ?? null,
+  },
+  {
+    id: "leveled_finish",
+    title: "Leveled finish",
+    short: "Lev. finish",
+    width: 116,
+    align: "left",
+    text: (r, i) => dateText(r.leveled_finish?.[i]),
+    raw: (r, i) => r.leveled_finish?.[i] ?? "",
+    key: (r, i) => r.leveled_finish?.[i] ?? null,
+  },
+  {
+    id: "level_float",
+    get title() {
+      return `Level float (${unit()})`;
+    },
+    get short() {
+      return `Lev. float (${unit()})`;
+    },
+    width: 108,
+    align: "right",
+    text: (r, i) => spanText(r.level_float_hours?.[i], r.hours_per_day?.[i]),
+    key: (r, i) => r.level_float_hours?.[i] ?? null,
+  },
   {
     id: "float",
     get title() {

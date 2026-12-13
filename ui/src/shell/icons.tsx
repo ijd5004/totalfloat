@@ -32,6 +32,8 @@ const PATHS = {
     </>
   ),
   drive: <path d="M3 17h5l3-9 3 9h7" />,
+  // Resource leveling: work under a limit line.
+  level: <path d="M3 6h18M5 20v-7h4v7M10 20v-10h4v10M15 20v-5h4v5" />,
   table: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />

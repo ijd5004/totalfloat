@@ -11,7 +11,7 @@ import revertReport from "../api/golden/history-revert-1.json";
 import { golden } from "../api/schemas/golden";
 import { inspectOf } from "../api/testing";
 import { sample } from "../edit/fixture";
-import { Shell, litOf, orderOf, pathWords } from "./Shell";
+import { Shell, levelingWords, litOf, orderOf, pathWords } from "./Shell";
 
 /** `/api/1/wbs` with no projects. */
 const NO_WBS = { schema: "totalfloat.wbs/1", projects: [] };
@@ -668,6 +668,85 @@ function loaded(wbs: unknown = NO_WBS, rows = sample()) {
   };
   return { api: new Api(null, fetcher) };
 }
+
+describe("leveling in the shell", () => {
+  const leveledRows = () =>
+    sample({
+      leveling: "resource_limited" as never,
+      early_finish: ["2026-01-07 17:00", "2026-01-08 17:00", "2026-01-06 17:00"],
+      leveled_start: ["2026-01-05 08:00", "2026-01-08 08:00", "2026-01-05 08:00"],
+      leveled_finish: ["2026-01-07 17:00", "2026-01-13 17:00", "2026-01-06 17:00"],
+      level_float_hours: [0, -32, 8],
+    } as never);
+
+  it("asks for leveled rows when leveling is turned on, shows the leveled columns, and says the finish", async () => {
+    const asked: string[] = [];
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const fetcher: typeof fetch = (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/1/summary")) {
+        return Promise.resolve(json({ location: "plant.xer", branch: null, head: null, writable: false, calculated: true, inspect: inspectOf("plant.xer", []) }));
+      }
+      if (url.startsWith("/api/1/rows")) {
+        asked.push(url);
+        return Promise.resolve(json(url.includes("level=resource_limited") ? leveledRows() : sample()));
+      }
+      if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(NO_WBS));
+      if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
+      return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
+    };
+    const registry = new Registry();
+    render(<Shell api={new Api(null, fetcher)} registry={registry} follow={false} />);
+    await settle();
+    expect(screen.queryAllByText("Leveled start")).toHaveLength(0);
+    await act(async () => {
+      registry.inOrder().find((action) => action.id === "level.resource")?.run();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(asked.at(-1)).toBe("/api/1/rows?level=resource_limited");
+    expect(screen.getAllByText("Leveled start").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Resource leveling: Leveled: resource-limited" })).toBeTruthy();
+    expect(screen.getByText(/the latest leveled finish is 13 Jan 26/)).toBeTruthy();
+    // The same key turns it off again.
+    await act(async () => {
+      registry.inOrder().find((action) => action.id === "level.resource")?.run();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(asked.at(-1)).toBe("/api/1/rows");
+    expect(screen.queryAllByText("Leveled start")).toHaveLength(0);
+  });
+
+  it("turns leveling off and says why when it's refused", async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const fetcher: typeof fetch = (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/1/summary")) {
+        return Promise.resolve(json({ location: "plant.xer", branch: null, head: null, writable: false, calculated: true, inspect: inspectOf("plant.xer", []) }));
+      }
+      if (url.startsWith("/api/1/rows?level")) {
+        const error = { code: "leveling-refused", message: "leveling can't place activity A2", hint: "check the resource's limit" };
+        return Promise.resolve(json({ schema: "totalfloat.error/1", error }, 422));
+      }
+      if (url.startsWith("/api/1/rows")) return Promise.resolve(json(sample()));
+      if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(NO_WBS));
+      if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
+      return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
+    };
+    const registry = new Registry();
+    render(<Shell api={new Api(null, fetcher)} registry={registry} follow={false} />);
+    await settle();
+    await act(async () => {
+      registry.inOrder().find((action) => action.id === "level.resource")?.run();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(screen.getByText(/Leveling was turned off: leveling can't place activity A2/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resource leveling: Leveling off" })).toBeTruthy();
+  });
+
+  it("says the latest leveled finish beside the plain one", () => {
+    expect(levelingWords(leveledRows())).toBe("Leveled resource-limited: the latest leveled finish is 13 Jan 26, against 08 Jan 26 without leveling.");
+  });
+});
 
 describe("what the Gantt lights", () => {
   const lit = (name: number) => ({ ids: new Set([name]), relationships: new Set<number>(), edges: new Set<string>() });

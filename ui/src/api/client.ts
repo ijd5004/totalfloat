@@ -110,6 +110,18 @@ export interface At {
   at?: string;
 }
 
+/**
+ * Resource leveling (docs/rules/TF-043-resource-leveling.md): off, or every
+ * project leveled together, keeping each resource within its limit
+ * (`resource_limited`) or each activity within its float (`time_limited`).
+ */
+export type Leveling = "off" | "resource_limited" | "time_limited";
+
+/** The `level` parameter for a leveling: none when it's off. */
+function levelOf(level: Leveling | undefined): { level?: string } {
+  return level && level !== "off" ? { level } : {};
+}
+
 type Query = Record<string, string | number | boolean | undefined>;
 
 function withQuery(path: string, query: Query = {}): string {
@@ -190,8 +202,10 @@ export class Api {
   summary(): Promise<Summary> {
     return this.get("/api/1/summary");
   }
-  async rows(point: At = {}): Promise<Rows> {
-    const rows = await this.get<Rows>("/api/1/rows", { ...point });
+  /** Every activity's fields; with a leveling, also its leveled dates and level float. */
+  async rows(point: At & { level?: Leveling } = {}): Promise<Rows> {
+    const { level, ...rest } = point;
+    const rows = await this.get<Rows>("/api/1/rows", { ...rest, ...levelOf(level) });
     // For timing how long the grid takes to paint once the rows are here.
     performance.clearMarks(ROWS_ARRIVED);
     performance.mark(ROWS_ARRIVED);
@@ -203,8 +217,10 @@ export class Api {
   wbs(point: At = {}): Promise<Wbs> {
     return this.get("/api/1/wbs", { ...point });
   }
-  explain(activity: string, field: string, point: At & { project?: number } = {}): Promise<Explanation> {
-    return this.get("/api/1/explain", { activity, field, ...point });
+  /** Why a date is what it is; a leveled field (`leveled`) needs a leveling. */
+  explain(activity: string, field: string, point: At & { project?: number; level?: Leveling } = {}): Promise<Explanation> {
+    const { level, ...rest } = point;
+    return this.get("/api/1/explain", { activity, field, ...rest, ...levelOf(level) });
   }
   check(point: At = {}): Promise<CheckReport> {
     return this.get("/api/1/check", { ...point });
@@ -233,12 +249,13 @@ export class Api {
   }
 
   /** A resource's units per week or month, actual and remaining, against its limit. */
-  usage(query: { resource: string; by?: "week" | "month"; project?: number }): Promise<UsageReport> {
-    const { resource, by, project } = query;
+  usage(query: { resource: string; by?: "week" | "month"; project?: number; level?: Leveling }): Promise<UsageReport> {
+    const { resource, by, project, level } = query;
     return this.get("/api/1/usage", {
       resource,
       ...(by ? { by } : {}),
       ...(project === undefined ? {} : { project: String(project) }),
+      ...levelOf(level),
     });
   }
 

@@ -1,7 +1,6 @@
 //! `totalfloat explain`: why a date is what it is, back to its origin.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -496,6 +495,10 @@ fn plain(
 /// it explains the early start, or with leveling the leveled start and
 /// finish. With leveling on, the projects are calculated and leveled as
 /// `schedule --level` does, `project` naming the one opened.
+///
+/// # Errors
+///
+/// As [`report_on`], and a leveling refusal.
 pub fn report(
     file: &str,
     loaded: &Loaded,
@@ -503,28 +506,53 @@ pub fn report(
     (field, project): (Option<Field>, Option<u64>),
     leveling: Leveling,
 ) -> Result<(Report, Vec<Explanation>), CliError> {
+    if leveling == Leveling::Off {
+        return report_on(file, loaded, activity, (field, project), None);
+    }
+    field_for(field, leveling)?;
+    let run = crate::schedule::leveled(loaded, project, leveling)?;
+    report_on(
+        file,
+        loaded,
+        activity,
+        (field, project),
+        Some((leveling, &run)),
+    )
+}
+
+/// [`report`] on a leveled calculation already made, if there is one:
+/// `project` then only says where to look, and the dates explained are the
+/// run's, whichever projects it leveled together. The app levels every
+/// project in the file once, and explains each activity from that.
+///
+/// # Errors
+///
+/// An activity that isn't there, a leveled field without leveling, and a
+/// date the engine can't explain.
+pub fn report_on(
+    file: &str,
+    loaded: &Loaded,
+    activity: &str,
+    (field, project): (Option<Field>, Option<u64>),
+    leveled: Option<(Leveling, &crate::schedule::LeveledRun)>,
+) -> Result<(Report, Vec<Explanation>), CliError> {
+    let leveling = leveled.map_or(Leveling::Off, |(leveling, _)| leveling);
     let field = field_for(field, leveling)?;
-    // With leveling, the projects as `schedule --level` calculates them,
-    // `project` naming the one opened.
-    let (schedules, mut results): (Cow<'_, [Schedule]>, _) = if leveling == Leveling::Off {
-        (Cow::Borrowed(&loaded.schedules), BTreeMap::new())
-    } else {
-        let (schedules, results) = crate::schedule::leveled(loaded, project, leveling)?;
-        (Cow::Owned(schedules), results)
-    };
+    let schedules: &[Schedule] = leveled.map_or(&loaded.schedules, |(_, run)| &run.0);
     let selected: Vec<&Schedule> = schedules
         .iter()
         .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
         .collect();
     let (schedule, target) = find(&selected, activity)?;
-    let result = results
-        .remove(&schedule.project.id.0)
-        .map_or_else(|| plain(loaded, schedule, &schedules), Ok)?;
+    let result = match leveled.and_then(|(_, run)| run.1.get(&schedule.project.id.0)) {
+        Some(result) => Cow::Borrowed(result),
+        None => Cow::Owned(plain(loaded, schedule, schedules)?),
+    };
     let fields = dates(field, schedule);
     let explanations = fields
         .iter()
         .map(|&date| {
-            explain_with_projects((schedule, &schedules), &result, target.id, date)
+            explain_with_projects((schedule, schedules), &result, target.id, date)
                 .map_err(|e| refused(target, &e))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -547,7 +575,7 @@ pub fn report(
     };
     let names = Names {
         own: schedule,
-        all: &schedules,
+        all: schedules,
     };
     // Each leveled date gives the activity's warnings; they're reported once.
     let warnings = explanations

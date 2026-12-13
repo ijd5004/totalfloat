@@ -54,6 +54,7 @@ Press `?` for every key the app has, grouped as the Menu is. Ctrl is Cmd on a Ma
 | Ctrl+\ | Show or hide the right column (the inspector, unless another panel was chosen last) |
 | Alt+Shift+E | The project picker |
 | Ctrl+P, Alt+Shift+X | Print, export as XER |
+| Alt+Shift+L | Level resources resource-limited, and turn leveling off again ([Leveling](#leveling)) |
 | Alt+R | Reload the schedule |
 | Alt+W, Alt+K | In the History view's Compare: show or hide why the finish moved; rank the changes in every step |
 
@@ -124,6 +125,20 @@ Select an activity and press Alt+X, or choose **Explain** in the Menu. The inspe
 **Menu > Network around selection** (Alt+N) opens it in the right column: the selected activity in the middle, its predecessors in columns to the left and its successors to the right, one to three levels each way (**Levels each way**), each column in order of early start. Each box gives the Activity ID, name, dates and total float, with critical work outlined in red. Each arrow gives the link's type and any lag, and the links that drive their successor's dates are in hi-vis, as in the Gantt. Click a box, or press Enter on it, to select that activity; the panel follows the selection.
 
 The **Network** view (Alt+Shift+W) shows every activity the grid shows. Activities are in columns by logic: one with no predecessor among them in the first column, and every other one a column after its furthest predecessor, so every link runs left to right. Each column is in order of early start. Links that skip columns run along the gaps between rows, so none crosses a box. The grid's filters and folded bands apply, and the selected activity is outlined. Click a box to select it in the grid. Up to 3,000 activities are drawn; above that, filter the grid or fold some bands, or open the network around one activity.
+
+## Leveling
+
+The toolbar's leveling picker (**Leveling off**) levels the schedule, as `schedule --level` does ([Level resources](leveling.md)): **Resource-limited** keeps every resource within its limit, and **Time-limited** keeps work within its float. Alt+Shift+L turns resource-limited leveling on and off, and the command search (Ctrl+K) has each choice. Every project in the file is leveled together, by the server, from the dates shown.
+
+While leveling is on:
+
+- The grid adds **Leveled start**, **Leveled finish** and **Level float** after the finish. The plain CPM columns don't change.
+- The Gantt draws each bar in two halves: the plain CPM dates on top and the leveled dates under them in purple, so a delay shows as the two pulling apart. A milestone's leveled date is a hollow diamond.
+- The inspector lists the leveled dates, and its Why section adds a **Leveled** tab, which opens first. It names the resource that held an activity back, the first day it had no room, and the work using it then, as `explain --level` does, and any day the activity's work skips because a resource's calendar doesn't work it.
+- The **Resources** view spreads each resource's remaining units over the leveled dates, as `query --usage --level` does, and says so above the chart.
+- The status bar gives the latest leveled finish beside the latest plain finish.
+
+If leveling refuses the schedule, as when an activity needs more of a resource in a day than its limit, the app turns leveling off and the status bar says why. Layouts don't keep the leveled columns, and printing leaves them out. Leveled dates aren't written into the schedule.
 
 ## A portfolio
 
@@ -279,20 +294,20 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | Endpoint | Answer |
 |---|---|
 | `GET /api/1/summary` | `inspect`'s report, plus the branch, head changeset, and whether it's writable (`totalfloat.summary/1`, [schema](../schemas/summary-1.schema.json)) |
-| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)) |
+| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish` and `level_float_hours` |
 | `GET /api/1/links` | every relationship: predecessor, successor, type, lag and whether it drives, one array per field (`totalfloat.links/1`, [schema](../schemas/links-1.schema.json)) |
 | `GET /api/1/wbs` | each project's WBS tree, under `projects` (`totalfloat.wbs/1`, [schema](../schemas/wbs-1.schema.json)) |
-| `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)) |
+| `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)). With `level`, `field` may also be `leveled`, `leveled_start` or `leveled_finish`, the default |
 | `GET /api/1/check` | `check`'s report (`totalfloat.check/1`, [schema](../schemas/check-1.schema.json)) |
 | `GET /api/1/query?code=Phase%3DDESIGN&columns=id,code:Phase` | `query`'s report (`totalfloat.query/1`, [schema](../schemas/query-1.schema.json)), with `query`'s filters and columns as parameters: lists such as `status` and `columns` with commas between their items (`\,` for a comma within one, such as a user field's label, and `\\` for a backslash), and `critical` and `constrained` as `true`. `any` is the groups of [`--any`](query.md#any-of-several-groups) as a JSON array of objects with text values, as a named filter keeps them: `any=[{"critical":"true"},{"float_max":"8"}]`, URL-encoded. Every match unless `limit` is given. A baseline file can't be given |
 | `POST /api/1/risk` | a schedule risk analysis of what's shown, as `risk --json` gives it (`totalfloat.risk-analysis/1`, [schema](../schemas/risk-analysis-1.schema.json)). The body takes `inputs` (`totalfloat.risk-inputs/1`, [schema](../schemas/risk-inputs-1.schema.json)), and `project`, `iterations` (1,000 by default, at most 10,000), `seed` and `target`. It changes nothing. One analysis runs at a time; another meanwhile is refused with `risk-busy` |
 | `GET /api/1/fields` | Every activity code type with all its values in sequence, and every activity user-defined field with its type (`totalfloat.fields/1`, [schema](../schemas/fields-1.schema.json)), however many there are; the summary's `inspect` lists at most 100 of each. The grid's filter builder and Group menu read it |
 | `GET /api/1/trend?milestone=M1,M2` | `trend`'s report on the branch shown, as `trend --json` gives it (`totalfloat.trend/1`, [schema](../schemas/trend-1.schema.json)), with `from`, `to` and `near_critical` as the command has them and `milestone` taking Activity IDs separated by commas. A plain file or a fixed point is one point |
-| `GET /api/1/usage?resource=CODE&by=week` | A resource's units per week or month against its limit (`totalfloat.usage/1`, [schema](../schemas/usage-1.schema.json)), as `query --usage` gives them |
+| `GET /api/1/usage?resource=CODE&by=week` | A resource's units per week or month against its limit (`totalfloat.usage/1`, [schema](../schemas/usage-1.schema.json)), as `query --usage` gives them; with `level`, over the leveled dates |
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows.
+It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 

@@ -407,7 +407,8 @@ fn limit(
 ///
 /// # Errors
 ///
-/// [`CliError`] for a project or resource that isn't there.
+/// [`CliError`] for a project or resource that isn't there, and a leveling
+/// refusal.
 pub fn report(
     file: &str,
     loaded: &Loaded,
@@ -415,6 +416,22 @@ pub fn report(
     (by, project): (By, Option<u64>),
     leveling: Leveling,
 ) -> Result<Report, CliError> {
+    if leveling == Leveling::Off {
+        return report_on(file, loaded, wanted, (by, project), None);
+    }
+    // The projects as `schedule --level` calculates them, `project` naming
+    // the one opened. A missing project or resource is named first.
+    reach(loaded, wanted, project)?;
+    let run = crate::schedule::leveled(loaded, project, leveling)?;
+    report_on(file, loaded, wanted, (by, project), Some((leveling, &run)))
+}
+
+/// The projects `project` selects, or every one, and the resource's ID.
+fn reach<'a>(
+    loaded: &'a Loaded,
+    wanted: &str,
+    project: Option<u64>,
+) -> Result<(Vec<&'a Schedule>, ResourceId), CliError> {
     let schedules: Vec<&Schedule> = loaded
         .schedules
         .iter()
@@ -428,20 +445,40 @@ pub fn report(
         ));
     }
     let id = resource(&schedules, wanted)?;
-    // With leveling, the projects as `schedule --level` calculates them,
-    // `project` naming the one opened.
-    let (calculated, results) = if leveling == Leveling::Off {
-        (Vec::new(), BTreeMap::new())
-    } else {
-        crate::schedule::leveled(loaded, project, leveling)?
+    Ok((schedules, id))
+}
+
+/// [`report`] on a leveled calculation already made, if there is one: the
+/// resource's units are spread over the run's leveled dates, in the projects
+/// `project` selects from it.
+///
+/// # Errors
+///
+/// [`CliError`] for a project or resource that isn't there.
+pub fn report_on(
+    file: &str,
+    loaded: &Loaded,
+    wanted: &str,
+    (by, project): (By, Option<u64>),
+    leveled: Option<(Leveling, &crate::schedule::LeveledRun)>,
+) -> Result<Report, CliError> {
+    let leveling = leveled.map_or(Leveling::Off, |(leveling, _)| leveling);
+    let (schedules, id) = reach(loaded, wanted, project)?;
+    let none = BTreeMap::new();
+    let (calculated, results): (&[Schedule], _) = match leveled {
+        None => (&[], &none),
+        Some((_, (calculated, results))) => (calculated.as_slice(), results),
     };
-    let schedules: Vec<&Schedule> = if leveling == Leveling::Off {
+    let schedules: Vec<&Schedule> = if leveled.is_none() {
         schedules
     } else {
-        calculated.iter().collect()
+        calculated
+            .iter()
+            .filter(|s| project.is_none_or(|id| s.project.id.0 == id))
+            .collect()
     };
     let (totals, assignments, not_spread) =
-        spread_resource(&schedules, id, by, (&results, &calculated));
+        spread_resource(&schedules, id, by, (results, calculated));
     // The resource as the first project holding it has it.
     let holder = schedules
         .iter()

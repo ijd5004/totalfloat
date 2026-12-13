@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { COLUMN_BY_ID, comparedKey, showCompared, showUnits, spanText, spanWords } from "./columns";
+import { COLUMN_BY_ID, comparedKey, isLeveled, isShownWhileOn, showCompared, showUnits, spanText, spanWords } from "./columns";
 
 afterEach(() => {
   showCompared(null);
@@ -67,5 +67,40 @@ describe("the Before and After columns", () => {
 
   it("are empty with no comparison", () => {
     expect([text("before", 1), text("after", 1)]).toEqual(["", ""]);
+  });
+});
+
+describe("the leveled columns", () => {
+  const leveled = () =>
+    sample({
+      hours_per_day: [8, 8, 8],
+      leveling: "resource_limited" as never,
+      leveled_start: ["2026-01-08 08:00", "2026-01-05 08:00", null],
+      leveled_finish: ["2026-01-12 17:00", "2026-01-09 17:00", null],
+      level_float_hours: [-32, 16, null],
+    } as never);
+
+  it("show each activity's leveled dates and level float, in the units shown", () => {
+    const rows = leveled();
+    expect(COLUMN_BY_ID.get("leveled_start")?.text(rows, 0)).toBe("08 Jan 26");
+    expect(COLUMN_BY_ID.get("leveled_finish")?.raw?.(rows, 0)).toBe("2026-01-12 17:00");
+    expect(COLUMN_BY_ID.get("level_float")?.title).toBe("Level float (d)");
+    expect(COLUMN_BY_ID.get("level_float")?.text(rows, 0)).toBe("-4");
+    expect(COLUMN_BY_ID.get("level_float")?.text(rows, 1)).toBe("2");
+    expect(COLUMN_BY_ID.get("level_float")?.text(rows, 2)).toBe("");
+    showUnits("hours");
+    expect(COLUMN_BY_ID.get("level_float")?.text(rows, 0)).toBe("-32");
+    // Sorted on the server's own values.
+    expect(COLUMN_BY_ID.get("leveled_start")?.key(rows, 2)).toBeNull();
+    expect(COLUMN_BY_ID.get("level_float")?.key(rows, 0)).toBe(-32);
+  });
+
+  it("show only while the rows carry leveled dates, and layouts don't keep them", () => {
+    expect(isLeveled(leveled())).toBe(true);
+    expect(isLeveled(sample())).toBe(false);
+    expect(isLeveled(null)).toBe(false);
+    expect(COLUMN_BY_ID.get("leveled_start")?.text(sample(), 0)).toBe("");
+    for (const id of ["leveled_start", "leveled_finish", "level_float", "before", "after"] as const) expect(isShownWhileOn(id)).toBe(true);
+    expect(isShownWhileOn("start")).toBe(false);
   });
 });

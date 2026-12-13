@@ -154,6 +154,53 @@
       },
       "type": "array"
     },
+    "level_float_hours": {
+      "description": "Level float, in hours: the plain CPM late finish less the leveled\nfinish, in work time on the activity's calendar; negative where\nleveling pushed it past its late finish. Null for finished work.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "leveled_finish": {
+      "description": "Leveled finish (TF-043, item 17). Not stored in files.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "leveled_start": {
+      "description": "Leveled start (TF-043, item 17). Not stored in files.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "leveling": {
+      "description": "The leveling the leveled dates come from, `resource_limited` or\n`time_limited`, when `?level=` asked for one\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling,\nas are the three arrays after it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "name": {
       "description": "`TASK.task_name`.",
       "items": {

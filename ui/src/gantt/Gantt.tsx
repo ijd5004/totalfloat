@@ -151,6 +151,9 @@ export function spanShown(times: Times, arranged: Arranged): { first: number; la
       const early = times.earlyFinish[value] ?? Number.NaN;
       const late = times.lateFinish[value] ?? Number.NaN;
       finish = !Number.isNaN(done) ? done : Number.isNaN(late) ? early : Math.max(early, late);
+      // A leveled finish later still, while leveling is on.
+      const leveled = times.leveledFinish[value] ?? Number.NaN;
+      if (Number.isNaN(done) && leveled > finish) finish = leveled;
     }
     if (start < first) first = start;
     if (finish > last) last = finish;
@@ -167,10 +170,13 @@ export function hoverText(rows: Rows, i: number): string[] {
   pair("Actual", rows.actual_start[i], rows.actual_finish[i]);
   pair("Early", rows.early_start[i], rows.early_finish[i]);
   pair("Late", rows.late_start[i], rows.late_finish[i]);
+  pair("Leveled", rows.leveled_start?.[i], rows.leveled_finish?.[i]);
   const float = rows.total_float_hours[i];
   if (float !== null && float !== undefined) {
     lines.push(`Total float: ${spanWords(float, rows.hours_per_day?.[i])}${rows.critical[i] ? ", critical" : ""}`);
   }
+  const levelFloat = rows.level_float_hours?.[i];
+  if (levelFloat !== null && levelFloat !== undefined) lines.push(`Level float: ${spanWords(levelFloat, rows.hours_per_day?.[i])}`);
   return lines;
 }
 
@@ -295,6 +301,7 @@ export function Gantt({
       dataDates,
       today: today ? Date.now() / 60_000 - new Date().getTimezoneOffset() : null,
       grid: tiers.bottom,
+      leveling: Boolean(now.rows.leveled_start),
       // Read from the arrangement being drawn, which can be newer than the last render.
       logic: {
         links,

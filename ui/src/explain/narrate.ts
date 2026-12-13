@@ -48,6 +48,13 @@ export function days(value: number): string {
   return `${rounded} days`;
 }
 
+/** A list as people say it: "A1", "A1 and A2", "A1, A2 and A3", or past `most`, "A1, A2, A3 and 2 more". */
+export function listWords(items: readonly string[], most = 3): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length <= most) return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
+  return `${items.slice(0, most).join(", ")} and ${items.length - most} more`;
+}
+
 /** A lag as words, in days where the calendar's day is known, else hours. */
 function lagWords(cause: Cause): string | null {
   const hours = cause.lag_hours ?? 0;
@@ -68,8 +75,12 @@ const CONSTRAINTS: Record<string, string> = {
   "as-late-as-possible": "is set to happen as late as possible",
 };
 
-/** Why a date is what it is, in a scheduler's words, naming the other activity by its ID and name. */
-export function because(step: ExplainStep, other: (id: number) => string): string {
+/**
+ * Why a date is what it is, in a scheduler's words, naming the other
+ * activity by its ID and name. `named` names an activity the server gave by
+ * its code, as leveling names the work using a resource.
+ */
+export function because(step: ExplainStep, other: (id: number) => string, named: (code: string) => string = (code) => code): string {
   const cause = step.cause;
   if (!cause) return step.text;
   // The other end is a successor for late dates and for dates pushed as late as possible.
@@ -142,6 +153,17 @@ export function because(step: ExplainStep, other: (id: number) => string): strin
       return "As a level-of-effort activity, it spans the activities it's linked to.";
     case "wbs-summary-span":
       return "As a WBS summary activity, it spans the activities in its WBS.";
+    case "resource-limit": {
+      // Leveling (TF-043): the first day without room, had it started any earlier.
+      const resource = cause.resource ?? "a resource";
+      const using = (cause.using ?? []).map(named);
+      const when = using.length > 0 ? `, when ${listWords(using)} ${using.length === 1 ? "is" : "are"} using it` : "";
+      return `It waits for resource ${resource}: starting any earlier would put ${resource} over its limit on ${readable(cause.day, false)}${when}.`;
+    }
+    case "late-start-reached": {
+      const resource = cause.resource ?? "a resource";
+      return `It found no room before its latest start, so time-limited leveling starts it there, and ${resource} goes over its limit on ${readable(cause.day, false)}.`;
+    }
     default:
       return step.text;
   }
@@ -153,7 +175,31 @@ const PHRASES: Record<string, { label: string; noun: string; ask: (code: string,
   early_finish: { label: "Finishes", noun: "finish", ask: (c, d) => `Why does ${c} finish on ${d}?` },
   late_start: { label: "Must start by", noun: "latest start", ask: (c, d) => `Why must ${c} start by ${d}?` },
   late_finish: { label: "Must finish by", noun: "latest finish", ask: (c, d) => `Why must ${c} finish by ${d}?` },
+  leveled_start: { label: "Leveled start", noun: "leveled start", ask: (c, d) => `Why does ${c} start on ${d} after leveling?` },
+  leveled_finish: { label: "Leveled finish", noun: "leveled finish", ask: (c, d) => `Why does ${c} finish on ${d} after leveling?` },
 };
+
+/** A day leveling skipped because a resource's calendar doesn't work it, as the explain report gives it. */
+export type CalendarWarning = NonNullable<Explanation["calendar_warnings"]>[number];
+
+/** A calendar warning in a scheduler's words. */
+export function warningWords(warning: CalendarWarning): string {
+  return `From ${readable(warning.first_day, false)}, its work skips days its calendar ${warning.activity_calendar} works and ${warning.resource}'s calendar ${warning.resource_calendar} doesn't.`;
+}
+
+/**
+ * The chains worth telling: for the leveled start and finish together, only
+ * the finish's when it runs back through the start's, as it usually does, so
+ * the start isn't told twice.
+ */
+export function chainsTold(report: Explanation): number[] {
+  const all = report.chains.map((_, k) => k);
+  const [start, finish] = report.chains;
+  if (report.field !== "leveled" || !start || !finish || report.chains.length !== 2) return all;
+  const first = start.steps[0];
+  const repeated = first && finish.steps.some((step) => step.activity === first.activity && step.field === first.field && step.date === first.date);
+  return repeated ? [1] : all;
+}
 
 /**
  * One chain as numbered stops, one per activity. A stop's date and reason are
@@ -171,6 +217,18 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     const { code, name } = nameOf(id);
     return name ? `${code} ${name}` : code;
   };
+  // An activity the server names by code: in the explained activity's own
+  // project, with its name; another project's comes as `PROJECT: CODE`.
+  const project = report.project;
+  const named = (code: string) => {
+    for (let i = 0; i < rows.code.length; i++) {
+      if (rows.code[i] === code && (rows.project?.[i] ?? project) === project) {
+        const name = rows.name[i];
+        return name ? `${code} ${name}` : code;
+      }
+    }
+    return code;
+  };
   if (!found) return { question: "", stops: [], relationships };
 
   const groups: ExplainStep[][] = [];
@@ -184,7 +242,7 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     const telling = (steps.find((step) => step.cause?.kind !== "duration") ?? steps[steps.length - 1] ?? steps[0]) as ExplainStep;
     const { code, name } = nameOf(telling.activity);
     const label = PHRASES[telling.field ?? ""]?.label ?? "Date";
-    let why = because(telling, other);
+    let why = because(telling, other, named);
     // The date asked about follows from another of its dates and its duration.
     const asked = steps[0];
     if (k === 0 && asked && asked !== telling && asked.cause?.kind === "duration") {

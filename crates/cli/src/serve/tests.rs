@@ -977,6 +977,107 @@ mod against_mcp {
         }
     }
 
+    /// With `level`, the rows, explanations and usage come from one leveled
+    /// calculation of the whole file, the one `schedule --level` makes.
+    #[tokio::test]
+    async fn leveling_answers_as_the_level_commands_do() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("leveling.xer");
+        std::fs::copy("../../fixtures/xer/leveling.xer", &file).unwrap();
+        let at = |rows: &Value, code: &str| {
+            rows["code"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|c| c == code)
+                .unwrap()
+        };
+
+        let (status, plain) = call(&file, "GET", "/api/1/rows", None).await;
+        assert_eq!(status, StatusCode::OK, "{plain}");
+        assert!(plain.get("leveled_start").is_none(), "{plain}");
+        let (status, rows) = call(&file, "GET", "/api/1/rows?level=resource_limited", None).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        assert_eq!(rows["leveling"], "resource_limited");
+        let a2 = at(&rows, "A2");
+        assert_eq!(rows["early_start"][a2], plain["early_start"][a2]);
+        assert_eq!(rows["leveled_start"][a2], "2026-01-08 08:00");
+        assert_eq!(rows["leveled_finish"][a2], "2026-01-12 17:00");
+        assert_eq!(rows["level_float_hours"][a2], -32.0);
+        assert_eq!(rows["leveled_finish"][at(&rows, "M1")], "2026-01-13 17:00");
+        let (_, timed) = call(&file, "GET", "/api/1/rows?level=time_limited", None).await;
+        assert_eq!(timed["leveling"], "time_limited");
+        assert_eq!(timed["leveled_start"][a2], "2026-01-05 08:00");
+
+        // The explanation is the one `explain --level` gives.
+        let (status, explained) = call(
+            &file,
+            "GET",
+            "/api/1/explain?activity=A2&level=resource_limited",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{explained}");
+        let loaded = crate::loaded::Loaded::new(crate::error::read_xer(&file).unwrap());
+        let (command, _) = crate::explain::report(
+            &file.display().to_string(),
+            &loaded,
+            "A2",
+            (None, None),
+            totalfloat_model::Leveling::ResourceLimited,
+        )
+        .unwrap();
+        let mut command = serde_json::to_value(&command).unwrap();
+        command["file"] = explained["file"].clone();
+        assert_eq!(explained, command);
+        let cause = &explained["chains"][0]["steps"][0]["cause"];
+        assert_eq!(cause["kind"], "resource-limit", "{explained}");
+        assert_eq!(cause["resource"], "CREW");
+        assert_eq!(cause["using"], json!(["A1"]));
+
+        // Leveled, the crew's week of 5 January is at its limit, not over.
+        let over = |usage: &Value| {
+            usage["periods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["over"] == true)
+                .count()
+        };
+        let (_, usage) = call(&file, "GET", "/api/1/usage?resource=CREW", None).await;
+        assert_eq!(over(&usage), 1, "{usage}");
+        let (status, usage) = call(
+            &file,
+            "GET",
+            "/api/1/usage?resource=CREW&level=resource_limited",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        assert_eq!(usage["leveling"], "resource_limited");
+        assert_eq!(over(&usage), 0, "{usage}");
+
+        for (path, status, code) in [
+            ("/api/1/rows?level=yes", StatusCode::BAD_REQUEST, "bad-level"),
+            (
+                "/api/1/explain?activity=A2&field=leveled",
+                StatusCode::BAD_REQUEST,
+                "needs-leveling",
+            ),
+        ] {
+            let (got, served) = call(&file, "GET", path, None).await;
+            assert_eq!(got, status, "{path}: {served}");
+            assert_eq!(served["error"]["code"], code, "{path}");
+        }
+        // A file leveling refuses says why, as `schedule --level` does.
+        let refused = directory.path().join("usage.xer");
+        std::fs::copy("../../fixtures/xer/usage.xer", &refused).unwrap();
+        let (status, served) =
+            call(&refused, "GET", "/api/1/rows?level=resource_limited", None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{served}");
+        assert_eq!(served["error"]["code"], "leveling-refused");
+    }
+
     #[tokio::test]
     async fn query_answers_as_query_does_with_every_match() {
         let directory = tempfile::tempdir().unwrap();

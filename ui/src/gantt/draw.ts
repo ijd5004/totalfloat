@@ -28,6 +28,8 @@ export interface Colours {
   hivisInk: string;
   /** Survey blue for what the explain panel points at. */
   focus: string;
+  /** Leveled dates, drawn under the plain bar while leveling is on. */
+  leveled: string;
 }
 
 /** How strongly what's off a highlighted path shows. */
@@ -69,6 +71,7 @@ export function coloursOf(element: Element): Colours {
     hivis: v("--hivis", "#ffb000"),
     hivisInk: v("--hivis-ink", "#4a2f00"),
     focus: v("--accent", "#1f6fd1"),
+    leveled: v("--leveled", "#7b3fa0"),
   };
 }
 
@@ -92,6 +95,8 @@ export interface Picture {
   grid: Tick[];
   /** Relationships to draw, when there are any. */
   logic?: Logic | undefined;
+  /** Whether the rows carry leveled dates, which are drawn under the plain bars. */
+  leveling?: boolean;
 }
 
 /** Which logic lines to draw, and what to pick out. */
@@ -137,10 +142,15 @@ export interface Drawn {
   bars: { left: number; right: number; top: number; bottom: number; id: number }[];
 }
 
-/** A bar's ends on screen, before scrolling: from its earliest piece to its latest. */
-export function endsOf(bar: Bar): { left: number; right: number } | null {
-  const xs = [bar.actual, bar.remaining].flatMap((piece) => piece ?? []);
+/**
+ * A bar's ends on screen, before scrolling: from its earliest piece to its
+ * latest. Logic lines meet the plain bar; `withLeveled` adds the leveled
+ * piece, for clicking and outlining.
+ */
+export function endsOf(bar: Bar, withLeveled = false): { left: number; right: number } | null {
+  const xs = [bar.actual, bar.remaining, withLeveled ? bar.leveled : undefined].flatMap((piece) => piece ?? []);
   if (bar.at !== undefined) xs.push(bar.at);
+  if (withLeveled && bar.leveledAt !== undefined) xs.push(bar.leveledAt);
   if (xs.length === 0) return null;
   return { left: Math.min(...xs), right: Math.max(...xs) };
 }
@@ -157,6 +167,10 @@ export interface Bar {
   float?: [number, number];
   /** A milestone's point. */
   at?: number;
+  /** Leveled start to leveled finish, while leveling is on. */
+  leveled?: [number, number];
+  /** A milestone's leveled point, while leveling is on. */
+  leveledAt?: number;
 }
 
 const usable = (x: number) => Number.isFinite(x);
@@ -171,11 +185,17 @@ export function barOf(rows: Rows, times: Times, i: number, scale: Scale, dataDat
   const ef = times.earlyFinish[i] ?? Number.NaN;
   const lf = times.lateFinish[i] ?? Number.NaN;
   const x = (m: number) => xOf(scale, m);
+  const ls = times.leveledStart[i] ?? Number.NaN;
+  const lf2 = times.leveledFinish[i] ?? Number.NaN;
   if (type === "start-milestone" || type === "finish-milestone") {
     const point = type === "start-milestone" ? (usable(as) ? as : es) : usable(af) ? af : ef;
-    return usable(point) ? { kind: "milestone", critical, at: x(point) } : { kind: "milestone", critical };
+    const milestone: Bar = usable(point) ? { kind: "milestone", critical, at: x(point) } : { kind: "milestone", critical };
+    const leveled = type === "start-milestone" ? ls : lf2;
+    if (!usable(af) && usable(leveled)) milestone.leveledAt = x(leveled);
+    return milestone;
   }
   const bar: Bar = { kind: "task", critical };
+  if (!usable(af) && usable(ls) && usable(lf2)) bar.leveled = [x(ls), x(lf2)];
   if (usable(as)) {
     // Done up to its finish, or so far, up to the data date.
     const end = usable(af) ? af : dataDate !== undefined && dataDate > as ? dataDate : as;
@@ -277,6 +297,22 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     // Off a highlighted path, faint; on it, as bright as the theme allows.
     ctx.globalAlpha = path && !onPath ? DIMMED : 1;
     if (bar.kind === "milestone") {
+      if (bar.leveledAt !== undefined) {
+        // The leveled point: a hollow diamond in the leveled colour.
+        const x = bar.leveledAt - left;
+        const mid = y + h / 2;
+        const r = h / 2 - pad / 2;
+        ctx.strokeStyle = colours.leveled;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, mid - r);
+        ctx.lineTo(x + r, mid);
+        ctx.lineTo(x, mid + r);
+        ctx.lineTo(x - r, mid);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
       if (bar.at === undefined) continue;
       const x = bar.at - left;
       const mid = y + h / 2;
@@ -304,10 +340,16 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         badge(ctx, colours, path, id, x - r, y + h / 2);
       }
       ctx.globalAlpha = 1;
-      bars.push({ left: x - r, right: x + r, top: y, bottom: y + h, id });
+      const ends = endsOf(bar, true);
+      if (ends) bars.push({ left: Math.min(x - r, ends.left - left), right: Math.max(x + r, ends.right - left), top: y, bottom: y + h, id });
       continue;
     }
-    if (bar.float) {
+    // While leveling is on, the plain bar takes the row's top half and the
+    // leveled bar its bottom half, so a delay shows as the two pulling apart.
+    const split = p.leveling === true;
+    const barTop = split ? y + Math.max(2, pad - 3) : y + pad;
+    const barHeight = split ? Math.floor((h - 2 * Math.max(2, pad - 3)) / 2) - 1 : h - 2 * pad;
+    if (bar.float && !split) {
       ctx.fillStyle = colours.float;
       const [a, b] = bar.float;
       ctx.fillRect(a - left, y + h - pad - 2, b - a, 2);
@@ -315,20 +357,26 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     if (bar.remaining) {
       ctx.fillStyle = colour;
       const [a, b] = bar.remaining;
-      ctx.fillRect(a - left, y + pad, Math.max(b - a, 1), h - 2 * pad);
+      ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
     }
     if (bar.actual) {
       ctx.fillStyle = colours.actual;
       const [a, b] = bar.actual;
-      ctx.fillRect(a - left, y + pad, Math.max(b - a, 1), h - 2 * pad);
+      ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
     }
-    const ends = endsOf(bar);
+    if (bar.leveled && split) {
+      ctx.fillStyle = colours.leveled;
+      const [a, b] = bar.leveled;
+      ctx.fillRect(a - left, barTop + barHeight + 2, Math.max(b - a, 1), barHeight);
+    }
+    const ends = endsOf(bar, true);
     if (ends) bars.push({ left: ends.left - left, right: ends.right - left, top: y, bottom: y + h, id });
     // On the highlighted path: outlined in hi-vis, numbered for the explain panel.
     if (onPath && path && ends) {
       ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
       ctx.lineWidth = 3;
-      ctx.strokeRect(ends.left - left - 2.5, y + pad - 2.5, ends.right - ends.left + 5, h - 2 * pad + 5);
+      const tall = split ? 2 * barHeight + 2 : barHeight;
+      ctx.strokeRect(ends.left - left - 2.5, barTop - 2.5, ends.right - ends.left + 5, tall + 5);
       ctx.lineWidth = 1;
       badge(ctx, colours, path, id, ends.left - left, y + h / 2);
     }

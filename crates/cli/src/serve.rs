@@ -248,7 +248,7 @@ fn json(value: &impl Serialize) -> Response {
 }
 
 /// Request errors that are the caller's to fix.
-const BAD_REQUEST: [&str; 17] = [
+const BAD_REQUEST: [&str; 19] = [
     "bad-layout",
     "bad-layout-name",
     "bad-filter",
@@ -258,6 +258,8 @@ const BAD_REQUEST: [&str; 17] = [
     "unknown-argument",
     "missing-argument",
     "bad-field",
+    "bad-level",
+    "needs-leveling",
     "bad-project",
     "bad-limit",
     "bad-all",
@@ -410,7 +412,10 @@ async fn rows(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    on_view(app, params, &[], |view, _| Ok(json_bytes(view.rows()))).await
+    on_view(app, params, &["level"], |view, params| {
+        Ok(json_bytes(view.rows_leveled(leveling(params)?)?))
+    })
+    .await
 }
 
 async fn links(
@@ -431,7 +436,7 @@ async fn explain(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    on_view(app, params, &["activity", "field", "project"], |view, params| {
+    on_view(app, params, &["activity", "field", "project", "level"], |view, params| {
         let Some(activity) = params.get("activity") else {
             return Err(CliError::new(
                 "missing-argument",
@@ -439,24 +444,24 @@ async fn explain(
                 "add ?activity=CODE, with the Activity ID",
             ));
         };
-        let field = match params.get("field") {
-            None => explain::Field::EarlyStart,
-            Some(text) => serde_json::from_value(serde_json::Value::from(text.as_str())).map_err(|_| {
-                CliError::new(
-                    "bad-field",
-                    format!("explain has no field {text}"),
-                    "field is early_start, early_finish, late_start, late_finish or total_float",
-                )
-            })?,
-        };
+        let field = params
+            .get("field")
+            .map(|text| {
+                serde_json::from_value(serde_json::Value::from(text.as_str())).map_err(|_| {
+                    CliError::new(
+                        "bad-field",
+                        format!("explain has no field {text}"),
+                        "field is early_start, early_finish, late_start, late_finish or \
+                         total_float, or with level leveled, leveled_start or leveled_finish",
+                    )
+                })
+            })
+            .transpose()?;
         let project = project(params)?;
-        let (report, _) = explain::report(
-            view.label(),
-            &view.loaded,
-            activity,
-            (Some(field), project),
-            totalfloat_model::Leveling::Off,
-        )?;
+        let leveling = leveling(params)?;
+        let run = view.leveled(leveling)?.map(|run| (leveling, run));
+        let (report, _) =
+            explain::report_on(view.label(), &view.loaded, activity, (field, project), run)?;
         Ok(json(&report))
     })
     .await
@@ -469,7 +474,7 @@ async fn usage(
     on_view(
         app,
         params,
-        &["resource", "by", "project"],
+        &["resource", "by", "project", "level"],
         |view, params| {
             let Some(resource) = params.get("resource") else {
                 return Err(CliError::new(
@@ -490,12 +495,14 @@ async fn usage(
                     })?
                 }
             };
-            let report = crate::usage::report(
+            let leveling = leveling(params)?;
+            let run = view.leveled(leveling)?.map(|run| (leveling, run));
+            let report = crate::usage::report_on(
                 view.label(),
                 &view.loaded,
                 resource,
                 (by, project(params)?),
-                totalfloat_model::Leveling::Off,
+                run,
             )?;
             Ok(json(&report))
         },
@@ -824,6 +831,23 @@ async fn portfolio_open(State(app): State<Arc<App>>, body: axum::body::Bytes) ->
         Ok(json(&view.summary().in_portfolio(Some(&path))))
     })
     .await
+}
+
+/// The `level` parameter: `resource_limited` or `time_limited` levels every
+/// project in the view together (docs/rules/TF-043-resource-leveling.md);
+/// `off`, or none, doesn't.
+fn leveling(params: &Params) -> Result<totalfloat_model::Leveling, CliError> {
+    use totalfloat_model::Leveling;
+    match params.get("level").map(String::as_str) {
+        None | Some("off") => Ok(Leveling::Off),
+        Some("resource_limited") => Ok(Leveling::ResourceLimited),
+        Some("time_limited") => Ok(Leveling::TimeLimited),
+        Some(other) => Err(CliError::new(
+            "bad-level",
+            format!("there's no leveling {other}"),
+            "level is resource_limited, time_limited or off",
+        )),
+    }
 }
 
 /// The `project` parameter, a `proj_id`.

@@ -7,7 +7,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { type Api, type UsageReport, failure } from "../api";
+import { type Api, type Leveling, type UsageReport, failure } from "../api";
 import { units, usageChart } from "./chart";
 import { dateText } from "../dates";
 import type { Change } from "../edit/editing";
@@ -28,6 +28,8 @@ export interface UsagePanelProps {
   resources: readonly UsageResource[];
   /** Which schedule is shown, so its usage is asked for again when it changes. */
   head: string | null;
+  /** The leveling the schedule is shown with: usage spreads over the leveled dates while it's on, and is asked for again when it changes. */
+  leveling?: Leveling;
   onClose: () => void;
   /**
    * Setting a limit: a change that waits with the other edits, previewed and
@@ -36,7 +38,7 @@ export interface UsagePanelProps {
   limits?: { enabled: boolean; change: (change: Change) => void };
 }
 
-export function UsagePanel({ api, resources, head, onClose, limits }: UsagePanelProps) {
+export function UsagePanel({ api, resources, head, leveling = "off", onClose, limits }: UsagePanelProps) {
   // What's typed in the Resource field; until something is, the list's first.
   const [typed, setTyped] = useState<string | null>(null);
   const resource = typed ?? resources[0]?.short_name ?? "";
@@ -61,7 +63,7 @@ export function UsagePanel({ api, resources, head, onClose, limits }: UsagePanel
     setLoading(true);
     setRefused(null);
     try {
-      const answer = await api.usage({ resource: name, by: period });
+      const answer = await api.usage({ resource: name, by: period, ...(leveling === "off" ? {} : { level: leveling }) });
       if (generation === asked.current) setReport(answer);
     } catch (error) {
       if (generation === asked.current) {
@@ -75,10 +77,10 @@ export function UsagePanel({ api, resources, head, onClose, limits }: UsagePanel
 
   // A changed schedule: what was asked, again, if the schedule has that
   // resource. Otherwise the panel starts over from the new list.
-  const shown = useRef<string | null>(null);
+  const started = useRef(false);
   useEffect(() => {
     const last = active.current;
-    if (shown.current !== null && last) {
+    if (started.current && last) {
       if (resources.length > 0 && !resources.some((r) => r.short_name === last.resource)) {
         asked.current++;
         active.current = null;
@@ -90,10 +92,10 @@ export function UsagePanel({ api, resources, head, onClose, limits }: UsagePanel
         void show(last.resource, last.by);
       }
     }
-    shown.current = head;
-    // Only a new schedule asks again.
+    started.current = true;
+    // Only a new schedule, or leveling turned on or off, asks again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [head]);
+  }, [head, leveling]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -241,8 +243,13 @@ function Usage({ report, limits }: { report: UsageReport; limits: UsagePanelProp
       <p className="usage-summary">
         {report.resource.short_name} ({report.resource.name}), by {report.by}: {units(report.totals.actual)} {unit} actual and{" "}
         {units(report.totals.remaining)} remaining over {report.periods.length} {periods}
-        {over > 0 ? `; over its limit in ${over}` : ""}.
+        {over > 0 ? `; over its limit in ${over}` : report.leveling && report.periods.length > 0 ? `; no ${report.by} over its limit` : ""}.
       </p>
+      {report.leveling && (
+        <p className="usage-leveled">
+          Spread over the leveled dates ({report.leveling === "time_limited" ? "time-limited" : "resource-limited"} leveling).
+        </p>
+      )}
       <Limit key={`${report.resource.short_name}:${JSON.stringify(report.limits)}`} report={report} limits={limits} />
       {report.periods.length === 0 ? (
         <p className="risk-note">Nothing is spread to this resource.</p>

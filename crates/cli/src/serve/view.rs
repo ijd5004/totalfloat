@@ -9,7 +9,7 @@ use axum::body::Bytes;
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use totalfloat_model::{ActivityId, Constraint, RelationshipId, Schedule, WbsId};
+use totalfloat_model::{ActivityId, Constraint, Leveling, RelationshipId, Schedule, WbsId};
 use totalfloat_store::RefKind;
 use totalfloat_xer::RawXer;
 
@@ -99,6 +99,20 @@ pub struct View {
     rows: OnceLock<Encoded>,
     links: OnceLock<Encoded>,
     wbs: OnceLock<Encoded>,
+    /// Every project leveled together, resource-limited then time-limited,
+    /// each made on first use (docs/rules/TF-043-resource-leveling.md).
+    leveled: [OnceLock<Result<schedule::LeveledRun, CliError>>; 2],
+    /// `GET /api/1/rows?level=`, resource-limited then time-limited.
+    leveled_rows: [OnceLock<Encoded>; 2],
+}
+
+/// Where a leveling's calculation is kept in a view; none when it's off.
+const fn slot(leveling: Leveling) -> Option<usize> {
+    match leveling {
+        Leveling::Off => None,
+        Leveling::ResourceLimited => Some(0),
+        Leveling::TimeLimited => Some(1),
+    }
 }
 
 impl Source {
@@ -282,6 +296,8 @@ impl View {
             rows: OnceLock::new(),
             links: OnceLock::new(),
             wbs: OnceLock::new(),
+            leveled: [OnceLock::new(), OnceLock::new()],
+            leveled_rows: [OnceLock::new(), OnceLock::new()],
         }
     }
 
@@ -316,6 +332,8 @@ impl View {
             rows: OnceLock::new(),
             links: OnceLock::new(),
             wbs: OnceLock::new(),
+            leveled: [OnceLock::new(), OnceLock::new()],
+            leveled_rows: [OnceLock::new(), OnceLock::new()],
         }
     }
 
@@ -410,6 +428,48 @@ impl View {
                 ))
             })
             .clone()
+    }
+
+    /// Every project in the view calculated and leveled together, as
+    /// `schedule --level` without `--project` gives them, made once for each
+    /// leveling; `None` when leveling is off. The rows, explanations and
+    /// usage the app shows with leveling on all read this one calculation.
+    ///
+    /// # Errors
+    ///
+    /// A schedule that can't be calculated, and a leveling refusal.
+    pub fn leveled(&self, leveling: Leveling) -> Result<Option<&schedule::LeveledRun>, CliError> {
+        let Some(at) = slot(leveling) else {
+            return Ok(None);
+        };
+        self.leveled[at]
+            .get_or_init(|| schedule::leveled(&self.loaded, None, leveling))
+            .as_ref()
+            .map(Some)
+            .map_err(Clone::clone)
+    }
+
+    /// `GET /api/1/rows`, with leveled dates under a leveling, serialized
+    /// once for each.
+    ///
+    /// # Errors
+    ///
+    /// As [`View::leveled`].
+    pub fn rows_leveled(&self, leveling: Leveling) -> Result<Encoded, CliError> {
+        let (Some(at), Some(run)) = (slot(leveling), self.leveled(leveling)?) else {
+            return Ok(self.rows());
+        };
+        Ok(self.leveled_rows[at]
+            .get_or_init(|| {
+                let mut shown = rows(
+                    &self.label,
+                    &self.loaded.schedules,
+                    self.critical.as_ref(),
+                );
+                add_leveled(&mut shown, &self.loaded.schedules, (leveling, run));
+                encode(&shown)
+            })
+            .clone())
     }
 
     /// `GET /api/1/links`, serialized once.
@@ -556,6 +616,50 @@ pub struct Rows {
     pub secondary_constraint: Vec<Option<&'static str>>,
     /// Secondary constraint date.
     pub secondary_constraint_date: Vec<Option<String>>,
+    /// The leveling the leveled dates come from, `resource_limited` or
+    /// `time_limited`, when `?level=` asked for one
+    /// (docs/rules/TF-043-resource-leveling.md). Absent without leveling,
+    /// as are the three arrays after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveling: Option<&'static str>,
+    /// Leveled start (TF-043, item 17). Not stored in files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveled_start: Option<Vec<Option<String>>>,
+    /// Leveled finish (TF-043, item 17). Not stored in files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveled_finish: Option<Vec<Option<String>>>,
+    /// Level float, in hours: the plain CPM late finish less the leveled
+    /// finish, in work time on the activity's calendar; negative where
+    /// leveling pushed it past its late finish. Null for finished work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level_float_hours: Option<Vec<Option<f64>>>,
+}
+
+/// Adds the leveled dates `run` gives each activity of `schedules`, in the
+/// rows' order.
+fn add_leveled(
+    rows: &mut Rows,
+    schedules: &[Schedule],
+    (leveling, run): (Leveling, &schedule::LeveledRun),
+) {
+    let (mut starts, mut finishes, mut floats) = (
+        Vec::with_capacity(rows.count),
+        Vec::with_capacity(rows.count),
+        Vec::with_capacity(rows.count),
+    );
+    for schedule in schedules {
+        let result = run.1.get(&schedule.project.id.0);
+        for id in schedule.activities.keys() {
+            let leveled = result.and_then(|r| r.activities.get(id));
+            starts.push(leveled.and_then(|a| a.leveled_start).map(|d| d.to_string()));
+            finishes.push(leveled.and_then(|a| a.leveled_finish).map(|d| d.to_string()));
+            floats.push(leveled.and_then(|a| a.level_float).map(hours_of));
+        }
+    }
+    rows.leveling = schedule::leveling_name(leveling);
+    rows.leveled_start = Some(starts);
+    rows.leveled_finish = Some(finishes);
+    rows.level_float_hours = Some(floats);
 }
 
 /// Every activity of `schedules` as columns. `critical` is the engine's
