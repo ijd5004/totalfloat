@@ -26,7 +26,7 @@ Where a calendar gap leaves time that total float doesn't count ([TF-032](../rul
 With `--level`, or `--level time-limited`, `explain` calculates and levels the projects as `schedule --level` does (with `--project`, only that project is opened), and explains the activity's leveled start and leveled finish ([TF-043](../rules/TF-043-resource-leveling.md), item 18). `--field leveled_start` or `--field leveled_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, and the work using it that day:
 
 ```sh
-totalfloat explain plant.xer A2 --level
+totalfloat explain leveling.xer A2 --level
 ```
 
 ```text

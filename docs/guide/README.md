@@ -31,7 +31,7 @@ It doesn't need P6 installed. It's not P6 either, so read [Limitations](limitati
 25. [Limitations](limitations.md)
 26. [What TotalFloat supports](supported.md)
 
-Every command in this guide is run by a test, so the examples can't drift from what the program does. The examples use a small two-activity schedule, `plant.xer`.
+Every command in this guide is run by a test, and where an example shows a command's output, the test checks that the program prints exactly that, so the examples can't drift from what the program does. The examples use a small two-activity schedule, `plant.xer`.
 
 ## Things that work the same everywhere
 

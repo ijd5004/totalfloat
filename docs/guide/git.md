@@ -14,7 +14,7 @@ It prints each project as sorted lines: one per activity with its inputs (name, 
 
 Tell git which files to show this way, in `.gitattributes` at the top of the repository:
 
-```text
+```text unchecked
 *.xer diff=totalfloat
 ```
 

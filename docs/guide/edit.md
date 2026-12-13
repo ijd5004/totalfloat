@@ -192,7 +192,7 @@ totalfloat query plant.xer --columns code,name,original_duration_hours,remaining
 
 Then, after changing cells in `activities.xlsx`:
 
-```text
+```text unchecked
 totalfloat edit plant.xer --from-sheet activities.xlsx -o plant-edited.xer
 ```
 
@@ -239,7 +239,7 @@ Actuals you give are checked against the new data date, so a finish in the futur
 
 Progress often comes back as a table. Save it as CSV with a header, one activity a row: `activity`, and any of `actual_start`, `actual_finish`, `remaining` and `percent`. A blank cell leaves that value as it is.
 
-```text
+```text unchecked
 activity,actual_start,actual_finish,remaining,percent
 A1,2026-01-12 08:00,2026-01-12 17:00,,
 A2,2026-01-13 08:00,,4h,50

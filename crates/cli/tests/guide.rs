@@ -1,8 +1,15 @@
 //! Runs every `totalfloat` command in the user guide, so it can't drift. A
 //! `serve` line runs until it prints its link.
+//!
+//! Where an `sh` block holds one `totalfloat` command and the next fenced
+//! block is `text`, the command's output, trimmed, must be that block: its
+//! standard output, or its errors when it prints nothing else. A `text`
+//! block that isn't meant as the command's exact output is marked
+//! ```` ```text unchecked ````, which renders as plain text too.
 
 #![allow(clippy::unwrap_used, reason = "test helpers outside #[test] functions")]
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -24,18 +31,75 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
-/// Each `totalfloat` line in a page's `sh` blocks.
-fn commands(text: &str) -> Vec<String> {
-    let mut commands = Vec::new();
-    let mut inside = false;
+/// A page's fenced blocks in order: each one's info string, such as `sh`
+/// or `text`, and its lines.
+fn blocks(text: &str) -> Vec<(String, Vec<String>)> {
+    let mut blocks = Vec::new();
+    let mut open: Option<(String, Vec<String>)> = None;
     for line in text.lines() {
-        if line.starts_with("```") {
-            inside = line == "```sh";
-        } else if inside && line.starts_with("totalfloat ") {
-            commands.push(line.to_owned());
+        match (open.as_mut(), line.strip_prefix("```")) {
+            (Some(_), Some("")) => blocks.extend(open.take()),
+            (Some((_, lines)), _) => lines.push(line.to_owned()),
+            (None, Some(info)) => open = Some((info.trim().to_owned(), Vec::new())),
+            (None, None) => {}
         }
     }
-    commands
+    blocks
+}
+
+/// Each `sh` block's `totalfloat` lines, with the output the page shows
+/// after it when it holds one: the next block, if that is `text`.
+fn commands(text: &str) -> Vec<(Vec<String>, Option<String>)> {
+    let blocks = blocks(text);
+    blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, (info, _))| info == "sh")
+        .map(|(k, (_, lines))| {
+            let commands: Vec<String> = lines
+                .iter()
+                .filter(|line| line.starts_with("totalfloat "))
+                .cloned()
+                .collect();
+            let shown = blocks
+                .get(k + 1)
+                .filter(|(info, _)| info == "text" && commands.len() == 1)
+                .map(|(_, lines)| lines.join("\n"));
+            (commands, shown)
+        })
+        .collect()
+}
+
+/// Text as compared: each line without trailing spaces, and the whole
+/// trimmed.
+fn tidy(text: &str) -> String {
+    text.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+/// The lines where `printed` differs from `shown`, as `-` for the page's
+/// and `+` for the program's, numbered from 1.
+fn differences(shown: &str, printed: &str) -> String {
+    let (shown, printed): (Vec<&str>, Vec<&str>) =
+        (shown.lines().collect(), printed.lines().collect());
+    let mut out = String::new();
+    for n in 0..shown.len().max(printed.len()) {
+        let (a, b) = (shown.get(n), printed.get(n));
+        if a != b {
+            let _ = write!(
+                out,
+                "line {}:\n- {}\n+ {}\n",
+                n + 1,
+                a.unwrap_or(&"(none)"),
+                b.unwrap_or(&"(none)")
+            );
+        }
+    }
+    out
 }
 
 /// Runs a `serve` line until it prints its link, then stops it, as Ctrl-C
@@ -179,6 +243,7 @@ fn seed(directory: &Path) {
 #[test]
 fn every_command_in_the_guide_runs() {
     let mut count = 0;
+    let mut mismatches = Vec::new();
     let mut pages: Vec<_> = std::fs::read_dir("../../docs/guide")
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -187,32 +252,70 @@ fn every_command_in_the_guide_runs() {
     for page in pages {
         let directory = tempfile::tempdir().unwrap();
         seed(directory.path());
-        for command in commands(&std::fs::read_to_string(&page).unwrap()) {
-            let parts = words(&command);
-            if parts[1] == "serve" {
-                let printed = serve_until_linked(&parts, directory.path());
-                assert!(printed.contains("TotalFloat is serving"), "{printed}");
+        for (block, shown) in commands(&std::fs::read_to_string(&page).unwrap()) {
+            for command in &block {
+                let parts = words(command);
+                if parts[1] == "serve" {
+                    let printed = serve_until_linked(&parts, directory.path());
+                    assert!(printed.contains("TotalFloat is serving"), "{printed}");
+                    count += 1;
+                    continue;
+                }
+                let output = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+                    .args(&parts[1..])
+                    .current_dir(directory.path())
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                let code = output.status.code();
+                assert!(
+                    matches!(code, Some(0 | 3)),
+                    "{}: `{command}` exited {code:?}: {}",
+                    page.display(),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert!(!output.stdout.is_empty(), "`{command}` printed nothing");
                 count += 1;
-                continue;
+                if let Some(shown) = &shown {
+                    let printed = if output.stdout.is_empty() {
+                        &output.stderr
+                    } else {
+                        &output.stdout
+                    };
+                    let (shown, printed) = (tidy(shown), tidy(&String::from_utf8_lossy(printed)));
+                    if shown != printed {
+                        mismatches.push(format!(
+                            "{}: `{command}` printed what the page doesn't show:\n{}",
+                            page.display(),
+                            differences(&shown, &printed)
+                        ));
+                    }
+                }
             }
-            let output = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
-                .args(&parts[1..])
-                .current_dir(directory.path())
-                .stdin(Stdio::null())
-                .output()
-                .unwrap();
-            let code = output.status.code();
-            assert!(
-                matches!(code, Some(0 | 3)),
-                "{}: `{command}` exited {code:?}: {}",
-                page.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert!(!output.stdout.is_empty(), "`{command}` printed nothing");
-            count += 1;
         }
     }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     assert!(count >= 15, "only {count} commands found");
+}
+
+/// The output a page shows is the `text` block right after a block of one
+/// command; two commands, another block between, or `text unchecked` show
+/// none.
+#[test]
+fn the_output_shown_is_the_text_block_after_one_command() {
+    let page = "```sh\ntotalfloat inspect a.xer\n```\n\nSome words.\n\n```text\nshown  \n```\n\n\
+                ```sh\ntotalfloat inspect a.xer\ntotalfloat inspect b.xer\n```\n```text\nnot one command\n```\n\
+                ```sh\ntotalfloat inspect c.xer\n```\n```text unchecked\nleft out\n```\n\
+                ```sh\ntotalfloat inspect d.xer\n```\n```json\n{}\n```\n```text\nnot next\n```\n";
+    let found = commands(page);
+    let shown: Vec<Option<&str>> = found.iter().map(|(_, shown)| shown.as_deref()).collect();
+    assert_eq!(shown, [Some("shown  "), None, None, None]);
+    assert_eq!(found[1].0.len(), 2);
+    assert_eq!(tidy("\n  a  \nb \n\n"), "a\nb");
+    assert_eq!(
+        differences("same\nold", "same\nnew\nmore"),
+        "line 2:\n- old\n+ new\nline 3:\n- (none)\n+ more\n"
+    );
 }
 
 #[test]
