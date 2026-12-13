@@ -142,7 +142,7 @@ In the local app (`totalfloat serve`), the toolbar's leveling picker, or Alt+Shi
 
 ## Files and agents
 
-A file written with `-o` holds the plain CPM dates, the same as without `--level`. Leveled dates aren't written into files.
+A file written with `-o` holds the plain CPM dates, the same as without `--level`. Leveled dates aren't written into files. `--log` records the leveling and what it did: the leveled finish and the counts of delayed activities, resource-days over a limit and calendar warnings ([The scheduling log](schedule.md#the-scheduling-log)).
 
 The MCP `schedule`, `explain` and `usage` tools take `"level": "resource_limited"` or `"time_limited"` ([AI agents](../agents.md)).
 

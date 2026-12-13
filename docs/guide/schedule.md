@@ -74,6 +74,8 @@ For each project calculated, the log gives:
 - **Problems,** each listed in full, by Activity ID: unfinished activities without predecessors or successors, out-of-sequence progress, actual dates after the data date, constraints with their dates, negative float, and external dates from other projects.
 - **Results:** the start and finish, the finish before this run, the number of critical activities, and whether the finish meets the must-finish date.
 
+With `--level` ([Level resources](leveling.md)), the settings also name the leveling (`Leveling: resource_limited` or `time_limited`), and the results give the leveled finish, the number of activities leveling delayed, the resource-days still over a limit, and the calendar warnings. `--json` lists each leveled date. Without `--level`, the log has none of these lines.
+
 The same file and options always give the same log, so two logs can be compared. An existing file is never replaced.
 
 ## Ignoring other projects

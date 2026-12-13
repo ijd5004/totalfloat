@@ -84,6 +84,21 @@ pub struct Leveled {
     summarized: bool,
 }
 
+impl Leveled {
+    /// What `schedule --log` records of it: the leveled finish, the
+    /// activities leveling delayed, the resource-days still over a limit,
+    /// and the calendar warnings, each counted whether listed or not.
+    #[must_use]
+    pub fn counts(&self) -> (Option<&str>, usize, usize, usize) {
+        (
+            self.finish.as_deref(),
+            self.delayed,
+            self.overloads_total,
+            self.calendar_warnings_total,
+        )
+    }
+}
+
 /// The most entries a summarized list keeps; the docs above say 25.
 pub const SUMMARY: usize = 25;
 
