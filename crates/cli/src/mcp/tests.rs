@@ -1589,3 +1589,64 @@ async fn explain_and_usage_read_leveled_dates_with_level() {
     assert_eq!(leveled["leveling"], "resource_limited");
     client.cancel().await.unwrap();
 }
+
+/// TF-043, items 22 to 27 through the schedule and explain tools: the
+/// resource link from A1 to A2, A2's resource-aware float and the resource
+/// critical path.
+#[tokio::test]
+async fn level_gives_resource_links_resource_aware_float_and_the_path() {
+    let client = client().await;
+    let handle = open(&client, LEVELING).await;
+    let args = json!({"handle": handle, "level": "resource_limited"});
+    let (failed, doc) = call(&client, "schedule", args).await;
+    assert!(!failed, "{doc}");
+    let leveled = &doc["projects"][0]["leveled"];
+    assert_eq!(
+        leveled["resource_critical_path"],
+        json!(["A1", "A2", "A3", "M1"])
+    );
+    assert_eq!(leveled["resource_critical_path_total"], 4);
+    assert_eq!(leveled["critical"], 4);
+    assert_eq!(leveled["resource_links_total"], 1);
+    let link = &leveled["resource_links"][0];
+    assert_eq!(link["predecessor"], "A1");
+    assert_eq!(link["successor"], "A2");
+    assert_eq!(link["resource"], "CREW");
+    assert_eq!(link["found_by"], "placement");
+    assert_eq!(link["driving"], true);
+    let a2 = leveled["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["code"] == "A2")
+        .unwrap();
+    assert_eq!(a2["resource_aware_float_hours"], 0.0);
+    assert_eq!(a2["level_float_hours"], -32.0);
+    assert_eq!(a2["on_resource_critical_path"], true);
+    assert_eq!(a2["leveled_critical"], true);
+    // explain gives the hand-off into A2's start, its late dates and float.
+    let args = json!({"handle": handle, "activity": "A2", "level": "resource_limited"});
+    let (failed, doc) = call(&client, "explain", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(
+        doc["chains"][0]["steps"][0]["cause"]["handed_on_by"],
+        json!(["A1"])
+    );
+    assert_eq!(doc["chains"][2]["field"], "leveled_late_start");
+    assert_eq!(doc["resource_aware_float_hours"], 0.0);
+    assert_eq!(doc["on_resource_critical_path"], true);
+    // A1's leveled late finish comes from the link.
+    let args = json!({
+        "handle": handle,
+        "activity": "A1",
+        "level": "resource_limited",
+        "field": "leveled_late_finish",
+    });
+    let (failed, doc) = call(&client, "explain", args).await;
+    assert!(!failed, "{doc}");
+    let cause = &doc["chains"][0]["steps"][0]["cause"];
+    assert_eq!(cause["kind"], "resource-link");
+    assert_eq!(cause["resource"], "CREW");
+    assert_eq!(cause["from_role"], "successor");
+    client.cancel().await.unwrap();
+}
