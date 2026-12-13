@@ -57,7 +57,8 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | `query` | Finds activities by filter, or follows `preds`, `succs` and `driving_path_to` |
 | `explain` | Walks a date, or total float, back to its origin |
 | `check` | Runs the DCMA 14-point assessment and seven more checks, listing up to 50 offenders each. `format` `markdown` or `html` returns the report as a document instead of JSON |
-| `diff` | Compares two handles, usually consecutive updates. `counts` is complete, and each list keeps 100 items |
+| `diff` | Compares two handles, usually consecutive updates. `counts` is complete, and each list keeps 100 items. `commands` `true` returns the edits that turn the earlier update into the later one, and the differences they can't carry |
+| `attribute` | Measures what moved the finish and chosen milestones: between two open updates (`from` and `to`), for an edit set on one handle (`handle` and `edits`, with each edit withheld and alone), or for each recorded changeset in a history store (`by_change`). Positive working hours are later. `format` `markdown` or `html` returns a document instead of JSON |
 | `brief` | One digest of an update against the previous one: the finish and why it moved, slipped milestones, critical path and float, work due and not done, newly failing checks, flagged changes, and the next 21 days. Lists keep 5 items unless `top` says otherwise, and counts are complete |
 | `trend` | Reports stored finishes, milestones, progress and float across open handles or a history branch |
 | `variance` | Measures a handle against a baseline handle: the finish and milestone variance, the largest slips and float losses, and critical path changes. `format` `markdown` or `html` returns the report as a document instead of JSON |
