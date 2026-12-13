@@ -48,8 +48,6 @@ pub enum ResourceLinkSource {
     /// Placement, when the resource delayed the successor's start (TF-043,
     /// item 22).
     Placement,
-    /// The float check after the leveled backward pass (TF-043, item 24).
-    FloatCheck,
 }
 
 /// A resource over its limit on a day after leveling (TF-043, item 16).
