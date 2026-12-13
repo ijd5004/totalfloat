@@ -179,19 +179,20 @@ export function handOffText(rows: Rows, k: number): string[] {
     const i = indexOf(rows, id);
     return i === undefined ? String(id) : (rows.code[i] ?? String(id));
   };
-  const found = link.found_by === "float_check" ? "found by the float check" : "found when leveling placed it";
+  const found = (l: typeof link) => (l.found_by === "float_check" ? "found by the float check" : "found when leveling placed it");
   // The lag runs on the predecessor's leveling calendar, which keeps its own hours (TF-043, item 9).
   const from = indexOf(rows, link.predecessor);
   const perDay = from === undefined ? null : rows.hours_per_day?.[from];
+  const detail = (l: typeof link) => `${l.day}, ${l.lag_hours ? `lag ${spanWords(l.lag_hours, perDay)}` : "no lag"}${l.driving ? ", driving" : ""}`;
   // Every resource handed between the same two activities: their links share one route.
-  const resources = (rows.resource_links ?? [])
-    .filter((l) => l.predecessor === link.predecessor && l.successor === link.successor)
-    .map((l) => l.resource);
-  return [
-    `${code(link.predecessor)} → ${code(link.successor)}: hands ${resources.join(", ")} on`,
-    `Resource link, ${link.day}, ${link.lag_hours ? `lag ${spanWords(link.lag_hours, perDay)}` : "no lag"}${link.driving ? ", driving" : ""}`,
-    `${found[0]?.toUpperCase() ?? ""}${found.slice(1)}`,
-  ];
+  const shared = (rows.resource_links ?? []).filter((l) => l.predecessor === link.predecessor && l.successor === link.successor);
+  const head = `${code(link.predecessor)} → ${code(link.successor)}: hands ${shared.map((l) => l.resource).join(", ")} on`;
+  // Links on one route that differ say so one resource at a time.
+  if (shared.some((l) => detail(l) !== detail(link) || l.found_by !== link.found_by)) {
+    return [head, ...shared.map((l) => `${l.resource}: resource link, ${detail(l)}, ${found(l)}`)];
+  }
+  const how = found(link);
+  return [head, `Resource link, ${detail(link)}`, `${how[0]?.toUpperCase() ?? ""}${how.slice(1)}`];
 }
 
 /**

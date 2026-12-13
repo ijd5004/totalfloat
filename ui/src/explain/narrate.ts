@@ -29,7 +29,7 @@ export interface Narrative {
   /** The relationships the chain runs along, by `task_pred_id`, for the Gantt. */
   relationships: Set<number>;
   /** The resource links it runs along, as `pred>succ` and `succ>pred` by `task_id`, for the Gantt. */
-  edges: Set<string>;
+  handOffs: Set<string>;
 }
 
 /**
@@ -255,8 +255,8 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     }
     return code;
   };
-  const edges = new Set<string>();
-  if (!found) return { question: "", stops: [], relationships, edges };
+  const handOffs = new Set<string>();
+  if (!found) return { question: "", stops: [], relationships, handOffs };
 
   const groups: ExplainStep[][] = [];
   for (const step of found.steps) {
@@ -270,8 +270,8 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     const next = found.steps[k + 1];
     const kind = step.cause?.kind;
     if (next && next.activity !== step.activity && (kind === "resource-link" || kind === "resource-limit")) {
-      edges.add(`${next.activity}>${step.activity}`);
-      edges.add(`${step.activity}>${next.activity}`);
+      handOffs.add(`${next.activity}>${step.activity}`);
+      handOffs.add(`${step.activity}>${next.activity}`);
     }
   });
   const stops = groups.map((steps, k): Stop => {
@@ -291,5 +291,5 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
   const subject = first ? nameOf(first.activity).code : (report.activity?.code ?? "");
   const ask = PHRASES[found.field]?.ask ?? ((c: string, d: string) => `Why is ${c}'s date ${d}?`);
   const question = ask(subject, readable(found.date, false));
-  return { question, stops, relationships, edges };
+  return { question, stops, relationships, handOffs };
 }
