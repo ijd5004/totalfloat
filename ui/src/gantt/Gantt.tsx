@@ -142,9 +142,16 @@ export function handOffText(rows: Rows, k: number): string[] {
     return i === undefined ? String(id) : (rows.code[i] ?? String(id));
   };
   const found = link.found_by === "float_check" ? "found by the float check" : "found when leveling placed it";
+  // The lag runs on the predecessor's leveling calendar, which keeps its own hours (TF-043, item 9).
+  const from = indexOf(rows, link.predecessor);
+  const perDay = from === undefined ? null : rows.hours_per_day?.[from];
+  // Every resource handed between the same two activities: their links share one route.
+  const resources = (rows.resource_links ?? [])
+    .filter((l) => l.predecessor === link.predecessor && l.successor === link.successor)
+    .map((l) => l.resource);
   return [
-    `${code(link.predecessor)} → ${code(link.successor)}: hands ${link.resource} on`,
-    `Resource link, ${link.day}, ${link.lag_hours ? `lag ${spanWords(link.lag_hours, null)}` : "no lag"}${link.driving ? ", driving" : ""}`,
+    `${code(link.predecessor)} → ${code(link.successor)}: hands ${resources.join(", ")} on`,
+    `Resource link, ${link.day}, ${link.lag_hours ? `lag ${spanWords(link.lag_hours, perDay)}` : "no lag"}${link.driving ? ", driving" : ""}`,
     `${found[0]?.toUpperCase() ?? ""}${found.slice(1)}`,
   ];
 }
@@ -592,7 +599,7 @@ export function Gantt({
     // A bar's end, where a link can be dragged from, takes a crosshair.
     const at = onLink ? place(event) : null;
     const end = at ? edgeAt(drawn.current.bars, at.x, at.y) : null;
-    if (element) element.style.cursor = end ? "crosshair" : found?.arrow || found?.activity !== undefined ? "pointer" : "";
+    if (element) element.style.cursor = end ? "crosshair" : found?.arrow || found?.activity !== undefined || found?.handOff !== undefined ? "pointer" : "";
     if (!found || !text || !root.current) {
       setHover(null);
       return;

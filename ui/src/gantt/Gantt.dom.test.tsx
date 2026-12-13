@@ -269,6 +269,14 @@ describe("a resource link (TF-043, items 22 and 24)", () => {
       "Found when leveling placed it",
     ]);
     expect(handOffText(rows, 1)[2]).toBe("Found by the float check");
+    // Two resources handed between the same activities share a route, so one hover names both.
+    const both = sample({
+      resource_links: [
+        { predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+        { predecessor: 1, successor: 2, resource: "CRANE", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+      ],
+    } as never);
+    expect(handOffText(both, 1)[0]).toBe(`${code(0)} → ${code(1)}: hands CREW, CRANE on`);
     expect(handOffText(rows, 2)).toEqual([]);
   });
 

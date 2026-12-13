@@ -184,26 +184,27 @@ function Collapsed({ title, count, children }: { title: string; count: number | 
   );
 }
 
-/** A value shown, never edited here. */
 /**
  * The resource links into and out of activity `i` while leveling is on, as
  * label and words: the crew hand-offs leveling found (TF-043, items 22 and
  * 24).
  */
-export function handOffs(rows: Rows, i: number): [string, string][] {
+export function handOffs(rows: Rows, i: number): [string, string, string][] {
   const id = rows.id[i];
   const code = (other: number) => {
     const at = indexOf(rows, other);
     return at === undefined ? String(other) : (rows.code[at] ?? String(other));
   };
-  const out: [string, string][] = [];
+  const out: [string, string, string][] = [];
   for (const link of rows.resource_links ?? []) {
-    if (link.successor === id) out.push(["Takes a resource from", `${code(link.predecessor)}: ${link.resource}`]);
-    if (link.predecessor === id) out.push(["Hands a resource on to", `${code(link.successor)}: ${link.resource}`]);
+    const key = `${link.predecessor}>${link.successor}:${link.resource}`;
+    if (link.successor === id) out.push(["Takes a resource from", `${code(link.predecessor)}: ${link.resource}`, key]);
+    if (link.predecessor === id) out.push(["Hands a resource on to", `${code(link.successor)}: ${link.resource}`, key]);
   }
   return out;
 }
 
+/** A value shown, never edited here. */
 function fixedField(label: string, shown: string) {
   return (
     <div className="inspector-field">
@@ -400,8 +401,9 @@ export function Inspector({
           {rows.resource_aware_float_hours && fixed("Resource-aware float", spanLabel(rows.resource_aware_float_hours[i], perDay))}
           {rows.on_resource_critical_path &&
             fixed("Resource critical path", rows.on_resource_critical_path[i] ? "On it" : "Not on it")}
-          {handOffs(rows, i).map(([label, text]) => (
-            <div className="inspector-field" key={`${label}${text}`}>
+          {rows.leveled_critical && fixed("Critical after leveling", rows.leveled_critical[i] ? "Yes" : "No")}
+          {handOffs(rows, i).map(([label, text, key]) => (
+            <div className="inspector-field" key={key}>
               <dt>{label}</dt>
               <dd>
                 <span className="inspector-value">{text}</span>
