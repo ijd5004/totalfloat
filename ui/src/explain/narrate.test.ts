@@ -253,6 +253,11 @@ describe("leveled late dates (TF-043, items 23 to 27)", () => {
     expect(because(step, () => "A3")).toBe("It hands CREW on to A3, so it must finish before A3 starts.");
   });
 
+  it("reads an open end on a leveled late date backward", () => {
+    const step = late("leveled_late_finish", "2026-01-13 17:00", { kind: "open-end" }) as unknown as ExplainStep;
+    expect(because(step, () => "")).toBe("Nothing follows it, so it can finish as late as the project does.");
+  });
+
   it("names the day a float-check bound has no room", () => {
     const step = late("leveled_late_start", "2026-01-06 08:00", {
       kind: "float-check-bound",

@@ -86,7 +86,7 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
   // The other end is a successor for late dates and for dates pushed as late as possible.
   const backward = cause.from_role
     ? cause.from_role === "successor"
-    : step.field === "late_start" || step.field === "late_finish";
+    : ["late_start", "late_finish", "leveled_late_start", "leveled_late_finish"].includes(step.field ?? "");
   const alap = cause.as_late_as_possible ? "Set as late as possible: " : "";
   // Moving to working time is how every link and date lands on a calendar;
   // it isn't news to a scheduler, so it isn't said.
