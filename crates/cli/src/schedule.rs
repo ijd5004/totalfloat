@@ -1140,12 +1140,22 @@ pub fn logged(
         &loaded.diagnostics,
     );
     let mut run = calculate_with(parts, (project, data_date), overrides, None)?;
+    let names = leveled::Names::new(&loaded.schedules);
+    let mut leveled: BTreeMap<u64, Leveled> = run
+        .leveled
+        .iter()
+        .filter_map(|(id, result)| {
+            let schedule = run.edited.iter().find(|s| s.project.id.0 == *id)?;
+            Some((*id, leveled::describe(schedule, result, &names)))
+        })
+        .collect();
     let text = log.then(|| {
         crate::schedlog::text(
             file,
             (&loaded.schedules, &run.edited),
             &run.critical,
             ignore_external,
+            leveled::name(overrides.leveling).map(|name| (name, &leveled)),
         )
     });
     // The log shows the paths this run asked for; the file keeps its own.
@@ -1166,15 +1176,11 @@ pub fn logged(
                 .map_err(|(id, e)| refused(id.0, e))
         })
         .transpose()?;
-    let names = leveled::Names::new(&loaded.schedules);
     let projects = run
         .reports
         .into_iter()
         .map(|report| {
-            let leveled = run.leveled.get(&report.id).and_then(|result| {
-                let schedule = run.edited.iter().find(|s| s.project.id.0 == report.id)?;
-                Some(leveled::describe(schedule, result, &names))
-            });
+            let leveled = leveled.remove(&report.id);
             ScheduledProject { report, leveled }
         })
         .collect();
