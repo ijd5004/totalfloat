@@ -25,7 +25,8 @@ export type ColumnId =
   | "after"
   | "leveled_start"
   | "leveled_finish"
-  | "level_float";
+  | "level_float"
+  | "resource_float";
 
 export interface Column {
   id: ColumnId;
@@ -124,7 +125,7 @@ export const COMPARE_COLUMNS: ReadonlySet<ColumnId> = new Set(["before", "after"
  * The leveled columns: shown only while leveling is on, when the rows carry
  * leveled dates (docs/rules/TF-043-resource-leveling.md).
  */
-export const LEVELED_COLUMNS: ReadonlySet<ColumnId> = new Set(["leveled_start", "leveled_finish", "level_float"]);
+export const LEVELED_COLUMNS: ReadonlySet<ColumnId> = new Set(["leveled_start", "leveled_finish", "level_float", "resource_float"]);
 
 /** Columns shown only while something is on: a comparison or leveling. Layouts don't keep them. */
 export function isShownWhileOn(column: ColumnId): boolean {
@@ -257,6 +258,21 @@ export const COLUMNS: Column[] = [
     align: "right",
     text: (r, i) => spanText(r.level_float_hours?.[i], r.hours_per_day?.[i]),
     key: (r, i) => r.level_float_hours?.[i] ?? null,
+  },
+  {
+    // How far it can slip in the leveled schedule, through logic and crew
+    // hand-offs (TF-043, item 23).
+    id: "resource_float",
+    get title() {
+      return `Resource-aware float (${unit()})`;
+    },
+    get short() {
+      return `RA float (${unit()})`;
+    },
+    width: 132,
+    align: "right",
+    text: (r, i) => spanText(r.resource_aware_float_hours?.[i], r.hours_per_day?.[i]),
+    key: (r, i) => r.resource_aware_float_hours?.[i] ?? null,
   },
   {
     id: "float",

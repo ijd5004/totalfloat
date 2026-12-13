@@ -42,6 +42,18 @@ describe("an activity's bar", () => {
     expect(barOf(sample(), timesOf(sample()), 0, scale, undefined).leveled).toBeUndefined();
   });
 
+  it("marks a leveled bar on the resource critical path (TF-043, item 25)", () => {
+    const rows = sample({
+      leveling: "resource_limited",
+      leveled_start: ["2026-01-08 08:00", "2026-01-05 08:00", null],
+      leveled_finish: ["2026-01-12 17:00", "2026-01-07 17:00", null],
+      on_resource_critical_path: [true, false, false],
+    } as never);
+    const times = timesOf(rows);
+    expect(barOf(rows, times, 0, scale, undefined).resourceCritical).toBe(true);
+    expect(barOf(rows, times, 1, scale, undefined).resourceCritical).toBeUndefined();
+  });
+
   it("shows work done up to the data date, then what's left", () => {
     const rows = sample({
       status: ["in-progress", "completed", "not-started"],
@@ -87,7 +99,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "", leveledCritical: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {
@@ -117,6 +129,38 @@ describe("logic lines on the chart", () => {
       logic: { links, index: new Map([[1, [0]], [2, [0, 1]], [3, [1]]]), lineOf, mode, selected: 1, path: null },
     };
   }
+
+  it("draws resource links between leveled bars only with leveling and logic lines on (TF-043, item 22)", () => {
+    const leveled = (mode: LineMode = "all") => {
+      const shown = picture(400, mode);
+      shown.rows = sample({
+        leveling: "resource_limited",
+        leveled_start: ["2026-01-05 08:00", "2026-01-08 08:00", "2026-01-12 08:00"],
+        leveled_finish: ["2026-01-07 17:00", "2026-01-09 17:00", "2026-01-12 17:00"],
+        on_resource_critical_path: [true, true, false],
+        resource_links: [
+          { predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+          { predecessor: 2, successor: 3, resource: "CREW", day: "2026-01-09", lag_hours: 8, found_by: "float_check", driving: false },
+        ],
+      } as never);
+      shown.times = timesOf(shown.rows);
+      shown.leveling = true;
+      return shown;
+    };
+    const { ctx } = recorder();
+    expect(drawBody(ctx, colours, leveled()).handOffs.map((d) => d.link)).toEqual([0, 1]);
+    // Only the selected activity's, which is A1's link to A2.
+    expect(drawBody(ctx, colours, leveled("selected")).handOffs.map((d) => d.link)).toEqual([0]);
+    expect(drawBody(ctx, colours, leveled("none")).handOffs).toEqual([]);
+    const plain = leveled();
+    plain.leveling = false;
+    expect(drawBody(ctx, colours, plain).handOffs).toEqual([]);
+    // From A1's leveled finish, in the bottom half of its row, to A2's leveled start.
+    const [first] = drawBody(ctx, colours, leveled()).handOffs;
+    const [x0, y0] = first?.points[0] ?? [0, 0];
+    expect(x0).toBeCloseTo(xOf(scale, minutesOf("2026-01-07 17:00")));
+    expect(y0).toBeGreaterThan(22 + 11);
+  });
 
   it("draws each relationship of the rows on screen once, driving solid and the rest dashed", () => {
     const { ctx, dashes } = recorder();

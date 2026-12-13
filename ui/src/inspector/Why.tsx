@@ -51,7 +51,7 @@ export function chainOf(told: Narrative, focus: number | null): DrivingPath {
   return {
     ids: new Set(told.stops.map((stop) => stop.id)),
     relationships: told.relationships,
-    edges: new Set(),
+    edges: told.edges,
     numbers: new Map(told.stops.map((stop) => [stop.id, stop.n])),
     focus,
   };

@@ -65,6 +65,8 @@
   --menu-active: #1f6fd1;
   /* Leveled dates in the Gantt: apart from the plain bars, the paths' hi-vis and the data date. */
   --leveled: #7b3fa0;
+  /* The resource critical path's leveled bars and its resource links: critical after leveling. */
+  --leveled-critical: #c2185b;
   /* Hi-vis: what drives a date, the driving path and the explain chain. */
   --hivis: #ffb000;
   --hivis-ink: #4a2f00;
@@ -106,6 +108,7 @@
     --slate-tile: #1e2a37;
     --menu-active: #2b5aa3;
     --leveled: #c38ee0;
+    --leveled-critical: #f06292;
     --hivis-wash: #3a2c05;
     --hivis-wash-text: var(--hivis);
     --float-shadow: 0 6px 18px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);

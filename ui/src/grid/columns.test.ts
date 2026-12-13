@@ -78,6 +78,7 @@ describe("the leveled columns", () => {
       leveled_start: ["2026-01-08 08:00", "2026-01-05 08:00", null],
       leveled_finish: ["2026-01-12 17:00", "2026-01-09 17:00", null],
       level_float_hours: [-32, 16, null],
+      resource_aware_float_hours: [0, 8, null],
     } as never);
 
   it("show each activity's leveled dates and level float, in the units shown", () => {
@@ -93,6 +94,11 @@ describe("the leveled columns", () => {
     // Sorted on the server's own values.
     expect(COLUMN_BY_ID.get("leveled_start")?.key(rows, 2)).toBeNull();
     expect(COLUMN_BY_ID.get("level_float")?.key(rows, 0)).toBe(-32);
+    // TF-043, item 23: resource-aware float beside level float.
+    expect(COLUMN_BY_ID.get("resource_float")?.title).toBe("Resource-aware float (h)");
+    expect(COLUMN_BY_ID.get("resource_float")?.text(rows, 0)).toBe("0");
+    expect(COLUMN_BY_ID.get("resource_float")?.text(rows, 1)).toBe("8");
+    expect(COLUMN_BY_ID.get("resource_float")?.key(rows, 2)).toBeNull();
   });
 
   it("show only while the rows carry leveled dates, and layouts don't keep them", () => {
@@ -100,7 +106,7 @@ describe("the leveled columns", () => {
     expect(isLeveled(sample())).toBe(false);
     expect(isLeveled(null)).toBe(false);
     expect(COLUMN_BY_ID.get("leveled_start")?.text(sample(), 0)).toBe("");
-    for (const id of ["leveled_start", "leveled_finish", "level_float", "before", "after"] as const) expect(isShownWhileOn(id)).toBe(true);
+    for (const id of ["leveled_start", "leveled_finish", "level_float", "resource_float", "before", "after"] as const) expect(isShownWhileOn(id)).toBe(true);
     expect(isShownWhileOn("start")).toBe(false);
   });
 });

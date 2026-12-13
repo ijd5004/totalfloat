@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { sample } from "../edit/fixture";
 import { DEFAULT_ARRANGEMENT, arrange, buildModel } from "../grid/model";
 import { View } from "../view";
-import { Gantt, dragWords, hoverText, linkText, pick, spanShown } from "./Gantt";
+import { Gantt, dragWords, handOffText, hoverText, linkText, pick, spanShown } from "./Gantt";
 import { type ZoomChoice, minutesOf, timesOf } from "./time";
 import { DEFAULT_DATES, showDates } from "../dates";
 
@@ -195,10 +195,13 @@ describe("the Gantt", () => {
     // A2's bar is three pixels wide, on its row (22 to 44), with a line across it.
     const drawn = {
       lines: [{ points: [[0, 33], [40, 33]] as [number, number][], link: 0 }],
+      handOffs: [{ points: [[0, 50], [40, 50]] as [number, number][], link: 3 }],
       arrows: [{ x: 60, y: 33, to: 9 }],
       bars: [{ left: 10, right: 13, top: 22, bottom: 44, id: 2 }],
     };
     expect(pick(drawn, 11, 33, 1)).toEqual({ activity: 1 });
+    // Off the bar, on a resource link: the link, by its place in the rows.
+    expect(pick(drawn, 30, 51, 1)).toEqual({ handOff: 3, row: 1 });
     // Off the bar, on the line: the line, and the row it's in.
     expect(pick(drawn, 20, 33, 1)).toEqual({ link: 0, row: 1 });
     expect(pick(drawn, 58, 33, 1)).toMatchObject({ arrow: { to: 9 } });
@@ -248,5 +251,40 @@ describe("what Fit fits", () => {
     expect(span([0, 1])).toEqual({ first: minutesOf("2026-01-05 08:00"), last: minutesOf("2026-01-30 17:00") });
     expect(span([1])).toEqual({ first: minutesOf("2026-01-12 08:00"), last: minutesOf("2026-01-16 17:00") });
     expect(span([])).toBeNull();
+  });
+});
+
+describe("a resource link (TF-043, items 22 and 24)", () => {
+  it("says who hands what to whom, and how it was found", () => {
+    const rows = sample({
+      resource_links: [
+        { predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+        { predecessor: 2, successor: 3, resource: "CREW", day: "2026-01-09", lag_hours: 8, found_by: "float_check", driving: false },
+      ],
+    } as never);
+    const code = (k: number) => rows.code[k] ?? "";
+    expect(handOffText(rows, 0)).toEqual([
+      `${code(0)} → ${code(1)}: hands CREW on`,
+      "Resource link, 2026-01-07, no lag, driving",
+      "Found when leveling placed it",
+    ]);
+    expect(handOffText(rows, 1)[2]).toBe("Found by the float check");
+    // Two resources handed between the same activities share a route, so one hover names both.
+    const both = sample({
+      resource_links: [
+        { predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+        { predecessor: 1, successor: 2, resource: "CRANE", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+      ],
+    } as never);
+    expect(handOffText(both, 1)[0]).toBe(`${code(0)} → ${code(1)}: hands CREW, CRANE on`);
+    expect(handOffText(rows, 2)).toEqual([]);
+  });
+
+  it("puts resource-aware float in a bar's hover", () => {
+    const rows = sample({
+      resource_aware_float_hours: [0, 8, null],
+      on_resource_critical_path: [true, false, false],
+    } as never);
+    expect(hoverText(rows, 0).some((line) => /^Resource-aware float: 0 (h|days), on the resource critical path$/.test(line))).toBe(true);
   });
 });

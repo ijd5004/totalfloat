@@ -274,7 +274,7 @@ export function withShownWhileOn(fields: readonly ColumnId[]): ColumnId[] {
   const compared: ColumnId[] = [...plain.slice(0, at), "before", "after", ...plain.slice(at)];
   const anchor = (["finish", "start", "float"] as const).find((id) => compared.includes(id));
   const after = anchor ? compared.indexOf(anchor) + 1 : compared.length;
-  return [...compared.slice(0, after), "leveled_start", "leveled_finish", "level_float", ...compared.slice(after)];
+  return [...compared.slice(0, after), "leveled_start", "leveled_finish", "level_float", "resource_float", ...compared.slice(after)];
 }
 
 export interface GridEditing {

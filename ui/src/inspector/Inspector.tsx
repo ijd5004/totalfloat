@@ -184,6 +184,26 @@ function Collapsed({ title, count, children }: { title: string; count: number | 
   );
 }
 
+/**
+ * The resource links into and out of activity `i` while leveling is on, as
+ * label and words: the crew hand-offs leveling found (TF-043, items 22 and
+ * 24).
+ */
+export function handOffs(rows: Rows, i: number): [string, string, string][] {
+  const id = rows.id[i];
+  const code = (other: number) => {
+    const at = indexOf(rows, other);
+    return at === undefined ? String(other) : (rows.code[at] ?? String(other));
+  };
+  const out: [string, string, string][] = [];
+  for (const link of rows.resource_links ?? []) {
+    const key = `${link.predecessor}>${link.successor}:${link.resource}`;
+    if (link.successor === id) out.push(["Takes a resource from", `${code(link.predecessor)}: ${link.resource}`, key]);
+    if (link.predecessor === id) out.push(["Hands a resource on to", `${code(link.successor)}: ${link.resource}`, key]);
+  }
+  return out;
+}
+
 /** A value shown, never edited here. */
 function fixedField(label: string, shown: string) {
   return (
@@ -376,6 +396,20 @@ export function Inspector({
           {rows.leveled_start && fixed("Leveled start", dateText(rows.leveled_start[i]))}
           {rows.leveled_finish && fixed("Leveled finish", dateText(rows.leveled_finish[i]))}
           {rows.level_float_hours && fixed("Level float", spanLabel(rows.level_float_hours[i], perDay))}
+          {rows.leveled_late_start && fixed("Leveled late start", dateText(rows.leveled_late_start[i]))}
+          {rows.leveled_late_finish && fixed("Leveled late finish", dateText(rows.leveled_late_finish[i]))}
+          {rows.resource_aware_float_hours && fixed("Resource-aware float", spanLabel(rows.resource_aware_float_hours[i], perDay))}
+          {rows.on_resource_critical_path &&
+            fixed("Resource critical path", rows.on_resource_critical_path[i] ? "On it" : "Not on it")}
+          {rows.leveled_critical && fixed("Critical after leveling", rows.leveled_critical[i] ? "Yes" : "No")}
+          {handOffs(rows, i).map(([label, text, key]) => (
+            <div className="inspector-field" key={key}>
+              <dt>{label}</dt>
+              <dd>
+                <span className="inspector-value">{text}</span>
+              </dd>
+            </div>
+          ))}
           {field("Calendar", "calendar", rows.calendar[i] ?? "")}
           {field("Constraint", "constraint", constraint)}
           {field("Constraint date", "constraint_date", dateText(rows.constraint_date[i]))}

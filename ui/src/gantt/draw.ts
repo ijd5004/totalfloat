@@ -30,6 +30,8 @@ export interface Colours {
   focus: string;
   /** Leveled dates, drawn under the plain bar while leveling is on. */
   leveled: string;
+  /** The resource critical path's leveled bars and the resource links on it. */
+  leveledCritical: string;
 }
 
 /** How strongly what's off a highlighted path shows. */
@@ -72,6 +74,7 @@ export function coloursOf(element: Element): Colours {
     hivisInk: v("--hivis-ink", "#4a2f00"),
     focus: v("--accent", "#1f6fd1"),
     leveled: v("--leveled", "#7b3fa0"),
+    leveledCritical: v("--leveled-critical", "#c2185b"),
   };
 }
 
@@ -136,6 +139,8 @@ export interface DrivingPath {
 /** What was drawn where, for hovering and clicking. */
 export interface Drawn {
   lines: { points: Point[]; link: number }[];
+  /** Resource links drawn, by their place in the rows' `resource_links`. */
+  handOffs: { points: Point[]; link: number }[];
   /** Arrows at the edge for lines whose other end is off screen, and that end's `task_id`. */
   arrows: { x: number; y: number; to: number }[];
   /** The bars on screen, for clicking: their box and `task_id`. */
@@ -171,6 +176,8 @@ export interface Bar {
   leveled?: [number, number];
   /** A milestone's leveled point, while leveling is on. */
   leveledAt?: number;
+  /** On the resource critical path, while leveling is on. */
+  resourceCritical?: boolean;
 }
 
 const usable = (x: number) => Number.isFinite(x);
@@ -202,11 +209,13 @@ export function barOf(rows: Rows, times: Times, i: number, scale: Scale, dataDat
   if (type === "start-milestone" || type === "finish-milestone") {
     const point = type === "start-milestone" ? (usable(as) ? as : es) : usable(af) ? af : ef;
     const milestone: Bar = usable(point) ? { kind: "milestone", critical, at: x(point) } : { kind: "milestone", critical };
+    if (rows.on_resource_critical_path?.[i] === true) milestone.resourceCritical = true;
     const leveled = type === "start-milestone" ? ls : lf2;
     if (!usable(af) && usable(leveled)) milestone.leveledAt = x(leveled);
     return milestone;
   }
   const bar: Bar = { kind: "task", critical };
+  if (rows.on_resource_critical_path?.[i] === true) bar.resourceCritical = true;
   if (!usable(af) && usable(ls) && usable(lf2)) bar.leveled = [x(ls), x(lf2)];
   if (usable(as)) {
     // Done up to its finish, or so far, up to the data date.
@@ -309,52 +318,51 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     // Off a highlighted path, faint; on it, as bright as the theme allows.
     ctx.globalAlpha = path && !onPath ? DIMMED : 1;
     if (bar.kind === "milestone") {
-      if (bar.leveledAt !== undefined) {
-        // The leveled point: a hollow diamond in the leveled colour.
-        const x = bar.leveledAt - left;
-        const mid = y + h / 2;
-        const r = h / 2 - pad / 2;
-        ctx.strokeStyle = colours.leveled;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x, mid - r);
-        ctx.lineTo(x + r, mid);
-        ctx.lineTo(x, mid + r);
-        ctx.lineTo(x - r, mid);
-        ctx.closePath();
-        ctx.stroke();
-        ctx.lineWidth = 1;
-        if (bar.at === undefined) bars.push({ left: x - r, right: x + r, top: y, bottom: y + h, id });
-      }
-      if (bar.at === undefined) continue;
-      const x = bar.at - left;
       const mid = y + h / 2;
       const r = h / 2 - pad / 2;
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.moveTo(x, mid - r);
-      ctx.lineTo(x + r, mid);
-      ctx.lineTo(x, mid + r);
-      ctx.lineTo(x - r, mid);
-      ctx.closePath();
-      ctx.fill();
-      if (onPath && path) {
-        // Outlined in hi-vis, as a bar on the path is.
-        ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
-        ctx.lineWidth = 3;
+      const diamond = (x: number, size: number) => {
         ctx.beginPath();
-        ctx.moveTo(x, mid - r - 3);
-        ctx.lineTo(x + r + 3, mid);
-        ctx.lineTo(x, mid + r + 3);
-        ctx.lineTo(x - r - 3, mid);
+        ctx.moveTo(x, mid - size);
+        ctx.lineTo(x + size, mid);
+        ctx.lineTo(x, mid + size);
+        ctx.lineTo(x - size, mid);
         ctx.closePath();
+      };
+      if (bar.at !== undefined) {
+        const x = bar.at - left;
+        ctx.fillStyle = colour;
+        diamond(x, r);
+        ctx.fill();
+        if (onPath && path) {
+          // Outlined in hi-vis, as a bar on the path is.
+          ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
+          ctx.lineWidth = 3;
+          diamond(x, r + 3);
+          ctx.stroke();
+          ctx.lineWidth = 1;
+          badge(ctx, colours, path, id, x - r, mid);
+        }
+      }
+      if (bar.leveledAt !== undefined) {
+        // The leveled point, after the plain one so it isn't covered: a
+        // hollow diamond in the leveled colour, filled on the resource
+        // critical path. Where the plain point is at the same place, it
+        // rings it instead.
+        const x = bar.leveledAt - left;
+        const same = bar.at !== undefined && Math.abs(bar.at - left - x) < 1;
+        ctx.strokeStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
+        ctx.lineWidth = 2;
+        diamond(x, same ? r + 3 : r);
+        if (bar.resourceCritical && !same) {
+          ctx.fillStyle = colours.leveledCritical;
+          ctx.fill();
+        }
         ctx.stroke();
         ctx.lineWidth = 1;
-        badge(ctx, colours, path, id, x - r, y + h / 2);
       }
       ctx.globalAlpha = 1;
-      const ends = endsOf(bar, true);
-      if (ends) bars.push({ left: Math.min(x - r, ends.left - left), right: Math.max(x + r, ends.right - left), top: y, bottom: y + h, id });
+      const xs = [bar.at, bar.leveledAt].flatMap((v) => (v === undefined ? [] : [v - left]));
+      if (xs.length > 0) bars.push({ left: Math.min(...xs) - r, right: Math.max(...xs) + r, top: y, bottom: y + h, id });
       continue;
     }
     // While leveling is on, the plain bar takes the row's top half and the
@@ -379,7 +387,8 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
       ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
     }
     if (bar.leveled && split) {
-      ctx.fillStyle = colours.leveled;
+      // On the resource critical path: the critical-after-leveling colour.
+      ctx.fillStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
       const [a, b] = bar.leveled;
       ctx.fillRect(a - left, barTop + barHeight + 2, Math.max(b - a, 1), barHeight);
     }
@@ -396,7 +405,11 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     }
     ctx.globalAlpha = 1;
   }
-  const drawn = p.logic && p.logic.mode !== "none" ? drawLines(ctx, colours, p, p.logic, first, last) : { lines: [], arrows: [], bars: [] };
+  // Resource links first, so a highlighted path's lines stay on top.
+  const handOffs = p.logic && p.logic.mode !== "none" && p.leveling === true ? drawHandOffs(ctx, colours, p, p.logic, first, last) : [];
+  const drawn: Drawn =
+    p.logic && p.logic.mode !== "none" ? drawLines(ctx, colours, p, p.logic, first, last) : { lines: [], handOffs: [], arrows: [], bars: [] };
+  drawn.handOffs = handOffs;
   drawn.bars = bars;
   // The data dates, and today when asked for.
   const seen = new Set<number>();
@@ -431,7 +444,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
  */
 function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, logic: Logic, first: number, last: number): Drawn {
   const { rows, arranged, times, scale, top, left, height, rowHeight: h } = p;
-  const drawn: Drawn = { lines: [], arrows: [], bars: [] };
+  const drawn: Drawn = { lines: [], handOffs: [], arrows: [], bars: [] };
   // Lines meet the plain bar's middle, which is the row's top half while leveling is on.
   const box = barBox(h, p.leveling === true);
   const middle = p.leveling === true ? box.top + box.height / 2 : h / 2;
@@ -512,6 +525,81 @@ interface Line {
   points: Point[];
   driving: boolean;
   onPath: boolean;
+}
+
+/**
+ * The resource links of the activities on screen, or of the selected one,
+ * while leveling is on: from the predecessor's leveled finish to the
+ * successor's leveled start, in the leveled half of each row. Drawn apart
+ * from logic: long dashes in the leveled colour, or heavier in the
+ * critical-after-leveling colour where a driving link joins two activities
+ * on the resource critical path (TF-043, items 22 and 25).
+ */
+function drawHandOffs(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, logic: Logic, first: number, last: number): Drawn["handOffs"] {
+  const { rows, arranged, times, scale, top, left, rowHeight: h } = p;
+  const drawn: Drawn["handOffs"] = [];
+  const links = rows.resource_links ?? [];
+  if (links.length === 0) return drawn;
+  const box = barBox(h, true);
+  const middle = box.top + box.height + 2 + box.height / 2;
+  const shown = new Set<number>();
+  if (logic.mode === "selected") {
+    if (logic.selected !== null) shown.add(logic.selected);
+  } else {
+    for (let line = first; line <= last; line++) {
+      const value = arranged.lines[line] ?? -1;
+      if (value >= 0) shown.add(rows.id[value] ?? -1);
+    }
+  }
+  const endsAt = (id: number) => {
+    const line = logic.lineOf.get(id);
+    const i = line === undefined ? undefined : arranged.lines[line];
+    if (line === undefined || i === undefined || i < 0 || rows.id[i] !== id) return null;
+    const bar = barOf(rows, times, i, scale, p.dataDates.get(rows.project[i] ?? -1));
+    const xs = bar.leveled ?? (bar.leveledAt === undefined ? undefined : [bar.leveledAt, bar.leveledAt]);
+    if (!xs) return null;
+    const y = line * h - top + (bar.kind === "milestone" ? h / 2 : middle);
+    return { left: xs[0] - left, right: xs[1] - left, y, critical: bar.resourceCritical === true };
+  };
+  links.forEach((link, k) => {
+    if (!shown.has(link.predecessor) && !shown.has(link.successor)) return;
+    const from = endsAt(link.predecessor);
+    const to = endsAt(link.successor);
+    if (!from || !to) return;
+    const points = route("FS", from, to, h);
+    const onPath = link.driving && from.critical && to.critical;
+    // Faint off a highlighted driving path or explain chain, as the rest is.
+    const highlighted = logic.path;
+    // A chain through a resource link steps between its activities naming no
+    // relationship; a late date's chain runs from successor to predecessor.
+    const stepped = highlighted?.edges.has(`${link.predecessor}>${link.successor}`) || highlighted?.edges.has(`${link.successor}>${link.predecessor}`);
+    ctx.globalAlpha = highlighted && !stepped ? DIMMED : 1;
+    ctx.strokeStyle = onPath ? colours.leveledCritical : colours.leveled;
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.lineWidth = onPath ? 2.5 : 1.5;
+    ctx.setLineDash([7, 3]);
+    ctx.beginPath();
+    points.forEach(([x, y], n) => (n === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1;
+    // A square at the start, where the resource is handed on, and an
+    // arrowhead at the successor.
+    const [sx, sy] = points[0] ?? [0, 0];
+    ctx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
+    const [x1, y1] = points[points.length - 1] ?? [0, 0];
+    const [x0] = points[points.length - 2] ?? [0, 0];
+    const way = Math.sign(x1 - x0) || 1;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - way * 6, y1 - 4);
+    ctx.lineTo(x1 - way * 6, y1 + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    drawn.push({ points, link: k });
+  });
+  return drawn;
 }
 
 /** A logic line and its arrowhead: driving solid, the rest dashed, the path's in hi-vis. */
