@@ -46,12 +46,12 @@ async function settle() {
 }
 
 describe("the usage panel", () => {
-  it("shows a resource's periods as stacked bars and a table, marking the one over its limit", async () => {
+  it("shows the resource in the box when it opens: its periods as stacked bars and a table, marking the one over its limit", async () => {
     const asked: { resource: string; by?: string }[] = [];
     const { container } = render(
       <UsagePanel api={api(asked)} resources={[{ short_name: "CREW", name: "Civil crew" }]} head="a" onClose={() => {}} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    // No Show needed: the first resource is in the box, and opening the view shows it.
     await settle();
     expect(asked).toEqual([{ resource: "CREW", by: "week" }]);
     expect(container.querySelectorAll(".usage-period")).toHaveLength(2);
@@ -97,7 +97,6 @@ describe("the usage panel", () => {
     } as unknown as Api;
     const props = { api: leveledApi, resources: [{ short_name: "CREW", name: "Civil crew" }], head: "a", onClose: () => {} };
     const { container, rerender } = render(<UsagePanel {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     expect(container.querySelector(".usage-leveled")).toBeNull();
     rerender(<UsagePanel {...props} leveling="resource_limited" />);
@@ -123,35 +122,51 @@ describe("the usage panel", () => {
     const asked: { resource: string; by?: string }[] = [];
     const props = { api: api(asked), resources: [{ short_name: "CREW", name: "Civil crew" }], onClose: () => {} };
     const { rerender } = render(<UsagePanel {...props} head="a" />);
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     rerender(<UsagePanel {...props} head="b" />);
     await settle();
-    expect(asked).toHaveLength(2);
+    expect(asked).toEqual([
+      { resource: "CREW", by: "week" },
+      { resource: "CREW", by: "week" },
+    ]);
   });
 
   // The field follows the schedule's resources.
   it("starts over from the new list when the new schedule has no such resource", async () => {
     const asked: { resource: string; by?: string }[] = [];
-    const props = { api: api(asked), onClose: () => {} };
+    // Answers for any resource.
+    const any = {
+      usage: (query: { resource: string; by?: "week" | "month" }) => {
+        asked.push(query);
+        return Promise.resolve({ ...report("week"), resource: { short_name: query.resource, name: query.resource } });
+      },
+    } as unknown as Api;
+    const props = { api: any, onClose: () => {} };
     const { container, rerender } = render(<UsagePanel {...props} resources={[]} head="a" />);
     expect((screen.getByLabelText("Resource") as HTMLInputElement).value).toBe("");
+    // Nothing to show until the list arrives; then its first is shown.
+    await settle();
+    expect(asked).toEqual([]);
     rerender(<UsagePanel {...props} resources={[{ short_name: "CREW", name: "Civil crew" }]} head="a" />);
     expect((screen.getByLabelText("Resource") as HTMLInputElement).value).toBe("CREW");
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    await settle();
-    rerender(<UsagePanel {...props} resources={[{ short_name: "ELEC", name: "Electricians" }]} head="b" />);
     await settle();
     expect(asked).toEqual([{ resource: "CREW", by: "week" }]);
+    // A typed resource the new schedule lacks: the field starts over, and the new list's first is shown.
+    fireEvent.change(screen.getByLabelText("Resource"), { target: { value: "CREW" } });
+    rerender(<UsagePanel {...props} resources={[{ short_name: "ELEC", name: "Electricians" }]} head="b" />);
+    await settle();
+    expect(asked).toEqual([
+      { resource: "CREW", by: "week" },
+      { resource: "ELEC", by: "week" },
+    ]);
     expect((screen.getByLabelText("Resource") as HTMLInputElement).value).toBe("ELEC");
-    expect(container.querySelector(".usage-table")).toBeNull();
+    expect(container.querySelector(".usage-summary")?.textContent).toContain("ELEC");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("asks by the new period for the resource in the field", async () => {
     const asked: { resource: string; by?: string }[] = [];
     render(<UsagePanel api={api(asked)} resources={[{ short_name: "CREW", name: "Civil crew" }]} head="a" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     fireEvent.change(screen.getByLabelText("Resource"), { target: { value: "ELEC" } });
     fireEvent.change(screen.getByLabelText("By"), { target: { value: "month" } });
@@ -171,7 +186,6 @@ describe("the usage panel", () => {
     } as unknown as Api;
     const props = { api: slow, resources: [{ short_name: "CREW", name: "Civil crew" }], onClose: () => {} };
     const { container, rerender } = render(<UsagePanel {...props} head="a" />);
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     rerender(<UsagePanel {...props} head="b" />);
     fireEvent.change(screen.getByLabelText("By"), { target: { value: "month" } });
     expect(asked).toEqual([
@@ -198,7 +212,6 @@ describe("the usage panel", () => {
     const props = { resources: [{ short_name: "CREW", name: "Civil crew" }], head: "a", onClose: () => {} };
     const api = { usage: () => Promise.resolve(many) } as unknown as Api;
     const { container } = render(<UsagePanel api={api} {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     expect(container.querySelector(".usage-not-spread summary")?.textContent).toBe("7 assignments couldn't be spread");
     expect(container.querySelectorAll(".usage-not-spread li")).toHaveLength(7);
@@ -215,7 +228,6 @@ describe("the usage panel", () => {
         limits={{ enabled: true, change: (c) => changes.push(c) }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     expect(document.querySelector(".usage-limit-now")?.textContent).toBe("Limit 1 unit an hour.");
     // Set, throughout.
@@ -256,7 +268,6 @@ describe("the usage panel", () => {
         limits={{ enabled: false, change: () => {} }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await settle();
     expect(document.querySelector(".usage-limit-now")?.textContent).toBe("Limit 1 unit an hour.");
     expect(screen.queryByRole("button", { name: "Set limit" })).toBeNull();

@@ -108,6 +108,11 @@ try {
   check("the usage panel opens", waitFor('!!document.querySelector("section.usage")'));
   const resources = evaluate('[...document.querySelectorAll("#usage-resources option")].map((o) => o.value)');
   check("it lists the file's resources", resources.length > 0, { resources: resources.length });
+  // Opening the panel shows the resource already in the box, with no Show.
+  const boxed = evaluate('document.querySelector("section.usage input[aria-label=Resource]").value');
+  check("it shows the resource in the box on opening", waitFor(
+    `(document.querySelector(".usage-summary")?.textContent ?? "").startsWith(${JSON.stringify(`${boxed} (`)})`,
+  ), { boxed });
 
   // The resource with the most periods, among the first few listed.
   let chosen = null;
