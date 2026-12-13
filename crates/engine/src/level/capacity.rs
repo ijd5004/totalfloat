@@ -82,6 +82,13 @@ pub(crate) fn rounded(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
+/// Whether `units` more, on top of `placed`, stay within `limit`, each
+/// rounded to hundredths (TF-043, item 12). No limit isn't checked; a limit
+/// that isn't a number refuses.
+pub(crate) fn within(placed: f64, units: f64, limit: Option<f64>) -> bool {
+    limit.is_none_or(|limit| rounded(placed + units) <= rounded(limit))
+}
+
 /// A day's working time on `calendar`: its exception, or its weekday's shifts
 /// (TF-013, item 2).
 pub(crate) fn shifts_on(calendar: &Calendar, day: Date) -> &[WorkInterval] {
@@ -433,8 +440,7 @@ impl Profile {
 
     /// Whether `units` more of `resource` on `day` stay within its limit.
     pub fn room(&self, resource: ResourceId, day: Date, units: f64, pool: &mut Pool<'_>) -> bool {
-        pool.limit(resource, day)
-            .is_none_or(|limit| rounded(self.on(resource, day) + units) <= rounded(limit))
+        within(self.on(resource, day), units, pool.limit(resource, day))
     }
 }
 

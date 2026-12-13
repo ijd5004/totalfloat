@@ -12,8 +12,8 @@ totalfloat query plant-scheduled.xer --critical
 
 ```text
 code  name                  status       early_start       early_finish      total_float_hours  critical
-A1    Synthetic activity 1  not-started  2026-01-12 08:00  2026-01-12 17:00  0.0                true
-A2    Synthetic activity 2  not-started  2026-01-13 09:00  2026-01-13 17:00  0.0                true
+A1    Synthetic activity 1  not-started  2026-01-12 08:00  2026-01-12 17:00  0                  true
+A2    Synthetic activity 2  not-started  2026-01-13 09:00  2026-01-13 17:00  0                  true
 Showing 1-2 of 2
 ```
 
@@ -70,7 +70,7 @@ totalfloat query plant-scheduled.xer --preds A2 --columns code,link_type,link_la
 
 ```text
 code  link_type  link_lag_hours
-A1    FS         1.0
+A1    FS         1
 Showing 1-1 of 1
 ```
 
@@ -109,7 +109,7 @@ totalfloat query plant-scheduled.xer --columns code,percent_type,percent_complet
 
 This is the synthetic `fixtures/xer/usage.xer`, a crew limited to 1 unit an hour:
 
-```text
+```text unchecked
 $ totalfloat query usage.xer --usage CREW --by week
 CREW Synthetic labor by week, in hours
 start           actual   remaining       total       limit

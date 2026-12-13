@@ -99,7 +99,7 @@ See what's in the file:
 totalfloat inspect plant.xer
 ```
 
-Calculate its dates, float and critical path. The answer starts like this:
+Calculate its dates, float and critical path:
 
 ```sh
 totalfloat schedule plant.xer
@@ -110,6 +110,11 @@ Project rel-fs-positive (1)
   data date: 2026-01-12 08:00
   finish: 2026-01-13 17:00 (was none)
   activities: 2, critical: 2, changed: 2, on dates or float: 2
+  changed fields: early_finish 2, early_start 2, free_float 2, late_finish 2, late_start 2, longest_path 2, planned_finish 2, planned_start 2, remaining_early_finish 2, remaining_early_start 2, remaining_late_finish 2, remaining_late_start 2, total_float 2
+  differences start at:
+    A1 early_start: none to 2026-01-12 08:00
+    A2 late_start: none to 2026-01-13 09:00
+Nothing written; pass -o to write a new file
 ```
 
 Find out why an activity finishes when it does, using its Activity ID:

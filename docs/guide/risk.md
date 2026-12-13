@@ -16,7 +16,13 @@ totalfloat risk plant.xer --range=-10,25
 Project rel-fs-positive (1): 1000 iterations, seed 1, 2 activities sampled
   deterministic finish: 2026-01-13 17:00 (19% of iterations finish by then)
   P10 2026-01-13 16:40, P50 2026-01-13 17:43, P80 2026-01-13 18:27, P90 2026-01-13 18:54
-  ...
+  mean 2026-01-13 17:45, standard deviation 0.8 hours, range 2026-01-13 15:43 to 2026-01-13 20:16
+  most often critical (2 critical at least once):
+    A1 Synthetic activity 1: 100%
+    A2 Synthetic activity 2: 100%
+  durations that move the finish most:
+    A2 Synthetic activity 2: 0.70
+    A1 Synthetic activity 1: 0.69
 ```
 
 - **Deterministic finish:** the finish with durations as they are, and the share of iterations that finish by it. A low share is common: when paths merge, the latest one wins, so uncertainty pushes the finish later on average.
