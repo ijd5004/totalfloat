@@ -42,6 +42,18 @@ describe("an activity's bar", () => {
     expect(barOf(sample(), timesOf(sample()), 0, scale, undefined).leveled).toBeUndefined();
   });
 
+  it("marks a leveled bar on the resource critical path (TF-043, item 25)", () => {
+    const rows = sample({
+      leveling: "resource_limited",
+      leveled_start: ["2026-01-08 08:00", "2026-01-05 08:00", null],
+      leveled_finish: ["2026-01-12 17:00", "2026-01-07 17:00", null],
+      on_resource_critical_path: [true, false, false],
+    } as never);
+    const times = timesOf(rows);
+    expect(barOf(rows, times, 0, scale, undefined).resourceCritical).toBe(true);
+    expect(barOf(rows, times, 1, scale, undefined).resourceCritical).toBeUndefined();
+  });
+
   it("shows work done up to the data date, then what's left", () => {
     const rows = sample({
       status: ["in-progress", "completed", "not-started"],
@@ -87,7 +99,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "", leveledCritical: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {

@@ -69,11 +69,12 @@ describe("columns shown only while something is on", () => {
       "leveled_start",
       "leveled_finish",
       "level_float",
+      "resource_float",
       "float",
       "calendar",
     ]);
     // Without the finish, after the start or the float; with none of them, last.
-    expect(withShownWhileOn(["code", "float", "wbs"])).toEqual(["code", "before", "after", "float", "leveled_start", "leveled_finish", "level_float", "wbs"]);
-    expect(withShownWhileOn(["code", "wbs"]).slice(-3)).toEqual(["leveled_start", "leveled_finish", "level_float"]);
+    expect(withShownWhileOn(["code", "float", "wbs"])).toEqual(["code", "before", "after", "float", "leveled_start", "leveled_finish", "level_float", "resource_float", "wbs"]);
+    expect(withShownWhileOn(["code", "wbs"]).slice(-4)).toEqual(["leveled_start", "leveled_finish", "level_float", "resource_float"]);
   });
 });

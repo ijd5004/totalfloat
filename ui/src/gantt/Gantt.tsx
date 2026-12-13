@@ -30,18 +30,25 @@ interface Hit {
   arrow?: { x: number; y: number; to: number };
   activity?: number;
   link?: number;
+  /** A resource link, by its place in the rows' `resource_links`. */
+  handOff?: number;
   row?: number;
 }
 
 /**
  * What a point on the chart is on, by what was drawn there: an edge arrow,
- * then a bar however short, then a line, then the row's activity.
+ * then a bar however short, then a resource link, then a logic line, then
+ * the row's activity.
  */
 export function pick(drawn: Drawn, x: number, y: number, activity: number | undefined): Omit<Hit, "now"> {
   const arrow = drawn.arrows.find((a) => Math.hypot(a.x - x, a.y - y) <= ARROW_REACH);
   if (arrow) return { arrow };
   const onBar = drawn.bars.some((b) => x >= b.left - 2 && x <= b.right + 2 && y >= b.top && y < b.bottom);
   if (onBar && activity !== undefined) return { activity };
+  // A resource link before a logic line: they leave the same bar's end
+  // together, and the hand-off is drawn over it.
+  const handOff = drawn.handOffs.find((l) => distanceTo(l.points, x, y) <= LINE_REACH);
+  if (handOff) return { handOff: handOff.link, ...(activity === undefined ? {} : { row: activity }) };
   const line = drawn.lines.find((l) => distanceTo(l.points, x, y) <= LINE_REACH);
   if (line) return { link: line.link, ...(activity === undefined ? {} : { row: activity }) };
   return activity === undefined ? {} : { activity };
@@ -126,6 +133,22 @@ export function linkText(
   ];
 }
 
+/** What hovering over a resource link says: who hands what to whom, and how it was found. */
+export function handOffText(rows: Rows, k: number): string[] {
+  const link = rows.resource_links?.[k];
+  if (!link) return [];
+  const code = (id: number) => {
+    const i = indexOf(rows, id);
+    return i === undefined ? String(id) : (rows.code[i] ?? String(id));
+  };
+  const found = link.found_by === "float_check" ? "found by the float check" : "found when leveling placed it";
+  return [
+    `${code(link.predecessor)} → ${code(link.successor)}: hands ${link.resource} on`,
+    `Resource link, ${link.day}, ${link.lag_hours ? `lag ${spanWords(link.lag_hours, null)}` : "no lag"}${link.driving ? ", driving" : ""}`,
+    `${found[0]?.toUpperCase() ?? ""}${found.slice(1)}`,
+  ];
+}
+
 /**
  * The first start and last finish of what the grid shows: each activity's
  * bar, actual where there is one, else early, out to its late finish where
@@ -177,6 +200,10 @@ export function hoverText(rows: Rows, i: number): string[] {
   }
   const levelFloat = rows.level_float_hours?.[i];
   if (levelFloat !== null && levelFloat !== undefined) lines.push(`Level float: ${spanWords(levelFloat, rows.hours_per_day?.[i])}`);
+  const resourceFloat = rows.resource_aware_float_hours?.[i];
+  if (resourceFloat !== null && resourceFloat !== undefined) {
+    lines.push(`Resource-aware float: ${spanWords(resourceFloat, rows.hours_per_day?.[i])}${rows.on_resource_critical_path?.[i] ? ", on the resource critical path" : ""}`);
+  }
   return lines;
 }
 
@@ -248,7 +275,7 @@ export function Gantt({
   // Keeps what draw() reads current without re-subscribing.
   const latest = useRef({ scale, times, dataDates, today, level, links, lines, path });
   // What the last frame drew, for hovering and clicking.
-  const drawn = useRef<Drawn>({ lines: [], arrows: [], bars: [] });
+  const drawn = useRef<Drawn>({ lines: [], handOffs: [], arrows: [], bars: [] });
   // The moment in the middle of the chart, as last scrolled or drawn.
   const seen = useRef<Held | null>(null);
   const remember = useCallback(() => {
@@ -557,6 +584,8 @@ export function Gantt({
         lineIndex(found.now.rows.id, found.now.arranged.lines),
         found.now.arranged.lines,
       );
+    } else if (found?.handOff !== undefined) {
+      text = handOffText(found.now.rows, found.handOff);
     } else if (found?.activity !== undefined) {
       text = hoverText(found.now.rows, found.activity);
     }

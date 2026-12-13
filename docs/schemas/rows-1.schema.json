@@ -1,5 +1,53 @@
 {
   "$defs": {
+    "ResourceLinkRow": {
+      "description": "A resource link, as the rows give it (TF-043, items 22 and 24).",
+      "properties": {
+        "day": {
+          "description": "The day the hand-off was found on, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "driving": {
+          "description": "It has no slack at the leveled dates, so it drives the successor\n(TF-043, item 25).",
+          "type": "boolean"
+        },
+        "found_by": {
+          "description": "What found it: `placement` or `float_check`.",
+          "type": "string"
+        },
+        "lag_hours": {
+          "description": "The work hours from the predecessor's leveled finish to the\nsuccessor's leveled start, on the predecessor's leveling calendar.",
+          "format": "double",
+          "type": "number"
+        },
+        "predecessor": {
+          "description": "The activity that hands the resource on (`task_id`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resource": {
+          "description": "The resource's ID (`rsrc_short_name`).",
+          "type": "string"
+        },
+        "successor": {
+          "description": "The activity that takes it (`task_id`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "predecessor",
+        "successor",
+        "resource",
+        "day",
+        "lag_hours",
+        "found_by",
+        "driving"
+      ],
+      "type": "object"
+    },
     "RowsSchema": {
       "const": "totalfloat.rows/1"
     }
@@ -168,8 +216,44 @@
         "null"
       ]
     },
+    "leveled_critical": {
+      "description": "Critical after leveling, under the project's definition (TF-043,\nitem 25).",
+      "items": {
+        "type": "boolean"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "leveled_finish": {
       "description": "Leveled finish (TF-043, item 17). Not stored in files.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "leveled_late_finish": {
+      "description": "Leveled late finish (TF-043, item 23).",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "leveled_late_start": {
+      "description": "Leveled late start: the latest the activity can start in the leveled\nschedule, through relationships and resource links (TF-043, item 23).",
       "items": {
         "type": [
           "string",
@@ -208,6 +292,16 @@
       },
       "type": "array"
     },
+    "on_resource_critical_path": {
+      "description": "On the resource critical path: the chain of driving relationships and\nresource links back from its project's leveled finish (TF-043, item\n25).",
+      "items": {
+        "type": "boolean"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "original_duration_hours": {
       "description": "Original duration, in hours.",
       "items": {
@@ -232,6 +326,30 @@
         "type": "number"
       },
       "type": "array"
+    },
+    "resource_aware_float_hours": {
+      "description": "Resource-aware float, in hours: how far the activity can slip from\nits leveled dates without moving the leveled finish, in work time on\nits leveling calendar (TF-043, item 23). Null for finished work.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "resource_links": {
+      "description": "The resource links leveling found: where one activity hands a\nresource on to another (TF-043, items 22 and 24), by successor, then\npredecessor, then resource.",
+      "items": {
+        "$ref": "#/$defs/ResourceLinkRow"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "schema": {
       "$ref": "#/$defs/RowsSchema",

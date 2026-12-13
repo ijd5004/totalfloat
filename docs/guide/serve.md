@@ -132,9 +132,10 @@ The toolbar's leveling picker (**Leveling off**) levels the schedule, as `schedu
 
 While leveling is on:
 
-- The grid adds **Leveled start**, **Leveled finish** and **Level float** after the finish. The plain CPM columns don't change.
-- The Gantt draws each bar in two halves: the plain CPM dates on top and the leveled dates under them in purple, so a delay shows as the two pulling apart. A milestone's leveled date is a hollow diamond.
-- The inspector lists the leveled dates, and its Why section adds a **Leveled** tab, which opens first. It names the resource that held an activity back, the first day it had no room, and the work using it then, as `explain --level` does, and any day the activity's work skips because a resource's calendar doesn't work it.
+- The grid adds **Leveled start**, **Leveled finish**, **Level float** and **Resource-aware float** after the finish. The plain CPM columns don't change.
+- The Gantt draws each bar in two halves: the plain CPM dates on top and the leveled dates under them in purple, so a delay shows as the two pulling apart. A milestone's leveled date is a hollow diamond. The **resource critical path**, the chain of logic and crew hand-offs that sets the leveled finish, has its leveled bars in magenta, and its milestones' diamonds filled ([Level resources](leveling.md#resource-aware-float-and-the-resource-critical-path)).
+- With logic lines on, the Gantt draws each **resource link** between leveled bars: long dashes from a small square, where the resource is handed on, to an arrowhead. Links in purple; magenta and heavier where one drives along the resource critical path. Hover over one for who hands which resource to whom, the day, the lag and how it was found.
+- The inspector lists the leveled dates, the leveled late dates, resource-aware float, whether the activity is on the resource critical path, and the resource links into and out of it. Its Why section adds a **Leveled** tab, which opens first. It names the resource that held an activity back, the first day it had no room, the work using it then and the work that handed it on, as `explain --level` does, then why the leveled late start is what it is, and any day the activity's work skips because a resource's calendar doesn't work it.
 - The **Resources** view spreads each resource's remaining units over the leveled dates, as `query --usage --level` does, and says so above the chart.
 - The status bar gives the latest leveled finish beside the latest plain finish.
 
@@ -294,7 +295,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | Endpoint | Answer |
 |---|---|
 | `GET /api/1/summary` | `inspect`'s report, plus the branch, head changeset, and whether it's writable (`totalfloat.summary/1`, [schema](../schemas/summary-1.schema.json)) |
-| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish` and `level_float_hours` |
+| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish`, `level_float_hours`, `leveled_late_start`, `leveled_late_finish`, `resource_aware_float_hours`, `on_resource_critical_path`, `leveled_critical` and `resource_links` |
 | `GET /api/1/links` | every relationship: predecessor, successor, type, lag and whether it drives, one array per field (`totalfloat.links/1`, [schema](../schemas/links-1.schema.json)) |
 | `GET /api/1/wbs` | each project's WBS tree, under `projects` (`totalfloat.wbs/1`, [schema](../schemas/wbs-1.schema.json)) |
 | `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)). With `level`, `field` may also be `leveled_start`, `leveled_finish`, `leveled_late_start`, `leveled_late_finish` or `leveled`, all four together, which is the default |

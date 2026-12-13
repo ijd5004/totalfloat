@@ -977,6 +977,43 @@ mod against_mcp {
         }
     }
 
+    /// TF-043, items 22 to 25: the leveled rows give resource-aware float,
+    /// the leveled late dates, the resource critical path and the resource
+    /// link from A1 to A2.
+    #[tokio::test]
+    async fn leveled_rows_give_resource_aware_float_and_resource_links() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("leveling.xer");
+        std::fs::copy("../../fixtures/xer/leveling.xer", &file).unwrap();
+        let (status, rows) = call(&file, "GET", "/api/1/rows?level=resource_limited", None).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        let at = |code: &str| {
+            rows["code"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|c| c == code)
+                .unwrap()
+        };
+        let a2 = at("A2");
+        assert_eq!(rows["resource_aware_float_hours"][a2], 0.0);
+        assert_eq!(rows["leveled_late_start"][a2], "2026-01-08 08:00");
+        assert_eq!(rows["leveled_late_finish"][a2], "2026-01-12 17:00");
+        for code in ["A1", "A2", "A3", "M1"] {
+            assert_eq!(rows["on_resource_critical_path"][at(code)], true, "{code}");
+            assert_eq!(rows["leveled_critical"][at(code)], true, "{code}");
+        }
+        let id = |code: &str| rows["id"][at(code)].clone();
+        let links = rows["resource_links"].as_array().unwrap();
+        assert_eq!(links.len(), 1, "{links:?}");
+        assert_eq!(links[0]["predecessor"], id("A1"));
+        assert_eq!(links[0]["successor"], id("A2"));
+        assert_eq!(links[0]["resource"], "CREW");
+        assert_eq!(links[0]["day"], "2026-01-07");
+        assert_eq!(links[0]["found_by"], "placement");
+        assert_eq!(links[0]["driving"], true);
+    }
+
     /// With `level`, the rows, explanations and usage come from one leveled
     /// calculation of the whole file, the one `schedule --level` makes.
     #[tokio::test]

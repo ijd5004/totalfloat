@@ -629,6 +629,53 @@ pub struct Rows {
     /// leveling pushed it past its late finish. Null for finished work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level_float_hours: Option<Vec<Option<f64>>>,
+    /// Leveled late start: the latest the activity can start in the leveled
+    /// schedule, through relationships and resource links (TF-043, item 23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveled_late_start: Option<Vec<Option<String>>>,
+    /// Leveled late finish (TF-043, item 23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveled_late_finish: Option<Vec<Option<String>>>,
+    /// Resource-aware float, in hours: how far the activity can slip from
+    /// its leveled dates without moving the leveled finish, in work time on
+    /// its leveling calendar (TF-043, item 23). Null for finished work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_aware_float_hours: Option<Vec<Option<f64>>>,
+    /// On the resource critical path: the chain of driving relationships and
+    /// resource links back from its project's leveled finish (TF-043, item
+    /// 25).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_resource_critical_path: Option<Vec<bool>>,
+    /// Critical after leveling, under the project's definition (TF-043,
+    /// item 25).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leveled_critical: Option<Vec<bool>>,
+    /// The resource links leveling found: where one activity hands a
+    /// resource on to another (TF-043, items 22 and 24), by successor, then
+    /// predecessor, then resource.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_links: Option<Vec<ResourceLinkRow>>,
+}
+
+/// A resource link, as the rows give it (TF-043, items 22 and 24).
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ResourceLinkRow {
+    /// The activity that hands the resource on (`task_id`).
+    pub predecessor: u64,
+    /// The activity that takes it (`task_id`).
+    pub successor: u64,
+    /// The resource's ID (`rsrc_short_name`).
+    pub resource: String,
+    /// The day the hand-off was found on, `YYYY-MM-DD`.
+    pub day: String,
+    /// The work hours from the predecessor's leveled finish to the
+    /// successor's leveled start, on the predecessor's leveling calendar.
+    pub lag_hours: f64,
+    /// What found it: `placement` or `float_check`.
+    pub found_by: &'static str,
+    /// It has no slack at the leveled dates, so it drives the successor
+    /// (TF-043, item 25).
+    pub driving: bool,
 }
 
 /// Adds the leveled dates `run` gives each activity of `schedules`, in the
@@ -638,28 +685,88 @@ fn add_leveled(
     schedules: &[Schedule],
     (leveling, run): (Leveling, &schedule::LeveledRun),
 ) {
-    let (mut starts, mut finishes, mut floats) = (
-        Vec::with_capacity(rows.count),
-        Vec::with_capacity(rows.count),
-        Vec::with_capacity(rows.count),
-    );
+    let text = |date: Option<totalfloat_model::DateTime>| date.map(|d| d.to_string());
+    let mut leveled_rows = LeveledRows::default();
+    let mut links = BTreeMap::new();
     for schedule in schedules {
         let result = run.1.get(&schedule.project.id.0);
         for id in schedule.activities.keys() {
-            let leveled = result.and_then(|r| r.activities.get(id));
-            starts.push(leveled.and_then(|a| a.leveled_start).map(|d| d.to_string()));
-            finishes.push(
-                leveled
-                    .and_then(|a| a.leveled_finish)
-                    .map(|d| d.to_string()),
-            );
-            floats.push(leveled.and_then(|a| a.level_float).map(hours_of));
+            let a = result.and_then(|r| r.activities.get(id));
+            let got = |field: fn(
+                &totalfloat_engine::ActivityResult,
+            ) -> Option<totalfloat_model::DateTime>| {
+                text(a.and_then(field))
+            };
+            leveled_rows.starts.push(got(|a| a.leveled_start));
+            leveled_rows.finishes.push(got(|a| a.leveled_finish));
+            leveled_rows.late_starts.push(got(|a| a.leveled_late_start));
+            leveled_rows
+                .late_finishes
+                .push(got(|a| a.leveled_late_finish));
+            leveled_rows
+                .floats
+                .push(a.and_then(|a| a.level_float).map(hours_of));
+            leveled_rows
+                .resource_floats
+                .push(a.and_then(|a| a.resource_aware_float).map(hours_of));
+            leveled_rows
+                .on_path
+                .push(a.is_some_and(|a| a.on_resource_critical_path == Some(true)));
+            leveled_rows
+                .critical
+                .push(a.is_some_and(|a| a.leveled_critical == Some(true)));
+        }
+        // A link between projects comes in both projects' reports; once here.
+        for link in result
+            .iter()
+            .flat_map(|r| &r.leveling)
+            .flat_map(|l| &l.resource_links)
+        {
+            links
+                .entry((link.successor, link.predecessor, link.resource))
+                .or_insert_with(|| ResourceLinkRow {
+                    predecessor: link.predecessor.0,
+                    successor: link.successor.0,
+                    resource: schedules
+                        .iter()
+                        .find_map(|s| s.resources.get(&link.resource))
+                        .map_or_else(
+                            || format!("rsrc_id {}", link.resource.0),
+                            |r| r.short_name.clone(),
+                        ),
+                    day: link.day.to_string(),
+                    lag_hours: hours_of(link.lag),
+                    found_by: match link.source {
+                        totalfloat_engine::ResourceLinkSource::Placement => "placement",
+                        totalfloat_engine::ResourceLinkSource::FloatCheck => "float_check",
+                    },
+                    driving: link.driving,
+                });
         }
     }
     rows.leveling = schedule::leveling_name(leveling);
-    rows.leveled_start = Some(starts);
-    rows.leveled_finish = Some(finishes);
-    rows.level_float_hours = Some(floats);
+    rows.leveled_start = Some(leveled_rows.starts);
+    rows.leveled_finish = Some(leveled_rows.finishes);
+    rows.level_float_hours = Some(leveled_rows.floats);
+    rows.leveled_late_start = Some(leveled_rows.late_starts);
+    rows.leveled_late_finish = Some(leveled_rows.late_finishes);
+    rows.resource_aware_float_hours = Some(leveled_rows.resource_floats);
+    rows.on_resource_critical_path = Some(leveled_rows.on_path);
+    rows.leveled_critical = Some(leveled_rows.critical);
+    rows.resource_links = Some(links.into_values().collect());
+}
+
+/// The leveled columns, gathered in the rows' order.
+#[derive(Default)]
+struct LeveledRows {
+    starts: Vec<Option<String>>,
+    finishes: Vec<Option<String>>,
+    late_starts: Vec<Option<String>>,
+    late_finishes: Vec<Option<String>>,
+    floats: Vec<Option<f64>>,
+    resource_floats: Vec<Option<f64>>,
+    on_path: Vec<bool>,
+    critical: Vec<bool>,
 }
 
 /// Every activity of `schedules` as columns. `critical` is the engine's
