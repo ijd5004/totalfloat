@@ -6,7 +6,8 @@
 //! turn. One whose move leaves the delayed activity without room is a
 //! hand-off, and gets a finish-to-start link to it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::{Dates, Places, Setup, Unit, Users, mover};
 use crate::EngineError;
@@ -94,6 +95,44 @@ impl LinkGraph {
             }
         }
         (order.len() == count).then_some(order)
+    }
+
+    /// Puts the nodes in a new order every link runs forward in, the lowest
+    /// `key` first wherever the links allow, then the lowest node. Links
+    /// added later that run forward in `key` then mostly run forward in
+    /// the order already, and need no reordering (TF-043, item 24). Which
+    /// links close a loop doesn't depend on the order. Nothing changes if
+    /// the links loop.
+    pub fn reorder<K: Ord>(&mut self, key: impl Fn((usize, usize)) -> K) {
+        if self.order.is_none() {
+            return;
+        }
+        let count = self.successors.len();
+        let place = |n: usize| {
+            let u = self.offsets.partition_point(|&o| o <= n) - 1;
+            (u, n - self.offsets[u])
+        };
+        let keys: Vec<K> = (0..count).map(|n| key(place(n))).collect();
+        let mut waiting: Vec<usize> = self.predecessors.iter().map(Vec::len).collect();
+        let mut ready: BinaryHeap<Reverse<(&K, usize)>> = (0..count)
+            .filter(|&n| waiting[n] == 0)
+            .map(|n| Reverse((&keys[n], n)))
+            .collect();
+        let mut order = vec![0; count];
+        let mut next = 0;
+        while let Some(Reverse((_, n))) = ready.pop() {
+            order[n] = next;
+            next += 1;
+            for &s in &self.successors[n] {
+                waiting[s] -= 1;
+                if waiting[s] == 0 {
+                    ready.push(Reverse((&keys[s], s)));
+                }
+            }
+        }
+        if next == count {
+            self.order = Some(order);
+        }
     }
 
     /// The node of activity `i` of unit `u`.
@@ -461,9 +500,38 @@ mod tests {
         }
     }
 
+    /// TF-043, item 24: put in another order, every link still runs
+    /// forward, the lowest key comes first where the links allow, and the
+    /// same links close a loop.
+    #[test]
+    fn a_new_order_keeps_links_forward_and_finds_the_same_loops() {
+        let mut g = graph(6, &[(4, 1), (1, 3), (5, 0)]);
+        g.add(2, 4);
+        let before: Vec<bool> = (0..36).map(|n| g.closes_loop(n / 6, n % 6)).collect();
+        // Keys put node 1 before node 4, which the link 4 to 1 forbids.
+        let keys = [5, 0, 1, 2, 3, 4];
+        g.reorder(|(_, n)| keys[n]);
+        let order = g.order.clone().unwrap();
+        for (from, tos) in g.successors.iter().enumerate() {
+            for &to in tos {
+                assert!(order[from] < order[to], "{from} to {to}");
+            }
+        }
+        // 2 has the lowest key with nothing before it, then 4, then 1.
+        assert_eq!(order[2], 0);
+        assert_eq!(order[4], 1);
+        assert_eq!(order[1], 2);
+        let after: Vec<bool> = (0..36).map(|n| g.closes_loop(n / 6, n % 6)).collect();
+        assert_eq!(before, after);
+        g.add(3, 5);
+        assert!(g.closes_loop(0, 2));
+    }
+
     #[test]
     fn a_looping_graph_searches_all_of_it() {
         let mut g = graph(3, &[(0, 1), (1, 0)]);
+        assert!(g.order.is_none());
+        g.reorder(|(_, n)| n);
         assert!(g.order.is_none());
         assert!(g.closes_loop(1, 0));
         assert!(!g.closes_loop(0, 2));

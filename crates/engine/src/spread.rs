@@ -174,10 +174,15 @@ pub fn spread(
 }
 
 /// How units accumulate over the work between the dates.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a shape is made for one spread or one search and never stored in bulk"
+)]
 pub(crate) enum Shape {
     Even,
-    /// A curve's points, and their sum.
-    Curve([f64; CURVE_POINTS], f64),
+    /// A curve's points, their sum, and the sum of each point and those
+    /// before it.
+    Curve([f64; CURVE_POINTS], f64, [f64; CURVE_POINTS]),
     /// Typed stretches as (work minutes at their end, units), their total
     /// work and their total units.
     Typed(Vec<(i128, f64)>, i128, f64),
@@ -198,7 +203,14 @@ impl Shape {
         if sum <= 0.0 || !sum.is_finite() {
             return Err(SpreadError::Curve);
         }
-        Ok(Self::Curve(points, sum))
+        // Each sum adds the points in order, as summing them from the first
+        // does, so each is the same to the last bit.
+        let mut through = [0.0; CURVE_POINTS];
+        through[0] = points[..1].iter().sum();
+        for j in 1..CURVE_POINTS {
+            through[j] = through[j - 1] + points[j];
+        }
+        Ok(Self::Curve(points, sum, through))
     }
 
     fn typed(segments: &[SpreadSegment]) -> Result<Self, SpreadError> {
@@ -225,7 +237,7 @@ impl Shape {
         clippy::cast_precision_loss,
         reason = "work minutes stay far below 2^52"
     )]
-    fn fraction(&self, done: i64, total: i64) -> f64 {
+    pub(crate) fn fraction(&self, done: i64, total: i64) -> f64 {
         if total <= 0 || done >= total {
             return 1.0;
         }
@@ -234,13 +246,13 @@ impl Shape {
         }
         match self {
             Self::Even => done as f64 / total as f64,
-            Self::Curve(points, sum) => {
+            Self::Curve(points, sum, through) => {
                 let scaled = i128::from(done) * SEGMENTS;
                 let total = i128::from(total);
                 // `done < total`, so the segment is 0 to 19.
                 let segment = usize::try_from(scaled / total).unwrap_or(0);
                 let part = (scaled % total) as f64 / total as f64;
-                let placed: f64 = points[..=segment].iter().sum();
+                let placed = through[segment];
                 (placed + points[segment + 1] * part) / sum
             }
             Self::Typed(ends, work, sum) => {
@@ -282,7 +294,7 @@ impl Shape {
         }
         match self {
             Self::Even => done / total,
-            Self::Curve(points, sum) => {
+            Self::Curve(points, sum, through) => {
                 let scaled = done * SEGMENTS as f64 / total;
                 #[allow(
                     clippy::cast_possible_truncation,
@@ -291,7 +303,7 @@ impl Shape {
                 )]
                 let segment = (scaled.floor() as usize).min(19);
                 let part = scaled - segment as f64;
-                let placed: f64 = points[..=segment].iter().sum();
+                let placed = through[segment];
                 (placed + points[segment + 1] * part) / sum
             }
             Self::Typed(ends, work, sum) => {

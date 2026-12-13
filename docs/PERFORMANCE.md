@@ -18,7 +18,7 @@ cargo xtask ui-bench [--activities 50000]
 
 The engine and checks have their own benches. CI's weekly bench job runs the engine's and reports without failing.
 
-- `cargo bench -p totalfloat-engine --bench schedule`: one CPM pass (`pass`), seeded networks of 1,000 to 100,000 activities (`schedule`), and recalculating after an edit (`reuse`).
+- `cargo bench -p totalfloat-engine --bench schedule`: one CPM pass (`pass`), seeded networks of 1,000 to 100,000 activities (`schedule`), recalculating after an edit (`reuse`), and leveling the 100,000-activity network with 50 resources under each leveling value, resource-aware float included (`leveling`).
 - `cargo bench -p totalfloat-check --bench assess`: the quality checks on the 50,000-activity schedule.
 
 Results depend on load, so compare builds by running them in turns on the same machine.

@@ -439,3 +439,58 @@ fn room_is_within_the_rounded_limit() {
     assert!(within(100.0, 100.0, None));
     assert!(!within(0.0, 1.0, Some(f64::NAN)));
 }
+
+/// Values kept by day read back as put, in day order, whether a day comes
+/// after the first, before it, or far from both, down to the civil range's
+/// first day.
+#[test]
+fn values_by_day_read_back_as_put() {
+    let mut by_day = ByDay::default();
+    let first = day("2026-01-05");
+    let on = |days: i32| first.checked_add_days(days).unwrap();
+    let start = day("0001-01-01").days_since(first);
+    let days = [0, 3, -2, -40, 1, 20_000, -30_000, 3, start + 5, start];
+    for (n, &d) in days.iter().enumerate() {
+        by_day.put(on(d), f64::from(i32::try_from(n).unwrap()));
+    }
+    assert_eq!(by_day.get(on(0)), Some(0.0));
+    assert_eq!(by_day.get(on(3)), Some(7.0));
+    assert_eq!(by_day.get(on(-2)), Some(2.0));
+    assert_eq!(by_day.get(on(-40)), Some(3.0));
+    assert_eq!(by_day.get(on(20_000)), Some(5.0));
+    assert_eq!(by_day.get(on(-30_000)), Some(6.0));
+    assert_eq!(by_day.get(on(start)), Some(9.0));
+    assert_eq!(by_day.get(on(-1)), None);
+    assert_eq!(by_day.get(on(9)), None);
+    let held: Vec<i32> = by_day.days().map(|(d, _)| d.days_since(first)).collect();
+    assert_eq!(held, [start, start + 5, -30_000, -40, -2, 0, 1, 3, 20_000]);
+    // Days far apart take a block each, and only empty places between.
+    assert!(by_day.blocks.iter().flatten().count() <= 6);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// The demand placed and the limits, kept by day, read back what a map
+    /// by day gives, put in any order, apart or in runs.
+    #[test]
+    fn values_by_day_match_a_map(
+        puts in proptest::collection::vec((-4000_i32..4000, 0_i32..200, 0_u32..100), 1..40),
+    ) {
+        let mut by_day = ByDay::default();
+        let mut map = BTreeMap::new();
+        let first = day("2026-01-05");
+        for &(d, run, v) in &puts {
+            for k in 0..run {
+                let on = first.checked_add_days(d + k).unwrap();
+                by_day.put(on, f64::from(v));
+                map.insert(on, f64::from(v));
+            }
+        }
+        for d in -4001..4201 {
+            let on = first.checked_add_days(d).unwrap();
+            prop_assert_eq!(by_day.get(on), map.get(&on).copied());
+        }
+        prop_assert_eq!(by_day.days().collect::<Vec<_>>(), map.into_iter().collect::<Vec<_>>());
+    }
+}
