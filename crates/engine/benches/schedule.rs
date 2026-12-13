@@ -5,7 +5,9 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use totalfloat_engine::{DateField, DateProvenance, schedule, schedule_reusing};
+use totalfloat_engine::{
+    DateField, DateProvenance, ResourceLinkSource, schedule, schedule_reusing,
+};
 use totalfloat_model::{ActivityId, Leveling, Minutes, Schedule, ScheduleOptions};
 
 #[path = "support/chains.rs"]
@@ -86,8 +88,9 @@ fn shown(date: Option<totalfloat_model::DateTime>) -> String {
     date.map_or_else(|| "none".to_owned(), |d| d.to_string())
 }
 
-/// Prints how much leveling `input` under `options` moved, and how long one
-/// run took, so the numbers show the limits bind.
+/// Prints how much leveling `input` under `options` moved, what
+/// resource-aware float found (TF-043, items 22 to 25), and how long one run
+/// took, so the numbers show the limits bind.
 fn report(name: &str, input: &Schedule, options: &ScheduleOptions) {
     let started = std::time::Instant::now();
     let result = match schedule(input, options) {
@@ -114,20 +117,44 @@ fn report(name: &str, input: &Schedule, options: &ScheduleOptions) {
         })
         .count();
     let over = result.leveling.as_ref().map_or(0, |l| l.overloads.len());
+    let links = result
+        .leveling
+        .as_ref()
+        .map_or(&[][..], |l| l.resource_links.as_slice());
+    let found_by = |source| links.iter().filter(|l| l.source == source).count();
+    let bounded = result
+        .activities
+        .values()
+        .filter(|a| {
+            a.provenance
+                .get(&DateField::LeveledLateStart)
+                .is_some_and(|p| matches!(p.driver(), DateProvenance::FloatCheckBound { .. }))
+        })
+        .count();
+    let on_path = result
+        .activities
+        .values()
+        .filter(|a| a.on_resource_critical_path == Some(true))
+        .count();
     eprintln!(
         "leveling/{name}: {LEVELED} activities, {} relationships, {} assignments on {} \
          resources; {delayed} delayed, {waited} by a resource; finish {}, leveled {}; \
-         {over} resource days over; one run {elapsed:?}",
+         {over} resource days over; {} placement links, {} float-check links, {bounded} \
+         float-check bounds, {on_path} on the resource critical path; one run {elapsed:?}",
         input.relationships.len(),
         input.assignments.len(),
         leveling::RESOURCES,
         shown(result.project.network_finish),
         shown(result.project.leveled_finish),
+        found_by(ResourceLinkSource::Placement),
+        found_by(ResourceLinkSource::FloatCheck),
     );
 }
 
 /// Leveling (`docs/rules/TF-043-resource-leveling.md`) the generated network
-/// with its resources: the plain CPM pass and leveling, under each value.
+/// with its resources: the plain CPM pass and leveling, under each value,
+/// resource-aware float included (items 22 to 25), which every leveled run
+/// works out.
 /// Before measuring, [`report`] prints what one run did.
 fn leveling(c: &mut Criterion) {
     let mut group = c.benchmark_group("leveling");
