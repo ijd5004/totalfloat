@@ -146,6 +146,18 @@ pub enum DateProvenance {
         /// calendar.
         lag: Minutes,
     },
+    /// The float check bounded the leveled late start (TF-043, items 24 and
+    /// 27): started any later, the activity had no room on `resource` on
+    /// `day`, and no one activity's hand-off took it.
+    FloatCheckBound {
+        /// The resource.
+        resource: ResourceId,
+        /// The first day of its work without room on the resource, started a
+        /// working minute after the bound.
+        day: Date,
+        /// The activities using the resource that day, in ID order.
+        using: Vec<ActivityId>,
+    },
     /// `cause` gave a time the calendar doesn't work, so the date moved.
     CalendarAdjustment {
         /// The time before moving to working time.
@@ -181,6 +193,7 @@ impl DateProvenance {
             Self::ResourceLimit { .. } => "resource-limit",
             Self::LateStartReached { .. } => "late-start-reached",
             Self::ResourceLink { .. } => "resource-link",
+            Self::FloatCheckBound { .. } => "float-check-bound",
             Self::CalendarAdjustment { .. } => "calendar-adjustment",
         }
     }

@@ -100,9 +100,14 @@ impl Names {
         };
         for step in steps {
             match step.provenance.as_ref().map(DateProvenance::driver) {
-                Some(DateProvenance::ResourceLimit {
-                    resource: r, using, ..
-                }) => {
+                Some(
+                    DateProvenance::ResourceLimit {
+                        resource: r, using, ..
+                    }
+                    | DateProvenance::FloatCheckBound {
+                        resource: r, using, ..
+                    },
+                ) => {
                     resource(&mut names, *r);
                     for &id in using {
                         activity(&mut names, id);
@@ -387,6 +392,18 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
             names.resource(*resource)
         ),
         DateProvenance::ResourceLink { .. } => link_reason(provenance, next, names),
+        DateProvenance::FloatCheckBound {
+            resource,
+            day,
+            using,
+        } => {
+            let using: Vec<String> = using.iter().map(|&id| names.activity(id)).collect();
+            format!(
+                "float check: a minute later it had no room on resource {} on {day}, used by {}",
+                names.resource(*resource),
+                listed(&using)
+            )
+        }
         DateProvenance::CalendarAdjustment {
             unadjusted,
             calendar,

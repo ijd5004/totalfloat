@@ -10,7 +10,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use totalfloat_engine::{
-    DateField, DateProvenance, EngineError, ScheduleResult, schedule, schedule_with_projects,
+    DateField, DateProvenance, EngineError, ResourceLinkSource, ScheduleResult, schedule,
+    schedule_with_projects,
 };
 use totalfloat_model::{ActivityStatus, ActivityType, ConstraintType, Leveling, Schedule};
 
@@ -86,7 +87,8 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
         "file {index}: leveling finished the project before its CPM finish"
     );
     // Each resource link runs from work that finished by the successor's
-    // leveled start into a start a resource delayed (TF-043, item 22).
+    // leveled start, a placement link into a start a resource delayed
+    // (TF-043, items 22 and 24).
     for link in &result.leveling.as_ref().unwrap().resource_links {
         // With projects opened together, one end can be in another project.
         let (Some(pred), Some(succ)) = (
@@ -99,12 +101,14 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
             pred.leveled_finish <= succ.leveled_start && link.lag.get() >= 0,
             "file {index}: a resource link that runs backward"
         );
+        // A float-check link can run into any placed work (item 24).
         assert!(
-            matches!(
-                succ.provenance[&DateField::LeveledStart],
-                DateProvenance::ResourceLimit { .. }
-            ),
-            "file {index}: a resource link into a start no resource delayed"
+            link.source == ResourceLinkSource::FloatCheck
+                || matches!(
+                    succ.provenance[&DateField::LeveledStart],
+                    DateProvenance::ResourceLimit { .. }
+                ),
+            "file {index}: a placement link into a start no resource delayed"
         );
     }
     // Every leveled date records what set it (TF-043, item 18); a sample
@@ -241,10 +245,21 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
                                     })
                             })
                             .count();
+                        let bounded = result
+                            .activities
+                            .values()
+                            .filter(|a| {
+                                a.provenance
+                                    .get(&DateField::LeveledLateStart)
+                                    .is_some_and(|p| {
+                                        matches!(p.driver(), DateProvenance::FloatCheckBound { .. })
+                                    })
+                            })
+                            .count();
                         let report = result.leveling.unwrap_or_default();
                         eprintln!(
                             "file {index}: {leveling:?} leveled {} activities in {took:.1?}, \
-                             {} resource days over, {} calendar warnings, {} resource links setting {by_links} late finishes",
+                             {} resource days over, {} calendar warnings, {} resource links setting {by_links} late finishes, {bounded} float-check bounds",
                             result.activities.len(),
                             report.overloads.len(),
                             report.warnings.len(),

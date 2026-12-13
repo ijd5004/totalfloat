@@ -455,9 +455,9 @@ fn prepare<'a>(unit: &mut Unit<'_, 'a>, pool: &Pool<'a>) -> Result<Vec<Setup<'a>
 /// and writes the leveled dates, level float, each project's leveled finish,
 /// the leveled late dates and resource-aware float (item 23) and the report
 /// into each unit's result.
-fn finish(
-    units: &mut [Unit<'_, '_>],
-    (setups, levels): (&[Vec<Setup<'_>>], Vec<LevelCalendars>),
+fn finish<'a>(
+    units: &mut [Unit<'_, 'a>],
+    (setups, levels): (&[Vec<Setup<'a>>], Vec<LevelCalendars>),
     placed: Placed,
     pool: &mut Pool<'_>,
 ) -> Result<(), EngineError> {
@@ -466,8 +466,10 @@ fn finish(
         mut earliest,
         over,
         profile,
-        links,
-        graph,
+        mut links,
+        mut graph,
+        users,
+        places,
     } = placed;
     let mut warnings = Vec::with_capacity(units.len());
     for (u, unit) in units.iter_mut().enumerate() {
@@ -491,12 +493,14 @@ fn finish(
             .filter_map(|a| a.leveled_finish)
             .max();
     }
+    let placed_demand = profile.clone();
     let overloads = overloads(units, (setups, &levels), (&leveled, &over), (profile, pool))?;
     // The backward pass works out late dates on the leveling calendars.
     for (unit, level) in units.iter_mut().zip(levels) {
         unit.ctx.level = Some(level);
     }
-    let late = late::pass(units, &leveled, (&links, &graph));
+    let placement = (leveled.as_slice(), &placed_demand, &users, &places);
+    let late = late_dates(units, setups, placement, (&mut links, &mut graph), pool);
     let recorded = late.and_then(|late| record_late(units, setups, (&leveled, &late)));
     for unit in units.iter_mut() {
         unit.ctx.level = None;
@@ -661,6 +665,47 @@ fn record(
     Ok(warnings)
 }
 
+/// Each activity's leveled late dates (item 23), after the float check has
+/// added its links and bounds (item 24), which go into `links` and `graph`.
+fn late_dates<'a>(
+    units: &mut [Unit<'_, 'a>],
+    setups: &[Vec<Setup<'a>>],
+    (leveled, profile, users, places): (&[Vec<Option<Dates>>], &Profile, &Users, &Places),
+    (links, graph): (&mut Vec<Found>, &mut LinkGraph),
+    pool: &mut Pool<'_>,
+) -> Result<late::Late, EngineError> {
+    let first = late::pass(units, leveled, (links, graph), &check::Bounds::new())?;
+    let mut floats = Vec::with_capacity(units.len());
+    for (u, unit) in units.iter().enumerate() {
+        let mut each = Vec::with_capacity(leveled[u].len());
+        for i in 0..leveled[u].len() {
+            each.push(match (&leveled[u][i], &first[u][i]) {
+                (Some(early), Some(dates)) => late::float(unit, i, (early, dates))?,
+                _ => None,
+            });
+        }
+        floats.push(each);
+    }
+    let placing = Placing {
+        units,
+        setups,
+        dates: leveled,
+        places,
+        profile,
+        users,
+    };
+    let passed = check::Passed {
+        late: &first,
+        floats: &floats,
+    };
+    let (found, bounds) = check::check((&placing, setups), &passed, pool, graph)?;
+    if found.is_empty() && bounds.is_empty() {
+        return Ok(first);
+    }
+    links.extend(found);
+    late::pass(units, leveled, (links, graph), &bounds)
+}
+
 /// Writes each activity's leveled late dates and resource-aware float into
 /// its unit's result (item 23).
 fn record_late(
@@ -717,6 +762,10 @@ struct Placed {
     links: Vec<Found>,
     /// The relationships and resource links, as one graph.
     graph: LinkGraph,
+    /// The placed activities using each resource on each day.
+    users: Users,
+    /// Where each activity is.
+    places: Places,
 }
 
 /// Where each activity of the units is, by ID: its unit and graph index.
@@ -887,6 +936,8 @@ fn place<'a>(
         profile: load.profile,
         links,
         graph,
+        users: load.users,
+        places,
     })
 }
 
@@ -1416,6 +1467,8 @@ fn first_day_off(
     None
 }
 
+#[path = "check.rs"]
+mod check;
 #[path = "late.rs"]
 mod late;
 #[path = "links.rs"]
