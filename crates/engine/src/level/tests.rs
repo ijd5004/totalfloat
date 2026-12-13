@@ -16,11 +16,11 @@ use totalfloat_model::{
     Date, DateTime, Leveling, Minutes, RelationshipType, ResourceId, Schedule, ScheduleOptions,
 };
 
-fn level(s: &Schedule) -> Result<ScheduleResult, EngineError> {
+pub(super) fn level(s: &Schedule) -> Result<ScheduleResult, EngineError> {
     level_by(s, Leveling::ResourceLimited)
 }
 
-fn level_by(s: &Schedule, leveling: Leveling) -> Result<ScheduleResult, EngineError> {
+pub(super) fn level_by(s: &Schedule, leveling: Leveling) -> Result<ScheduleResult, EngineError> {
     let mut options = s.project.options.clone();
     options.leveling = leveling;
     schedule(s, &options)
@@ -58,17 +58,17 @@ fn overloads(r: &ScheduleResult) -> Vec<Over> {
         .collect()
 }
 
-fn leveled(r: &ScheduleResult, id: u64) -> (DateTime, DateTime) {
+pub(super) fn leveled(r: &ScheduleResult, id: u64) -> (DateTime, DateTime) {
     let a = &r.activities[&ActivityId(id)];
     (a.leveled_start.unwrap(), a.leveled_finish.unwrap())
 }
 
-fn dates(start: &str, finish: &str) -> (DateTime, DateTime) {
+pub(super) fn dates(start: &str, finish: &str) -> (DateTime, DateTime) {
     (at(start), at(finish))
 }
 
 /// A task of `hours` on resource 1 at `per_hour` units an hour.
-fn crewed(s: &mut Schedule, id: u64, hours: i64, per_hour: f64) {
+pub(super) fn crewed(s: &mut Schedule, id: u64, hours: i64, per_hour: f64) {
     task(s, id, hours);
     #[allow(clippy::cast_precision_loss, reason = "small numbers")]
     assign(s, id, id, Some(1), hours as f64 * per_hour);
@@ -1079,7 +1079,7 @@ fn a_leveled_finish_moved_out_by_a_resource_calendar() {
 
 /// Writes `s`'s plain CPM results into its activities, as scheduling
 /// projects together does, so a link from another project can read them.
-fn store(s: &mut Schedule) {
+pub(super) fn store(s: &mut Schedule) {
     let r = schedule(s, &s.project.options).unwrap();
     for (id, a) in &mut s.activities {
         a.stored = r.activities[id].values.clone();
@@ -1087,7 +1087,7 @@ fn store(s: &mut Schedule) {
 }
 
 /// Links `pred` in project `from` to `succ` in `s`.
-fn cross_link(s: &mut Schedule, id: u64, (from, pred): (u64, u64), succ: u64) {
+pub(super) fn cross_link(s: &mut Schedule, id: u64, (from, pred): (u64, u64), succ: u64) {
     link(s, id, pred, succ, RelationshipType::FinishToStart, 0);
     s.relationships
         .get_mut(&totalfloat_model::RelationshipId(id))
@@ -1096,14 +1096,14 @@ fn cross_link(s: &mut Schedule, id: u64, (from, pred): (u64, u64), succ: u64) {
 }
 
 /// Levels `s` opened with `projects`.
-fn level_with(s: &Schedule, projects: &[Schedule]) -> ScheduleResult {
+pub(super) fn level_with(s: &Schedule, projects: &[Schedule]) -> ScheduleResult {
     let mut options = s.project.options.clone();
     options.leveling = Leveling::ResourceLimited;
     crate::schedule_with_projects(s, &options, projects).unwrap()
 }
 
 /// Project 1 with A1 on resource R1, and project 2 with A101 on it.
-fn two_projects() -> (Schedule, Schedule) {
+pub(super) fn two_projects() -> (Schedule, Schedule) {
     let mut p1 = project();
     resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
     crewed(&mut p1, 1, 8, 1.0);
@@ -1365,9 +1365,9 @@ fn a_loop_between_projects_is_refused() {
 
 /// One activity of a random network: its hours, whether it uses the
 /// resource, and links from earlier activities.
-type Spec = (i64, bool, Vec<(usize, u8, i64)>);
+pub(super) type Spec = (i64, bool, Vec<(usize, u8, i64)>);
 
-fn any_network() -> impl Strategy<Value = Vec<Spec>> {
+pub(super) fn any_network() -> impl Strategy<Value = Vec<Spec>> {
     proptest::collection::vec(
         (
             1_i64..24,
@@ -1390,7 +1390,7 @@ fn kind(n: u8) -> RelationshipType {
 /// A schedule of `network` on the five-day calendar, with resource 1
 /// used at `tenths` of a unit an hour; finish-to-start links only if
 /// `fs_only`.
-fn build(network: &[Spec], tenths: u32, fs_only: bool) -> Schedule {
+pub(super) fn build(network: &[Spec], tenths: u32, fs_only: bool) -> Schedule {
     let mut s = project();
     resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
     let mut next_link = 1;

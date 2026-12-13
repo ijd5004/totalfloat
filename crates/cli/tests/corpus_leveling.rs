@@ -72,6 +72,28 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
         result.project.leveled_finish >= plain.project.network_finish,
         "file {index}: leveling finished the project before its CPM finish"
     );
+    // Each resource link runs from work that finished by the successor's
+    // leveled start into a start a resource delayed (TF-043, item 22).
+    for link in &result.leveling.as_ref().unwrap().resource_links {
+        // With projects opened together, one end can be in another project.
+        let (Some(pred), Some(succ)) = (
+            result.activities.get(&link.predecessor),
+            result.activities.get(&link.successor),
+        ) else {
+            continue;
+        };
+        assert!(
+            pred.leveled_finish <= succ.leveled_start && link.lag.get() >= 0,
+            "file {index}: a resource link that runs backward"
+        );
+        assert!(
+            matches!(
+                succ.provenance[&DateField::LeveledStart],
+                DateProvenance::ResourceLimit { .. }
+            ),
+            "file {index}: a resource link into a start no resource delayed"
+        );
+    }
     // Every leveled date records what set it (TF-043, item 18); a sample
     // is explained, since a long project's chains are long.
     for &id in result.activities.keys().take(EXPLAINED) {
@@ -193,10 +215,11 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
                         let report = result.leveling.unwrap_or_default();
                         eprintln!(
                             "file {index}: {leveling:?} leveled {} activities in {took:.1?}, \
-                             {} resource days over, {} calendar warnings",
+                             {} resource days over, {} calendar warnings, {} resource links",
                             result.activities.len(),
                             report.overloads.len(),
-                            report.warnings.len()
+                            report.warnings.len(),
+                            report.resource_links.len()
                         );
                     }
                     Err(error) => {

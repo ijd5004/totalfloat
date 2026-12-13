@@ -17,6 +17,7 @@ use crate::level::capacity::{
 use crate::level::search::Mover;
 use crate::level::{CalendarWarning, Held, LevelingReport, Overload, OverloadUse};
 use crate::{DateField, DateProvenance, EngineError, ScheduleResult};
+use links::{Found, LinkGraph, Placing};
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Calendar, CalendarId, ConstraintType, Date,
@@ -447,6 +448,7 @@ fn finish(
         mut earliest,
         over,
         profile,
+        links,
     } = placed;
     let mut warnings = Vec::with_capacity(units.len());
     for (u, unit) in units.iter_mut().enumerate() {
@@ -471,8 +473,11 @@ fn finish(
             .max();
     }
     let overloads = overloads(units, (setups, levels), (&leveled, &over), (profile, pool))?;
+    let mut links: Vec<_> = links.iter().map(|l| l.link(units)).collect();
+    links.sort_by_key(|l| (l.successor, l.predecessor, l.resource));
     for (unit, warnings) in units.iter_mut().zip(warnings) {
-        // Each project lists the overloads its own work is part of.
+        // Each project lists the overloads and resource links its own work
+        // is part of.
         let own = &unit.output.activities;
         unit.output.leveling = Some(LevelingReport {
             overloads: overloads
@@ -481,6 +486,11 @@ fn finish(
                 .cloned()
                 .collect(),
             warnings,
+            resource_links: links
+                .iter()
+                .filter(|l| own.contains_key(&l.predecessor) || own.contains_key(&l.successor))
+                .cloned()
+                .collect(),
         });
     }
     Ok(())
@@ -633,6 +643,8 @@ struct Placed {
     over: Vec<Vec<bool>>,
     /// The demand placed, summed in the order the fit checks read it.
     profile: Profile,
+    /// The resource links placement found (item 22).
+    links: Vec<Found>,
 }
 
 /// Where each activity of the units is, by ID: its unit and graph index.
@@ -706,12 +718,14 @@ type Network = (
 
 /// Places every activity of `units` but spans, in order, as one network
 /// (items 5 to 15 and 19).
-fn place(
-    units: &mut [Unit<'_, '_>],
-    setups: &[Vec<Setup<'_>>],
+fn place<'a>(
+    units: &mut [Unit<'_, 'a>],
+    setups: &[Vec<Setup<'a>>],
     pool: &mut Pool<'_>,
 ) -> Result<Placed, EngineError> {
     let (places, mut waiting, successors) = network(units)?;
+    let mut graph = LinkGraph::new(units, &successors);
+    let mut links = Vec::new();
     // Unstarted work with a mandatory date is ready from the start: links
     // into it don't move it.
     let early_ready = |a: &Activity| a.status == ActivityStatus::NotStarted && mandatory(a);
@@ -739,8 +753,15 @@ fn place(
             &mut units[u],
             (&setups[u][i], i),
             &mut dates[u],
-            (&mut load, pool),
+            (&load, pool),
         )?;
+        links.extend(settle(
+            (units, setups),
+            (&dates, &places),
+            ((u, i), &one.dates),
+            (&mut load, pool),
+            &mut graph,
+        )?);
         earliest[u][i] = Some(one.earliest);
         over[u][i] = one.over;
         done[u][i] = true;
@@ -792,7 +813,51 @@ fn place(
         earliest,
         over,
         profile: load.profile,
+        links,
     })
+}
+
+/// Records the resource links into activity `(u, i)`, just placed at
+/// `new`, if a resource delayed it (item 22), then adds its demand to
+/// `load`.
+fn settle<'a>(
+    (units, setups): (&[Unit<'_, 'a>], &[Vec<Setup<'a>>]),
+    (dates, places): (&[Vec<Option<Dates>>], &Places),
+    ((u, i), new): ((usize, usize), &Dates),
+    (load, pool): (&mut Load, &mut Pool<'_>),
+    graph: &mut LinkGraph,
+) -> Result<Vec<Found>, EngineError> {
+    // A start a resource delayed records the hand-offs into it, against the
+    // demand placed before it.
+    let found = if matches!(new.start_cause, DateProvenance::ResourceLimit { .. }) {
+        let placing = Placing {
+            units,
+            setups,
+            dates,
+            places,
+            profile: &load.profile,
+            users: &load.users,
+        };
+        links::into_delayed(&placing, ((u, i), new), pool, graph)?
+    } else {
+        Vec::new()
+    };
+    let ctx = &units[u].ctx;
+    let a = ctx.graph.activities[i];
+    if a.status != ActivityStatus::Completed && !setups[u][i].uses.is_empty() {
+        let calendar = ctx
+            .level
+            .as_ref()
+            .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
+            .calendar(i);
+        load.add(
+            a.id,
+            &setups[u][i].uses,
+            (new, calendar),
+            ctx.input.project.data_date,
+        )?;
+    }
+    Ok(found)
 }
 
 /// The first activity, by unit and index, that isn't a span and wasn't
@@ -854,16 +919,15 @@ struct One {
 }
 
 /// Places activity `i` of `unit`, with its predecessors' leveled dates in
-/// `dates`, and adds its demand to `load`.
+/// `dates` and the demand placed in `load`.
 fn place_one(
     unit: &mut Unit<'_, '_>,
     (setup, i): (&Setup<'_>, usize),
     dates: &mut [Option<Dates>],
-    (load, pool): (&mut Load, &mut Pool<'_>),
+    (load, pool): (&Load, &mut Pool<'_>),
 ) -> Result<One, EngineError> {
     let ctx = &mut *unit.ctx;
     let plain = unit.plain;
-    let data_date = ctx.input.project.data_date;
     let (anchor, cause) = ctx.project_anchor()?;
     let fixed = setup.kind == Kind::Fixed;
     // The earliest start, on the activity's own calendar (item 7). An
@@ -882,24 +946,13 @@ fn place_one(
     } else {
         found
     };
-    let calendar = ctx
-        .level
-        .as_ref()
-        .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
-        .calendar(i);
     // Under `time_limited`, the search stops at the remaining late start
     // (item 14).
     let time_limited = ctx.options.leveling == Leveling::TimeLimited;
     let (leveled, over) = if fixed {
         (found, false)
     } else {
-        let mover = Mover {
-            uses: &setup.uses,
-            calendar,
-            duration: ctx.durations[i],
-            zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
-            data_date,
-        };
+        let mover = mover(ctx, setup, i)?;
         let end = search_end(found.start, setup, &load.last_use, pool)?;
         let stop = setup.rank.1.filter(|_| time_limited);
         delay(
@@ -910,14 +963,41 @@ fn place_one(
             (&load.profile, &load.users, pool),
         )?
     };
-    if a.status != ActivityStatus::Completed && !setup.uses.is_empty() {
-        load.add(a.id, &setup.uses, (&leveled, calendar), data_date)?;
-    }
     Ok(One {
         dates: leveled,
         earliest,
         over,
     })
+}
+
+/// Activity `i` of `ctx` as leveling moves it, on its leveling calendar.
+fn mover<'m>(
+    ctx: &'m Context<'_>,
+    setup: &'m Setup<'_>,
+    i: usize,
+) -> Result<Mover<'m>, EngineError> {
+    let a = ctx.graph.activities[i];
+    Ok(Mover {
+        uses: &setup.uses,
+        calendar: ctx
+            .level
+            .as_ref()
+            .ok_or(EngineError::InvalidInput("leveling calendars missing"))?
+            .calendar(i),
+        duration: ctx.durations[i],
+        zero_task: Shape::of(a, ctx.durations[i]) == Shape::ZeroTask,
+        data_date: ctx.input.project.data_date,
+    })
+}
+
+/// The working minute before `start` on `calendar`.
+fn minute_before(calendar: &WorkCalendar, start: DateTime) -> Result<DateTime, EngineError> {
+    calendar
+        .prev_work_instant(start)?
+        .checked_add(Minutes(-1))
+        .ok_or(EngineError::Calendar(
+            totalfloat_calendar::CalendarError::OutOfRange,
+        ))
 }
 
 /// The demand placed so far, and who placed it.
@@ -1062,13 +1142,7 @@ fn delay(
     } else {
         // Started a working minute earlier, the first day of its work
         // without room.
-        let before = mover
-            .calendar
-            .prev_work_instant(start)?
-            .checked_add(Minutes(-1))
-            .ok_or(EngineError::Calendar(
-                totalfloat_calendar::CalendarError::OutOfRange,
-            ))?;
+        let before = minute_before(mover.calendar, start)?;
         match mover.fits(before, profile, pool)? {
             Err(misfit) => (
                 DateProvenance::ResourceLimit {
@@ -1268,3 +1342,6 @@ fn first_day_off(
     }
     None
 }
+
+#[path = "links.rs"]
+mod links;
