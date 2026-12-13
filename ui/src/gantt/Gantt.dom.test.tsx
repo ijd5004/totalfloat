@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { sample } from "../edit/fixture";
 import { DEFAULT_ARRANGEMENT, arrange, buildModel } from "../grid/model";
 import { View } from "../view";
-import { Gantt, dragWords, handOffText, hoverText, linkText, pick, spanShown } from "./Gantt";
+import { Gantt, dragWords, handOffText, hoverText, linkText, pick, placeTip, spanShown } from "./Gantt";
 import { type ZoomChoice, minutesOf, timesOf } from "./time";
 import { DEFAULT_DATES, showDates } from "../dates";
 
@@ -170,6 +170,67 @@ describe("the Gantt", () => {
     expect(container.querySelector(".gantt-tip")?.textContent).toContain("A1");
     act(() => view.publish(shownFor(22)));
     expect(container.querySelector(".gantt-tip")).toBeNull();
+  });
+
+  it("keeps a tooltip near the chart's right edge inside the window, over the inspector if it must", () => {
+    const view = new View();
+    const { container } = render(<Gantt view={view} summary={null} zoom={3} onZoom={() => {}} today={false} />);
+    act(() => view.publish(shownFor()));
+    const body = container.querySelector(".gantt-body") as HTMLElement;
+    const root = container.querySelector(".gantt") as HTMLElement;
+    const saved = {
+      width: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
+      height: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight"),
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    };
+    try {
+      // A narrow chart from x 300 to 500 in a 1000-wide window; the inspector fills x 500 to 1000.
+      root.getBoundingClientRect = () => ({ left: 300, top: 0, right: 500, bottom: 400, width: 200, height: 400, x: 300, y: 0, toJSON: () => ({}) });
+      body.getBoundingClientRect = () => ({ left: 300, top: 44, right: 500, bottom: 400, width: 200, height: 356, x: 300, y: 44, toJSON: () => ({}) });
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 360 });
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 60 });
+      Object.assign(window, { innerWidth: 1000, innerHeight: 800 });
+      // Near the chart's left edge, the tooltip opens right, past the chart's frame and over the inspector.
+      fireEvent.mouseMove(body, { clientX: 310, clientY: 74 });
+      let tip = container.querySelector(".gantt-tip") as HTMLElement;
+      expect(tip.textContent).toContain("A1");
+      expect(tip.classList).toContain("gantt-hover-tip");
+      expect(tip.style.left).toBe("322px");
+      expect(tip.style.top).toBe("86px");
+      // Near the window's right edge with no room either side, it is pushed back inside the window.
+      Object.assign(window, { innerWidth: 520 });
+      fireEvent.mouseMove(body, { clientX: 340, clientY: 74 });
+      tip = container.querySelector(".gantt-tip") as HTMLElement;
+      expect(Number.parseFloat(tip.style.left) + 360).toBeLessThanOrEqual(520);
+      expect(Number.parseFloat(tip.style.left)).toBeGreaterThanOrEqual(0);
+    } finally {
+      for (const [name, descriptor] of [
+        ["offsetWidth", saved.width],
+        ["offsetHeight", saved.height],
+      ] as const) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+        else Reflect.deleteProperty(HTMLElement.prototype, name);
+      }
+      Object.assign(window, { innerWidth: saved.innerWidth, innerHeight: saved.innerHeight });
+    }
+  });
+
+  it("places a tooltip on the side asked, the other side when that runs off the window, and inside it otherwise", () => {
+    const size = { width: 300, height: 60 };
+    const view = { width: 1000, height: 800 };
+    // Room on the right: opens right of and below the pointer.
+    expect(placeTip({ x: 100, y: 100, flip: [false, false] }, size, view)).toEqual({ left: 112, top: 112 });
+    // Asked to open left and above, with room: does.
+    expect(placeTip({ x: 600, y: 500, flip: [true, true] }, size, view)).toEqual({ left: 288, top: 428 });
+    // Asked to open right near the window's right edge: opens left instead, all of it showing.
+    expect(placeTip({ x: 900, y: 100, flip: [false, false] }, size, view)).toEqual({ left: 588, top: 112 });
+    // Asked to open left near the window's left edge: opens right instead.
+    expect(placeTip({ x: 50, y: 100, flip: [true, false] }, size, view)).toEqual({ left: 62, top: 112 });
+    // Wider than either side: kept inside the window.
+    const wide = placeTip({ x: 500, y: 100, flip: [false, false] }, { width: 700, height: 60 }, view);
+    expect(wide.left).toBeGreaterThanOrEqual(4);
+    expect(wide.left + 700).toBeLessThanOrEqual(996);
   });
 
   it("names the link a drag would add before it's released", () => {
