@@ -429,3 +429,13 @@ proptest! {
         }
     }
 }
+
+/// TF-043, item 12: the room check rounds to hundredths, skips a resource
+/// with no limit, and refuses a limit that isn't a number.
+#[test]
+fn room_is_within_the_rounded_limit() {
+    assert!(within(7.0, 1.004, Some(8.0)));
+    assert!(!within(7.0, 1.006, Some(8.0)));
+    assert!(within(100.0, 100.0, None));
+    assert!(!within(0.0, 1.0, Some(f64::NAN)));
+}

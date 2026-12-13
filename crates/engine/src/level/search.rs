@@ -17,7 +17,7 @@
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{Date, DateTime, Minutes, ResourceId, TimeOfDay};
 
-use super::capacity::{Demand, Misfit, NONE, Pool, Profile, Use, demand, rounded};
+use super::capacity::{Demand, Misfit, NONE, Pool, Profile, Use, demand, rounded, within};
 use crate::EngineError;
 use crate::spread::Shape;
 
@@ -142,7 +142,10 @@ impl Kept {
         day: Date,
         reach: i64,
     ) -> Result<(), EngineError> {
-        let from = usize::try_from(day.days_since(self.first)).unwrap_or(0);
+        // The search only moves forward, so `day` is never before its first.
+        let from = usize::try_from(day.days_since(self.first)).map_err(|_| {
+            EngineError::InvalidInput("a leveling search went back before its first day")
+        })?;
         // The work time to `day`'s midnight, from the search's first.
         let base = match from.checked_sub(1) {
             Some(before) => self.ends_through(calendar, before)?,
@@ -232,8 +235,7 @@ impl Mover<'_> {
                 continue;
             }
             let (on, limit) = kept.placed((resource, day), (profile, pool));
-            // As `Profile::room` puts it, so a limit that isn't a number refuses.
-            if !limit.is_none_or(|limit| rounded(on + units) <= rounded(limit)) {
+            if !within(on, units, limit) {
                 return Ok(false);
             }
         }
@@ -429,6 +431,10 @@ impl Mover<'_> {
             let shape = (kept.ahead.as_slice(), shapes.as_slice(), total);
             self.demand_at(a, shape, (&kept.slots, count), &mut at_a);
             self.demand_at(b, shape, (&kept.slots, count), &mut at_b);
+        } else {
+            // `within_day` makes the shapes first; without them, no demand.
+            at_a.clear();
+            at_b.clear();
         }
         let (mut low, mut high) = (a, b);
         let (mut zero_at_a, mut zero_at_b) = (false, false);
