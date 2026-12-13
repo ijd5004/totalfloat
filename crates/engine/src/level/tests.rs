@@ -847,7 +847,9 @@ fn a_leveled_start_from_a_relationship() {
              16:00 to working time on calendar 1",
             "A2 leveled finish 2026-01-06 16:00: its leveled start and its duration",
             "A2 leveled start 2026-01-06 08:00: waited for resource R1: a minute earlier it had \
-             no room on 2026-01-05, used by A1",
+             no room on 2026-01-05, used by A1; handed on by A1",
+            "A1 leveled finish 2026-01-05 16:00: its leveled start and its duration",
+            "A1 leveled start 2026-01-05 08:00: data date",
         ]
     );
 }
@@ -955,14 +957,18 @@ fn a_leveled_start_held_by_one_activity() {
             resource: ResourceId(1),
             day: day("2026-01-05"),
             using: vec![ActivityId(1)],
+            links: vec![ActivityId(1)],
         }
     );
     assert_eq!(cause.origin_code(), "resource-limit");
+    // The chain runs on through the resource link from A1 (item 27).
     assert_eq!(
         lines,
         [
             "A2 leveled start 2026-01-06 08:00: waited for resource R1: a minute earlier it had no \
-          room on 2026-01-05, used by A1"
+          room on 2026-01-05, used by A1; handed on by A1",
+            "A1 leveled finish 2026-01-05 16:00: its leveled start and its duration",
+            "A1 leveled start 2026-01-05 08:00: data date",
         ]
     );
     // A1 starts where its earliest start puts it.
@@ -987,9 +993,13 @@ fn a_leveled_start_held_by_two_activities() {
             resource: ResourceId(1),
             day: day("2026-01-05"),
             using: vec![ActivityId(1), ActivityId(2)],
+            links: vec![ActivityId(1), ActivityId(2)],
         }
     );
-    assert!(lines[0].ends_with("used by A1 and A2"), "{lines:?}");
+    assert!(
+        lines[0].ends_with("used by A1 and A2; handed on by A1 and A2"),
+        "{lines:?}"
+    );
 }
 
 /// TF-043, item 18: where two resources have no room the same day, the
@@ -1013,6 +1023,7 @@ fn two_resources_without_room_record_the_lowest_id() {
             resource: ResourceId(1),
             day: day("2026-01-05"),
             using: vec![ActivityId(1)],
+            links: vec![ActivityId(1), ActivityId(2)],
         }
     );
 }
@@ -1142,6 +1153,7 @@ fn two_projects_share_a_resource() {
             resource: ResourceId(1),
             day: day("2026-01-05"),
             using: vec![ActivityId(1)],
+            links: vec![ActivityId(1)],
         }
     );
 }

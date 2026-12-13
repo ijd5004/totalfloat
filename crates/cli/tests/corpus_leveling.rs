@@ -75,6 +75,10 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
             a.status != ActivityStatus::Completed,
             "file {index}: resource-aware float on unfinished work only"
         );
+        assert!(
+            activity.on_resource_critical_path.is_some() && activity.leveled_critical.is_some(),
+            "file {index}: an activity not marked on or off the resource critical path"
+        );
         if movable {
             assert!(
                 activity.leveled_start >= activity.values.early_start,
@@ -85,6 +89,19 @@ fn check(index: usize, project: &Schedule, plain: &ScheduleResult, result: &Sche
     assert!(
         result.project.leveled_finish >= plain.project.network_finish,
         "file {index}: leveling finished the project before its CPM finish"
+    );
+    // With work left, something sets the leveled finish (TF-043, item 25).
+    let unfinished = project
+        .activities
+        .values()
+        .any(|a| a.status != ActivityStatus::Completed);
+    assert!(
+        !unfinished
+            || result
+                .activities
+                .values()
+                .any(|a| a.on_resource_critical_path == Some(true)),
+        "file {index}: no resource critical path"
     );
     // Each resource link runs from work that finished by the successor's
     // leveled start, a placement link into a start a resource delayed
