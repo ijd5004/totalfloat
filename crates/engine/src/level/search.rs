@@ -232,7 +232,8 @@ impl Mover<'_> {
                 continue;
             }
             let (on, limit) = kept.placed((resource, day), (profile, pool));
-            if limit.is_some_and(|limit| rounded(on + units) > rounded(limit)) {
+            // As `Profile::room` puts it, so a limit that isn't a number refuses.
+            if !limit.is_none_or(|limit| rounded(on + units) <= rounded(limit)) {
                 return Ok(false);
             }
         }
