@@ -253,6 +253,27 @@ describe("leveled late dates (TF-043, items 23 to 27)", () => {
     expect(because(step, () => "A3")).toBe("It hands CREW on to A3, so it must finish before A3 starts.");
   });
 
+  it("records the resource link a chain runs along, for the Gantt", () => {
+    const report = {
+      ...LEVELED,
+      chains: [
+        {
+          field: "leveled_late_finish",
+          date: "2026-01-07 17:00",
+          origin: "project-finish",
+          total_steps: 2,
+          steps: [
+            late("leveled_late_finish", "2026-01-07 17:00", { kind: "resource-link", from: 104, from_role: "successor", resource: "CREW", lag_hours: 0 }),
+            { ...late("leveled_late_start", "2026-01-08 08:00", { kind: "project-finish" }), activity: 104, code: "A3" },
+          ],
+        },
+      ],
+    } as unknown as Explanation;
+    const rows = { id: [103, 104], code: ["A2", "A3"], name: ["", ""] } as unknown as Rows;
+    const told = narrate(report, 0, rows, new Map([[103, 0], [104, 1]]));
+    expect([...told.edges].sort()).toEqual(["103>104", "104>103"]);
+  });
+
   it("reads an open end on a leveled late date backward", () => {
     const step = late("leveled_late_finish", "2026-01-13 17:00", { kind: "open-end" }) as unknown as ExplainStep;
     expect(because(step, () => "")).toBe("Nothing follows it, so it can finish as late as the project does.");

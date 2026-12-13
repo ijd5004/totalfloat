@@ -570,7 +570,10 @@ function drawHandOffs(ctx: CanvasRenderingContext2D, colours: Colours, p: Pictur
     const onPath = link.driving && from.critical && to.critical;
     // Faint off a highlighted driving path or explain chain, as the rest is.
     const highlighted = logic.path;
-    ctx.globalAlpha = highlighted && !(highlighted.ids.has(link.predecessor) && highlighted.ids.has(link.successor)) ? DIMMED : 1;
+    // A chain through a resource link steps between its activities naming no
+    // relationship; a late date's chain runs from successor to predecessor.
+    const stepped = highlighted?.edges.has(`${link.predecessor}>${link.successor}`) || highlighted?.edges.has(`${link.successor}>${link.predecessor}`);
+    ctx.globalAlpha = highlighted && !stepped ? DIMMED : 1;
     ctx.strokeStyle = onPath ? colours.leveledCritical : colours.leveled;
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = onPath ? 2.5 : 1.5;
