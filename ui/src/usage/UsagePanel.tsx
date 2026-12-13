@@ -104,9 +104,8 @@ export function UsagePanel({ api, resources, head, leveling = "off", onClose, li
   // Opening the view shows the resource in the box, as does a list that
   // arrives after it opened or a new schedule that starts the panel over.
   useEffect(() => {
-    if (active.current || typed !== null) return;
     const first = resources[0]?.short_name;
-    if (first) void show(first, by);
+    if (!active.current && typed === null && first) void show(first, by);
     // Only the list, or the field emptied by a new schedule, shows the first again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resources, typed]);
