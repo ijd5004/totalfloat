@@ -315,9 +315,7 @@ pub(super) fn into_delayed(
             let Some(theirs) = &placing.dates[place.0][place.1] else {
                 continue;
             };
-            // A link that would close a loop is left out, and its candidate
-            // takes no part.
-            if theirs.finish > start || graph.closes_loop(graph.node(place), to) {
+            if theirs.finish > start {
                 continue;
             }
             let before = placing.units_on(place, resource, 0)?;
@@ -329,13 +327,19 @@ pub(super) fn into_delayed(
             .filter(|&(&(_, r), _)| r == resource)
             .map(|(&(day, _), &units)| (day, units))
             .collect();
+        // A link that would close a loop is left out, and its candidate
+        // takes no part. The search runs only where its answer counts.
+        let loops = |place| graph.closes_loop(graph.node(place), to);
         let mut chosen = Vec::new();
         for (place, _, before, after) in &candidates {
             let mut moved = BTreeMap::new();
             shift(&mut moved, before, after);
-            if !room(&mine, resource, (placing.profile, &moved), pool) {
+            if !room(&mine, resource, (placing.profile, &moved), pool) && !loops(*place) {
                 chosen.push(*place);
             }
+        }
+        if chosen.is_empty() {
+            candidates.retain(|(place, ..)| !loops(*place));
         }
         if chosen.is_empty() && !candidates.is_empty() {
             let mut moved = BTreeMap::new();
