@@ -16,7 +16,7 @@ use totalfloat_model::{
 const FS: RelationshipType = RelationshipType::FinishToStart;
 
 /// An activity's resource-aware float in hours.
-fn float(r: &ScheduleResult, id: u64) -> i64 {
+pub(super) fn float(r: &ScheduleResult, id: u64) -> i64 {
     r.activities[&ActivityId(id)]
         .resource_aware_float
         .unwrap()
@@ -34,20 +34,21 @@ fn late(r: &ScheduleResult, id: u64) -> (DateTime, DateTime) {
 
 /// What set an activity's leveled late finish, looking through calendar
 /// moves.
-fn why_late(r: &ScheduleResult, id: u64) -> DateProvenance {
+pub(super) fn why_late(r: &ScheduleResult, id: u64) -> DateProvenance {
     r.activities[&ActivityId(id)].provenance[&DateField::LeveledLateFinish]
         .driver()
         .clone()
 }
 
-/// TF-043, item 23, on Kim's worked example before the float check: A, B, C
-/// and G have no float; D has 3 days, F 2 and E 7 (Kim 2003, §3.2.3,
-/// Figure 3.5).
+/// TF-043, items 23 and 24, on Kim's worked example: A, B, C and G have no
+/// float; D has 3 days and F 2. The backward pass gives E 7 days (Kim 2003,
+/// §3.2.3, Figure 3.5), and the float check's link from E to F leaves it 4
+/// (§3.2.4, Figure 3.8).
 #[test]
-fn kim_s_example_floats_after_the_backward_pass() {
+fn kim_s_example_floats() {
     let r = level(&kim()).unwrap();
     let floats: Vec<i64> = (1..=7).map(|id| float(&r, id) / 8).collect();
-    assert_eq!(floats, [0, 0, 0, 3, 7, 2, 0]);
+    assert_eq!(floats, [0, 0, 0, 3, 4, 2, 0]);
     // B's late finish comes from its resource link to C.
     assert!(matches!(
         why_late(&r, 2),
@@ -180,8 +181,9 @@ fn a_mandatory_date() {
     let r = level(&s).unwrap();
     assert_eq!(late(&r, 2).0, at("2026-01-07 08:00"));
     assert_eq!(float(&r, 2), 0);
-    // A1 fits Monday and hands nothing to A2, so it can slip to Friday.
-    assert_eq!(float(&r, 1), 32);
+    // A1 fits Monday. Slipped past Tuesday it meets A2, so the float check
+    // links it to A2 (item 24), and it can slip a day.
+    assert_eq!(float(&r, 1), 8);
 }
 
 /// TF-043, item 23, with TF-027: a level of effort's leveled late dates span

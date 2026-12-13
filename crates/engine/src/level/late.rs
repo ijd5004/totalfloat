@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::super::Inverse;
+use super::check::{Bound, Bounds};
 use super::links::{Found, LinkGraph};
 use super::spans_impl::is_span;
 use super::{Dates, Unit, mandatory};
@@ -25,13 +26,19 @@ pub(super) type Late = Vec<Vec<Option<Dates>>>;
 /// resource ID.
 type Out<'f> = BTreeMap<(usize, usize), Vec<&'f Found>>;
 
+/// The resource links out of an activity and the float check's bounds on
+/// it.
+type Held<'h> = (Option<&'h Vec<&'h Found>>, Option<&'h Vec<Bound>>);
+
 /// Runs the backward pass over `leveled`, the leveled dates of `units`,
-/// through their relationships and `links` (item 23). Each unit's
-/// calculation must hold its leveling calendars.
+/// through their relationships and `links`, with the float check's
+/// `bounds` (items 23 and 24). Each unit's calculation must hold its
+/// leveling calendars.
 pub(super) fn pass(
     units: &mut [Unit<'_, '_>],
     leveled: &[Vec<Option<Dates>>],
     (links, graph): (&[Found], &LinkGraph),
+    bounds: &Bounds,
 ) -> Result<Late, EngineError> {
     // As the plain pass does, spans set the finish only when there is
     // nothing else (TF-027).
@@ -72,7 +79,7 @@ pub(super) fn pass(
             level.late_others.clear();
         }
     }
-    let result = run(units, leveled, (&out, &order), (&finishes, latest));
+    let result = run(units, leveled, (&out, &order, bounds), (&finishes, latest));
     for unit in units.iter_mut() {
         if let Some(level) = &mut unit.ctx.level {
             level.late = false;
@@ -93,7 +100,7 @@ fn fixed(units: &[Unit<'_, '_>], (u, i): (usize, usize)) -> bool {
 fn run(
     units: &mut [Unit<'_, '_>],
     leveled: &[Vec<Option<Dates>>],
-    (out, order): (&Out<'_>, &[(usize, usize)]),
+    (out, order, bounds): (&Out<'_>, &[(usize, usize)], &Bounds),
     (finishes, latest): (&[Option<DateTime>], Option<DateTime>),
 ) -> Result<Late, EngineError> {
     // Each project counts back from its leveled finish, or, with float not
@@ -114,7 +121,8 @@ fn run(
         let (Some(early), Some(end)) = (&leveled[u][i], ends[u]) else {
             continue;
         };
-        let dates = late_one(units, (u, i), early, (&late, out.get(&(u, i))), end)?;
+        let held = (out.get(&(u, i)), bounds.get(&(u, i)));
+        let dates = late_one(units, (u, i), early, (&late, held), end)?;
         let a = units[u].ctx.graph.activities[i];
         for (v, unit) in units.iter_mut().enumerate() {
             // Spans are measured after; a link to one reads its stored dates,
@@ -145,7 +153,7 @@ fn late_one(
     units: &[Unit<'_, '_>],
     (u, i): (usize, usize),
     early: &Dates,
-    (late, out): (&Late, Option<&Vec<&Found>>),
+    (late, (out, bounds)): (&Late, Held<'_>),
     end: DateTime,
 ) -> Result<Dates, EngineError> {
     let ctx = &units[u].ctx;
@@ -220,6 +228,20 @@ fn late_one(
             lag: link.lag,
         };
         let candidate = ctx.backward(i, bound, true, cause)?;
+        if candidate.start < best.start || (candidate.start == best.start && !taken) {
+            best = candidate;
+            taken = true;
+        }
+    }
+    // Then the float check's bounds, by resource ID (item 24), as a
+    // constraint on the late start would bound it.
+    for bound in bounds.into_iter().flatten() {
+        let cause = DateProvenance::FloatCheckBound {
+            resource: bound.resource,
+            day: bound.day,
+            using: bound.using.clone(),
+        };
+        let candidate = ctx.backward(i, bound.start, false, cause)?;
         if candidate.start < best.start || (candidate.start == best.start && !taken) {
             best = candidate;
             taken = true;

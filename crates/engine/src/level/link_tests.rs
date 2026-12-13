@@ -16,15 +16,16 @@ use totalfloat_model::{
     ResourceId, Schedule,
 };
 
-/// The resource links as (predecessor, successor, resource, day, lag hours).
+/// The placement links as (predecessor, successor, resource, day, lag
+/// hours).
 fn links(r: &ScheduleResult) -> Vec<(u64, u64, u64, Date, i64)> {
     r.leveling
         .as_ref()
         .unwrap()
         .resource_links
         .iter()
+        .filter(|l| l.source == ResourceLinkSource::Placement)
         .map(|l| {
-            assert_eq!(l.source, ResourceLinkSource::Placement);
             assert_eq!(l.lag.get() % 60, 0, "{l:?}");
             (
                 l.predecessor.0,
@@ -352,7 +353,7 @@ proptest! {
         let r = level(&s).unwrap();
         let found = &r.leveling.as_ref().unwrap().resource_links;
         prop_assert_eq!(found, &level(&s).unwrap().leveling.unwrap().resource_links);
-        for l in found {
+        for l in found.iter().filter(|l| l.source == ResourceLinkSource::Placement) {
             let pred = &r.activities[&l.predecessor];
             let succ = &r.activities[&l.successor];
             let activity = &s.activities[&l.predecessor];

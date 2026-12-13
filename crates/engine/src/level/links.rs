@@ -248,7 +248,7 @@ impl Placing<'_, '_, '_> {
 
     /// The units placed activity `(u, j)` puts on `resource` by day, at its
     /// leveled dates and moved `by` working minutes.
-    fn units_on(
+    pub(super) fn units_on(
         &self,
         (u, j): (usize, usize),
         resource: ResourceId,
@@ -278,7 +278,7 @@ impl Placing<'_, '_, '_> {
 
 /// Whether `own`, an activity's units on `resource` by day, has room beside
 /// the demand placed with `moved` added (item 12).
-fn room(
+pub(super) fn room(
     own: &BTreeMap<Date, f64>,
     resource: ResourceId,
     (profile, moved): (&Profile, &BTreeMap<Date, f64>),
@@ -292,7 +292,7 @@ fn room(
 
 /// Adds the change in a candidate's units from `before` to `after` into
 /// `moved`.
-fn shift(
+pub(super) fn shift(
     moved: &mut BTreeMap<Date, f64>,
     before: &BTreeMap<Date, f64>,
     after: &BTreeMap<Date, f64>,
