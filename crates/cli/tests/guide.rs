@@ -2,9 +2,8 @@
 //! `serve` line runs until it prints its link.
 //!
 //! Where an `sh` block holds one `totalfloat` command and the next fenced
-//! block is `text`, the command's output, trimmed, must be that block: its
-//! standard output, or its errors when it prints nothing else. A `text`
-//! block that isn't meant as the command's exact output is marked
+//! block is `text`, the command's standard output, trimmed, must be that
+//! block. A `text` block that isn't meant as the command's exact output is marked
 //! ```` ```text unchecked ````, which renders as plain text too.
 
 #![allow(clippy::unwrap_used, reason = "test helpers outside #[test] functions")]
@@ -277,12 +276,8 @@ fn every_command_in_the_guide_runs() {
                 assert!(!output.stdout.is_empty(), "`{command}` printed nothing");
                 count += 1;
                 if let Some(shown) = &shown {
-                    let printed = if output.stdout.is_empty() {
-                        &output.stderr
-                    } else {
-                        &output.stdout
-                    };
-                    let (shown, printed) = (tidy(shown), tidy(&String::from_utf8_lossy(printed)));
+                    let (shown, printed) =
+                        (tidy(shown), tidy(&String::from_utf8_lossy(&output.stdout)));
                     if shown != printed {
                         mismatches.push(format!(
                             "{}: `{command}` printed what the page doesn't show:\n{}",
