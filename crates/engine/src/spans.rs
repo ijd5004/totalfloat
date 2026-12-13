@@ -96,7 +96,9 @@ impl Context<'_> {
         dates: &[Option<Dates>],
         pass: Pass,
     ) -> Result<Dates, EngineError> {
-        let c = self.calendar(self.works_on(self.graph.activities[i]))?;
+        // Its own calendar, or its leveling calendar in the backward pass over
+        // leveled dates (TF-043, item 23).
+        let c = self.late_calendar(i)?;
         let (start, finish) = self.neighbors(i, dates)?;
         let (start, finish) = match pass {
             Pass::Forward { floor } => {
@@ -301,7 +303,7 @@ impl Context<'_> {
     /// (`docs/rules/TF-043-resource-leveling.md`, item 23), level of effort
     /// first, counting back from `end` without a must-finish-by date. `late`
     /// holds the other activities' leveled late dates and gets the spans'. A
-    /// summary with nothing to span has none.
+    /// summary with nothing to span keeps the dates the pass gave it.
     pub(super) fn measure_leveled_late_spans(
         &self,
         late: &mut [Option<Dates>],
@@ -319,8 +321,10 @@ impl Context<'_> {
             }
         }
         for (i, a) in self.graph.activities.iter().enumerate() {
-            if a.activity_type == ActivityType::WbsSummary {
-                late[i] = self.summary(i, late);
+            if a.activity_type == ActivityType::WbsSummary
+                && let Some(dates) = self.summary(i, late)
+            {
+                late[i] = Some(dates);
             }
         }
         Ok(())

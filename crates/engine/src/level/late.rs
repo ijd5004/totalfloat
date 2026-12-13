@@ -89,9 +89,6 @@ fn run(
         let (Some(early), Some(end)) = (&leveled[u][i], ends[u]) else {
             continue;
         };
-        if super::spans_impl::is_span(units[u].ctx.graph.activities[i]) {
-            continue;
-        }
         let dates = late_one(units, (u, i), early, (&late, out.get(&(u, i))), end)?;
         let id = units[u].ctx.graph.activities[i].id;
         for (v, unit) in units.iter_mut().enumerate() {

@@ -279,3 +279,35 @@ fn a_late_finish_from_a_resource_link_is_explained() {
         ]
     );
 }
+
+/// TF-043, item 23: a level of effort's leveled late dates run on its
+/// leveling calendar. On the seven-day calendar with a five-day crew, it
+/// can't finish on the Saturday its neighbor finishes.
+#[test]
+fn a_level_of_effort_s_late_dates_skip_its_resource_s_days_off() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), None);
+    task(&mut s, 1, 48).calendar = SEVEN_DAY;
+    let loe = task(&mut s, 2, 8);
+    loe.activity_type = ActivityType::LevelOfEffort;
+    loe.calendar = SEVEN_DAY;
+    assign(&mut s, 2, 2, Some(1), 8.0);
+    link(&mut s, 1, 1, 2, RelationshipType::StartToStart, 0);
+    link(&mut s, 2, 1, 2, RelationshipType::FinishToFinish, 0);
+    let r = level(&s).unwrap();
+    assert_eq!(late(&r, 1).1, at("2026-01-10 16:00"));
+    assert_eq!(late(&r, 2).1, at("2026-01-09 16:00"));
+}
+
+/// TF-043, item 23, with TF-027: a WBS summary with nothing to span keeps
+/// the leveled late dates the pass gives it.
+#[test]
+fn a_wbs_summary_with_nothing_to_span() {
+    let mut s = hand_off();
+    let summary = task(&mut s, 3, 8);
+    summary.activity_type = ActivityType::WbsSummary;
+    summary.wbs = totalfloat_model::WbsId(2);
+    let r = level(&s).unwrap();
+    assert_eq!(late(&r, 3).1, at("2026-01-06 16:00"));
+    assert_eq!(float(&r, 3), 8);
+}
