@@ -4,6 +4,7 @@ import type { ExplainStep, Explanation, Rows } from "../api";
 import report from "./e1040.fixture.json";
 import { type Stop, because, chainsTold, days, listWords, narrate, readable, warningWords } from "./narrate";
 import { type DateFormat, showDates } from "../dates";
+import { chainOf } from "../inspector/Why";
 
 // With times, so the steps say the hour each date falls at.
 const WITH_TIMES: DateFormat = { style: "dd mmm yy", time: true };
@@ -271,7 +272,11 @@ describe("leveled late dates (TF-043, items 23 to 27)", () => {
     } as unknown as Explanation;
     const rows = { id: [103, 104], code: ["A2", "A3"], name: ["", ""] } as unknown as Rows;
     const told = narrate(report, 0, rows, new Map([[103, 0], [104, 1]]));
-    expect([...told.edges].sort()).toEqual(["103>104", "104>103"]);
+    expect([...told.handOffs].sort()).toEqual(["103>104", "104>103"]);
+    // The Gantt shows the step on the resource link alone, so no relationship between them is lit.
+    const chain = chainOf(told, null);
+    expect(chain.edges.size).toBe(0);
+    expect(chain.handOffs).toBe(told.handOffs);
   });
 
   it("reads an open end on a leveled late date backward", () => {

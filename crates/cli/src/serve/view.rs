@@ -615,7 +615,7 @@ pub struct Rows {
     /// The leveling the leveled dates come from, `resource_limited` or
     /// `time_limited`, when `?level=` asked for one
     /// (docs/rules/TF-043-resource-leveling.md). Absent without leveling,
-    /// as are the three arrays after it.
+    /// as are the fields after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leveling: Option<&'static str>,
     /// Leveled start (TF-043, item 17). Not stored in files.

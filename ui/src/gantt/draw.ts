@@ -134,6 +134,12 @@ export interface DrivingPath {
   relationships: ReadonlySet<number>;
   /** Steps between activities that name no relationship, as `pred>succ` by `task_id`. */
   edges: ReadonlySet<string>;
+  /**
+   * Steps a resource set, which run along resource links (TF-043, item 27),
+   * as `pred>succ` and `succ>pred` by `task_id`. Kept apart from `edges`, so
+   * a relationship between the same activities isn't shown as the step.
+   */
+  handOffs?: ReadonlySet<string>;
 }
 
 /** What was drawn where, for hovering and clicking. */
@@ -328,20 +334,13 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         ctx.lineTo(x - size, mid);
         ctx.closePath();
       };
+      // Whether the leveled point rings the plain one.
+      const same = bar.at !== undefined && bar.leveledAt !== undefined && Math.abs(bar.at - bar.leveledAt) < 1;
       if (bar.at !== undefined) {
         const x = bar.at - left;
         ctx.fillStyle = colour;
         diamond(x, r);
         ctx.fill();
-        if (onPath && path) {
-          // Outlined in hi-vis, as a bar on the path is.
-          ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
-          ctx.lineWidth = 3;
-          diamond(x, r + 3);
-          ctx.stroke();
-          ctx.lineWidth = 1;
-          badge(ctx, colours, path, id, x - r, mid);
-        }
       }
       if (bar.leveledAt !== undefined) {
         // The leveled point, after the plain one so it isn't covered: a
@@ -349,7 +348,6 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         // critical path. Where the plain point is at the same place, it
         // rings it instead.
         const x = bar.leveledAt - left;
-        const same = bar.at !== undefined && Math.abs(bar.at - left - x) < 1;
         ctx.strokeStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
         ctx.lineWidth = 2;
         diamond(x, same ? r + 3 : r);
@@ -359,6 +357,17 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         }
         ctx.stroke();
         ctx.lineWidth = 1;
+      }
+      if (bar.at !== undefined && onPath && path) {
+        // Outlined in hi-vis, as a bar on the path is: last, and outside a
+        // leveled ring, so neither covers the other.
+        const x = bar.at - left;
+        ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
+        ctx.lineWidth = 3;
+        diamond(x, same ? r + 5.5 : r + 3);
+        ctx.stroke();
+        ctx.lineWidth = 1;
+        badge(ctx, colours, path, id, x - r, mid);
       }
       ctx.globalAlpha = 1;
       const xs = [bar.at, bar.leveledAt].flatMap((v) => (v === undefined ? [] : [v - left]));
@@ -572,7 +581,7 @@ function drawHandOffs(ctx: CanvasRenderingContext2D, colours: Colours, p: Pictur
     const highlighted = logic.path;
     // A chain through a resource link steps between its activities naming no
     // relationship; a late date's chain runs from successor to predecessor.
-    const stepped = highlighted?.edges.has(`${link.predecessor}>${link.successor}`) || highlighted?.edges.has(`${link.successor}>${link.predecessor}`);
+    const stepped = highlighted?.handOffs?.has(`${link.predecessor}>${link.successor}`) === true;
     ctx.globalAlpha = highlighted && !stepped ? DIMMED : 1;
     ctx.strokeStyle = onPath ? colours.leveledCritical : colours.leveled;
     ctx.fillStyle = ctx.strokeStyle;

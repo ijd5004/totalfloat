@@ -338,6 +338,21 @@ describe("a resource link (TF-043, items 22 and 24)", () => {
       ],
     } as never);
     expect(handOffText(both, 1)[0]).toBe(`${code(0)} → ${code(1)}: hands CREW, CRANE on`);
+    // Links on one route that differ, from leveling and from the float check, each say their own.
+    const differ = sample({
+      resource_links: [
+        { predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-07", lag_hours: 0, found_by: "placement", driving: true },
+        { predecessor: 1, successor: 2, resource: "CRANE", day: "2026-01-08", lag_hours: 8, found_by: "float_check", driving: false },
+      ],
+    } as never);
+    const lines = [
+      `${code(0)} → ${code(1)}: hands CREW, CRANE on`,
+      "CREW: resource link, 2026-01-07, no lag, driving, found when leveling placed it",
+      "CRANE: resource link, 2026-01-08, lag 8 h, found by the float check",
+    ];
+    // Whichever link the pointer finds, the same lines.
+    expect(handOffText(differ, 0)).toEqual(lines);
+    expect(handOffText(differ, 1)).toEqual(lines);
     expect(handOffText(rows, 2)).toEqual([]);
   });
 

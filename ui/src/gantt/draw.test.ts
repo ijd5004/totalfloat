@@ -250,6 +250,76 @@ describe("logic lines on the chart", () => {
     expect(widths.filter((w) => w === 3)).toHaveLength(2);
   });
 
+  /** Each stroke: its style, width, alpha, and the half-height of the path stroked. */
+  function strokes() {
+    const { ctx } = recorder();
+    const made: { style: string; width: number; alpha: number; size: number }[] = [];
+    const widths: number[] = [];
+    let [style, width, alpha] = ["", 1, 1];
+    let ys: number[] = [];
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "strokeStyle") style = value as string;
+        if (key === "lineWidth") widths.push((width = value as number));
+        if (key === "globalAlpha") alpha = value as number;
+        return true;
+      },
+      get: (target, key) => {
+        if (key === "beginPath") return () => (ys = []);
+        if (key === "moveTo" || key === "lineTo") return (_x: number, y: number) => ys.push(y);
+        if (key === "stroke") return () => made.push({ style, width, alpha, size: (Math.max(...ys) - Math.min(...ys)) / 2 });
+        return target[key as keyof CanvasRenderingContext2D];
+      },
+    });
+    return { ctx: watched, made, widths };
+  }
+  const marked = { ...colours, hivis: "amber", leveled: "purple", leveledCritical: "magenta" };
+
+  it("outlines a milestone on the path last, outside the ring of a leveled point at the same place", () => {
+    const { ctx, made } = strokes();
+    const shown = picture(400, "none");
+    // A2 is a finish milestone that leveling didn't delay, on the resource critical path.
+    shown.rows = sample({
+      type: ["task", "finish-milestone", "task"],
+      leveling: "resource_limited",
+      leveled_start: [null, "2026-01-09 17:00", null],
+      leveled_finish: [null, "2026-01-09 17:00", null],
+      on_resource_critical_path: [false, true, false],
+    } as never);
+    shown.times = timesOf(shown.rows);
+    shown.leveling = true;
+    shown.logic = { ...shown.logic, path: { ids: new Set([2]), relationships: new Set(), edges: new Set() } };
+    drawBody(ctx, marked, shown);
+    const ring = made.findIndex((s) => s.style === "magenta");
+    const outline = made.findIndex((s) => s.style === "amber" && s.width === 3);
+    expect(ring).toBeGreaterThanOrEqual(0);
+    expect(outline).toBeGreaterThan(ring);
+    // The outline's inner edge is outside the ring's outer edge.
+    const [r, o] = [made[ring], made[outline]];
+    expect((o?.size ?? 0) - (o?.width ?? 0) / 2).toBeGreaterThanOrEqual((r?.size ?? 0) + (r?.width ?? 0) / 2);
+  });
+
+  it("shows a chain's step through a resource link on the link, not on a relationship between the same activities", () => {
+    const { ctx, made, widths } = strokes();
+    const shown = picture(400, "all");
+    // A1 drives A2 by logic in the plain dates, and hands CREW on to it after leveling.
+    shown.rows = sample({
+      leveling: "resource_limited",
+      leveled_start: ["2026-01-05 08:00", "2026-01-12 08:00", "2026-01-19 08:00"],
+      leveled_finish: ["2026-01-09 17:00", "2026-01-16 17:00", "2026-01-23 17:00"],
+      on_resource_critical_path: [true, true, false],
+      resource_links: [{ predecessor: 1, successor: 2, resource: "CREW", day: "2026-01-09", lag_hours: 0, found_by: "placement", driving: true }],
+    } as never);
+    shown.times = timesOf(shown.rows);
+    shown.leveling = true;
+    shown.logic = { ...shown.logic, path: { ids: new Set([1, 2]), relationships: new Set(), edges: new Set(), handOffs: new Set(["1>2", "2>1"]) } };
+    drawBody(ctx, marked, shown);
+    // Two outlined bars and no heavy relationship line.
+    expect(widths.filter((w) => w === 3)).toHaveLength(2);
+    // The resource link is drawn in full.
+    expect(made.filter((s) => s.style === "magenta" && s.width === 2.5).map((s) => s.alpha)).toEqual([1]);
+  });
+
   it("records each bar on screen, for clicking", () => {
     const { ctx } = recorder();
     const drawn = drawBody(ctx, colours, picture(400));
