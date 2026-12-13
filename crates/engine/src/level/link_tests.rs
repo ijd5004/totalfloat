@@ -112,6 +112,7 @@ fn a_single_hand_off() {
             day: day("2026-01-05"),
             lag: Minutes::ZERO,
             source: ResourceLinkSource::Placement,
+            driving: true,
         }]
     );
 }

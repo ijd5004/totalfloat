@@ -1373,9 +1373,10 @@ impl Server {
     #[tool(
         description = "Say why a date is what it is, step by step back to its origin, such as the \
         data date or a constraint. field is early_start, early_finish, late_start, late_finish or \
-        total_float, or with level leveled, leveled_start or leveled_finish. level \
-        (resource_limited or time_limited) explains dates from a leveled calculation, naming the \
-        resource that held a leveled start back. Example: {\"handle\": \"s1\", \"activity\": \"A1000\", \"field\": \"early_finish\"}."
+        total_float, or with level leveled (all four leveled dates, the default), leveled_start, \
+        leveled_finish, leveled_late_start or leveled_late_finish. level (resource_limited or \
+        time_limited) explains dates from a leveled calculation, naming the resource that held a \
+        leveled start back and the resource links behind leveled late dates. Example: {\"handle\": \"s1\", \"activity\": \"A1000\", \"field\": \"early_finish\"}."
     )]
     async fn explain(&self, Parameters(params): Parameters<ExplainParams>) -> CallToolResult {
         let ExplainParams {

@@ -110,6 +110,12 @@
           "minimum": 0,
           "type": "integer"
         },
+        "critical": {
+          "description": "Activities critical after leveling, under the project's definition,\nwith resource-aware float and the resource critical path (TF-043,\nitem 25).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "delayed": {
           "description": "Unfinished activities whose leveled start or finish is later than\ntheir plain CPM start or finish.",
           "format": "uint",
@@ -143,6 +149,32 @@
             "null"
           ]
         },
+        "resource_critical_path": {
+          "description": "The project's resource critical path: its activities on the chain of\ndriving relationships and resource links back from its leveled\nfinish, by leveled start, then Activity ID (TF-043, item 25). In a\nsummarized report, the first 25.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resource_critical_path_total": {
+          "description": "Activities on the resource critical path, listed or not.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resource_links": {
+          "description": "The resource links leveling found, each with this project's work at\none end or both, by successor, then predecessor, then resource\n(TF-043, items 22 and 24). In a summarized report, the first 25.",
+          "items": {
+            "$ref": "#/$defs/LinkEntry"
+          },
+          "type": "array"
+        },
+        "resource_links_total": {
+          "description": "Resource links, listed or not.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "summarized": {
           "description": "A summary, as the MCP schedule tool gives it: `activities` holds only\ndelayed activities, and each list, an overload's activities included,\nat most 25 entries. Absent from the command line's report, which\nlists every entry.",
           "type": "boolean"
@@ -156,7 +188,12 @@
         "overloads",
         "overloads_total",
         "calendar_warnings",
-        "calendar_warnings_total"
+        "calendar_warnings_total",
+        "resource_critical_path",
+        "resource_critical_path_total",
+        "critical",
+        "resource_links",
+        "resource_links_total"
       ],
       "type": "object"
     },
@@ -182,6 +219,36 @@
             "null"
           ]
         },
+        "leveled_critical": {
+          "description": "Critical after leveling (TF-043, item 25).",
+          "type": "boolean"
+        },
+        "leveled_late_finish": {
+          "description": "Its leveled late finish (TF-043, item 23).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "leveled_late_start": {
+          "description": "Its leveled late start: the latest it can start in the leveled\nschedule, through relationships and resource links (TF-043, item\n23).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on_resource_critical_path": {
+          "description": "On the resource critical path (TF-043, item 25).",
+          "type": "boolean"
+        },
+        "resource_aware_float_hours": {
+          "description": "How far it can slip from its leveled dates without moving the\nleveled finish, through relationships and resource links, in work\nhours on its leveling calendar (TF-043, item 23). Absent for\nfinished work.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "start": {
           "description": "Leveled start.",
           "type": "string"
@@ -191,7 +258,53 @@
         "code",
         "start",
         "finish",
-        "delayed"
+        "delayed",
+        "leveled_critical",
+        "on_resource_critical_path"
+      ],
+      "type": "object"
+    },
+    "LinkEntry": {
+      "description": "A resource link: the predecessor hands a resource on to the successor\n(TF-043, items 22 and 24).",
+      "properties": {
+        "day": {
+          "description": "The day the hand-off was found on, `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "driving": {
+          "description": "It has no slack at the leveled dates, so it drives the successor\n(TF-043, item 25).",
+          "type": "boolean"
+        },
+        "found_by": {
+          "description": "What found it: `placement`, when the resource delayed the\nsuccessor, or `float_check`, when the successor held the\npredecessor's float short.",
+          "type": "string"
+        },
+        "lag_hours": {
+          "description": "The work hours from the predecessor's leveled finish to the\nsuccessor's leveled start, on the predecessor's leveling calendar.",
+          "format": "double",
+          "type": "number"
+        },
+        "predecessor": {
+          "description": "The activity that hands the resource on; `PROJECT: CODE` for\nanother project's.",
+          "type": "string"
+        },
+        "resource": {
+          "description": "The resource's ID (`rsrc_short_name`).",
+          "type": "string"
+        },
+        "successor": {
+          "description": "The activity that takes it, named the same way.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "predecessor",
+        "successor",
+        "resource",
+        "day",
+        "lag_hours",
+        "found_by",
+        "driving"
       ],
       "type": "object"
     },

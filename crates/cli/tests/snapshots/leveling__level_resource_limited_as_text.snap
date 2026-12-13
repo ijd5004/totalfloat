@@ -7,6 +7,8 @@ Project SYN1 (1)
   finish: 2026-01-08 17:00 (was 2026-01-08 17:00)
   activities: 4, critical: 3, changed: 0, on dates or float: 0
   leveled (resource_limited): finish 2026-01-13 17:00, plain CPM finish 2026-01-08 17:00
+  resource critical path: A1, A2, A3, M1 (1 resource link)
+  critical after leveling: 4 activities
   delayed by leveling: 3 activities
     M1 start: 2026-01-08 17:00 to 2026-01-13 17:00
     A2 start: 2026-01-05 08:00 to 2026-01-08 08:00

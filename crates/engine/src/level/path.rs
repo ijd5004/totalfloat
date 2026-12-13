@@ -26,7 +26,7 @@ type Node = (usize, usize);
 pub(super) fn mark(
     units: &mut [Unit<'_, '_>],
     leveled: &[Vec<Option<Dates>>],
-    links: &[Found],
+    links: &mut [Found],
 ) -> Result<(), EngineError> {
     let driving = driving(units, leveled, links)?;
     let linked_out: Vec<Node> = links.iter().map(|l| l.predecessor).collect();
@@ -100,7 +100,7 @@ fn calendar<'c>(units: &'c [Unit<'_, '_>], (u, i): Node) -> Result<&'c WorkCalen
 fn driving(
     units: &[Unit<'_, '_>],
     leveled: &[Vec<Option<Dates>>],
-    links: &[Found],
+    links: &mut [Found],
 ) -> Result<BTreeMap<Node, Vec<Node>>, EngineError> {
     let mut places = BTreeMap::new();
     for (u, unit) in units.iter().enumerate() {
@@ -174,7 +174,8 @@ fn driving(
         };
         let calendar = calendar(units, link.predecessor)?;
         let bound = calendar.add_work(pred.finish, link.lag)?;
-        if calendar.work_between(bound, succ.start) == Minutes::ZERO {
+        link.driving = calendar.work_between(bound, succ.start) == Minutes::ZERO;
+        if link.driving {
             add(link.successor, link.predecessor);
         }
     }

@@ -39,9 +39,17 @@ fn kim_s_resource_critical_path() {
     assert_eq!(path(&r), [1, 2, 3, 7]);
     assert_eq!(critical(&r), [1, 2, 3, 7]);
     let links = &r.leveling.as_ref().unwrap().resource_links;
-    assert!(links.iter().any(|l| {
-        (l.predecessor.0, l.successor.0, l.source) == (2, 3, ResourceLinkSource::Placement)
-    }));
+    let drives: Vec<(u64, u64, ResourceLinkSource, bool)> = links
+        .iter()
+        .map(|l| (l.predecessor.0, l.successor.0, l.source, l.driving))
+        .collect();
+    assert_eq!(
+        drives,
+        [
+            (2, 3, ResourceLinkSource::Placement, true),
+            (5, 6, ResourceLinkSource::FloatCheck, false),
+        ]
+    );
     // The chain back from G's leveled start runs through the link.
     let chain: Vec<(u64, DateField)> = r
         .driving_chain(ActivityId(7), DateField::LeveledStart)

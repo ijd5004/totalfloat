@@ -456,7 +456,8 @@ async fn explain(
                             "bad-field",
                             format!("explain has no field {text}"),
                             "field is early_start, early_finish, late_start, late_finish or \
-                         total_float, or with level leveled, leveled_start or leveled_finish",
+                         total_float, or with level leveled, leveled_start, leveled_finish, \
+                         leveled_late_start or leveled_late_finish",
                         )
                     })
                 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Explanation, Rows } from "../api";
+import type { ExplainStep, Explanation, Rows } from "../api";
 import report from "./e1040.fixture.json";
 import { type Stop, because, chainsTold, days, listWords, narrate, readable, warningWords } from "./narrate";
 import { type DateFormat, showDates } from "../dates";
@@ -213,5 +213,59 @@ describe("a leveled explanation", () => {
     expect(warning && warningWords(warning)).toBe(
       "From 10 Jan 26, its work skips days its calendar Synthetic six-day week works and CREW's calendar Synthetic workweek doesn't.",
     );
+  });
+});
+
+describe("leveled late dates (TF-043, items 23 to 27)", () => {
+  const late = (field: string, date: string, cause: Record<string, unknown>) => ({
+    activity: 103,
+    code: "A2",
+    field,
+    hours_per_day: 8,
+    date,
+    text: "",
+    cause,
+  });
+  const lateFinish = late("leveled_late_finish", "2026-01-12 17:00", { kind: "project-finish" });
+  const lateStart = late("leveled_late_start", "2026-01-08 08:00", { kind: "duration", from_field: "leveled_late_finish" });
+  const FOUR = {
+    ...LEVELED,
+    chains: [
+      ...LEVELED.chains,
+      { field: "leveled_late_start", date: "2026-01-08 08:00", origin: "project-finish", total_steps: 2, steps: [lateStart, lateFinish] },
+      { field: "leveled_late_finish", date: "2026-01-12 17:00", origin: "project-finish", total_steps: 1, steps: [lateFinish] },
+    ],
+  } as unknown as Explanation;
+
+  it("tells each chain once: the finish's and the late start's", () => {
+    expect(chainsTold(FOUR)).toEqual([1, 2]);
+  });
+
+  it("names the hand-off behind a late finish", () => {
+    const step = late("leveled_late_finish", "2026-01-07 17:00", {
+      kind: "resource-link",
+      from: 104,
+      from_field: "leveled_late_start",
+      from_role: "successor",
+      resource: "CREW",
+      lag_hours: 0,
+    }) as unknown as ExplainStep;
+    expect(because(step, () => "A3")).toBe("It hands CREW on to A3, so it must finish before A3 starts.");
+  });
+
+  it("reads an open end on a leveled late date backward", () => {
+    const step = late("leveled_late_finish", "2026-01-13 17:00", { kind: "open-end" }) as unknown as ExplainStep;
+    expect(because(step, () => "")).toBe("Nothing follows it, so it can finish as late as the project does.");
+  });
+
+  it("names the day a float-check bound has no room", () => {
+    const step = late("leveled_late_start", "2026-01-06 08:00", {
+      kind: "float-check-bound",
+      resource: "CREW",
+      day: "2026-01-07",
+      using: ["A3"],
+    }) as unknown as ExplainStep;
+    expect(because(step, () => "")).toContain("over its limit");
+    expect(because(step, () => "")).toContain("when A3 is using it");
   });
 });

@@ -86,7 +86,7 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
   // The other end is a successor for late dates and for dates pushed as late as possible.
   const backward = cause.from_role
     ? cause.from_role === "successor"
-    : step.field === "late_start" || step.field === "late_finish";
+    : ["late_start", "late_finish", "leveled_late_start", "leveled_late_finish"].includes(step.field ?? "");
   const alap = cause.as_late_as_possible ? "Set as late as possible: " : "";
   // Moving to working time is how every link and date lands on a calendar;
   // it isn't news to a scheduler, so it isn't said.
@@ -158,7 +158,23 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
       const resource = cause.resource ?? "a resource";
       const using = (cause.using ?? []).map(named);
       const when = using.length > 0 ? `, when ${listWords(using)} ${using.length === 1 ? "is" : "are"} using it` : "";
-      return `It waits for resource ${resource}: starting any earlier would put ${resource} over its limit on ${readable(cause.day, false)}${when}.`;
+      const handed = (cause.handed_on_by ?? []).map(named);
+      const handedOn = handed.length > 0 ? ` ${listWords(handed)} ${handed.length === 1 ? "hands" : "hand"} it on.` : "";
+      return `It waits for resource ${resource}: starting any earlier would put ${resource} over its limit on ${readable(cause.day, false)}${when}.${handedOn}`;
+    }
+    case "resource-link": {
+      // A crew hand-off after leveling (TF-043, items 22 and 23).
+      const them = other(cause.from ?? -1);
+      const lag = lagWords(cause);
+      const resource = cause.resource ?? "a resource";
+      return `It hands ${resource} on to ${them}, so it must finish ${lag ? `${lag} ` : ""}before ${them} starts.`;
+    }
+    case "float-check-bound": {
+      // TF-043, item 24: any later and a resource has no room for it.
+      const resource = cause.resource ?? "a resource";
+      const using = (cause.using ?? []).map(named);
+      const when = using.length > 0 ? `, when ${listWords(using)} ${using.length === 1 ? "is" : "are"} using it` : "";
+      return `Starting any later would put ${resource} over its limit on ${readable(cause.day, false)}${when}.`;
     }
     case "late-start-reached": {
       const resource = cause.resource ?? "a resource";
@@ -177,6 +193,8 @@ const PHRASES: Record<string, { label: string; noun: string; ask: (code: string,
   late_finish: { label: "Must finish by", noun: "latest finish", ask: (c, d) => `Why must ${c} finish by ${d}?` },
   leveled_start: { label: "Leveled start", noun: "leveled start", ask: (c, d) => `Why does ${c} start on ${d} after leveling?` },
   leveled_finish: { label: "Leveled finish", noun: "leveled finish", ask: (c, d) => `Why does ${c} finish on ${d} after leveling?` },
+  leveled_late_start: { label: "Must start by, leveled", noun: "leveled late start", ask: (c, d) => `Why must ${c} start by ${d} after leveling?` },
+  leveled_late_finish: { label: "Must finish by, leveled", noun: "leveled late finish", ask: (c, d) => `Why must ${c} finish by ${d} after leveling?` },
 };
 
 /** A day leveling skipped because a resource's calendar doesn't work it, as the explain report gives it. */
@@ -188,17 +206,23 @@ export function warningWords(warning: CalendarWarning): string {
 }
 
 /**
- * The chains worth telling: for the leveled start and finish together, only
- * the finish's when it runs back through the start's, as it usually does, so
- * the start isn't told twice.
+ * The chains worth telling: for the leveled dates together, a chain another
+ * one runs back through is left out, so it isn't told twice. The leveled
+ * finish's usually runs through the start's, and the late start's through
+ * the late finish's.
  */
 export function chainsTold(report: Explanation): number[] {
   const all = report.chains.map((_, k) => k);
-  const [start, finish] = report.chains;
-  if (report.field !== "leveled" || !start || !finish || report.chains.length !== 2) return all;
-  const first = start.steps[0];
-  const repeated = first && finish.steps.some((step) => step.activity === first.activity && step.field === first.field && step.date === first.date);
-  return repeated ? [1] : all;
+  if (report.field !== "leveled") return all;
+  const same = (a: ExplainStep, b: ExplainStep) => a.activity === b.activity && a.field === b.field && a.date === b.date;
+  return all.filter((k) => {
+    const first = report.chains[k]?.steps[0];
+    if (!first) return true;
+    const length = report.chains[k]?.steps.length ?? 0;
+    return !report.chains.some(
+      (other, j) => j !== k && other.steps.some((step) => same(step, first)) && (other.steps.length > length || (other.steps.length === length && j > k)),
+    );
+  });
 }
 
 /**
