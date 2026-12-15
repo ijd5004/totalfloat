@@ -38,10 +38,30 @@ export interface UsagePanelProps {
   limits?: { enabled: boolean; change: (change: Change) => void };
 }
 
+/**
+ * The resource the view opens on: the first in the list with work assigned
+ * to it, so the view doesn't open on a parent resource with none of its own.
+ * The list's first when none has work, or the assignments can't be found.
+ */
+export async function openingResource(api: Api, resources: readonly UsageResource[]): Promise<string> {
+  const first = resources[0]?.short_name ?? "";
+  if (resources.length < 2) return first;
+  try {
+    // Each activity's resources, by short name, joined with ", ".
+    const answer = await api.query({ columns: "resources" });
+    const assigned = new Set(answer.rows.flatMap((row) => (row.resources ? row.resources.split(", ") : [])));
+    return resources.find((r) => assigned.has(r.short_name))?.short_name ?? first;
+  } catch {
+    return first;
+  }
+}
+
 export function UsagePanel({ api, resources, head, leveling = "off", onClose, limits }: UsagePanelProps) {
-  // What's typed in the Resource field; until something is, the list's first.
+  // What's typed in the Resource field; until something is, the one the view
+  // opened on, or the list's first while that's being found.
   const [typed, setTyped] = useState<string | null>(null);
-  const resource = typed ?? resources[0]?.short_name ?? "";
+  const [opened, setOpened] = useState<string | null>(null);
+  const resource = typed ?? opened ?? resources[0]?.short_name ?? "";
   const [by, setBy] = useState<"week" | "month">("week");
   const [report, setReport] = useState<UsageReport | null>(null);
   const [refused, setRefused] = useState<{ message: string; hint: string } | null>(null);
@@ -89,6 +109,7 @@ export function UsagePanel({ api, resources, head, leveling = "off", onClose, li
         asked.current++;
         active.current = null;
         setTyped(null);
+        setOpened(null);
         setReport(null);
         setRefused(null);
         setLoading(false);
@@ -101,14 +122,27 @@ export function UsagePanel({ api, resources, head, leveling = "off", onClose, li
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [head, leveling]);
 
-  // Opening the view shows the resource in the box, as does a list that
-  // arrives after it opened or a new schedule that starts the panel over.
+  // Opening the view finds the first resource with work, as does a list
+  // that arrives after it opened or a new schedule that starts the panel over.
   useEffect(() => {
-    const first = resources[0]?.short_name;
-    if (!active.current && typed === null && first) void show(first, by);
-    // Only the list, or the field emptied by a new schedule, shows the first again.
+    if (active.current || typed !== null || resources.length === 0) return;
+    let current = true;
+    void openingResource(api, resources).then((name) => {
+      // Not if something was typed or shown while it was found.
+      if (current && !active.current) setOpened(name);
+    });
+    return () => {
+      current = false;
+    };
+    // Only the list, or the field emptied by a new schedule, opens again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resources, typed]);
+
+  // ...and shows it, by the period and leveling chosen by then.
+  useEffect(() => {
+    if (opened !== null && !active.current && typed === null) void show(opened, by);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
