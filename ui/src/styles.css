@@ -3281,13 +3281,33 @@ button.why-row:focus-visible {
 .capacity-bar.over {
   fill: var(--critical, #c0392b);
 }
+/* The limit, dashed as the Resources view draws it. */
 .capacity-supply {
   stroke: var(--text, #222);
   stroke-width: 1.5;
+  stroke-dasharray: 4 2;
+}
+.capacity-axis {
+  stroke: var(--line);
 }
 .capacity-peak {
   font-size: 11px;
   padding: 0 8px;
+}
+.capacity-legend {
+  margin: 4px 8px;
+  font-size: 11px;
+}
+.usage-key.capacity-demand-key {
+  background: var(--accent, #4a7bd0);
+  opacity: 0.6;
+}
+.usage-key.capacity-over-key {
+  background: var(--critical, #c0392b);
+  opacity: 0.6;
+}
+.capacity-table {
+  margin: 4px 8px;
 }
 
 /* The resource usage view. */

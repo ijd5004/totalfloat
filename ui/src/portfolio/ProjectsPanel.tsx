@@ -7,12 +7,15 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { type Api, type CapacityReport, type PortfolioReport, failure } from "../api";
-import { amount, barsOf } from "./capacity";
+import { amount, barsOf, supplyPath, topOf } from "./capacity";
 import { dateText } from "../dates";
 import { counted } from "../words";
 
 const WIDTH = 320;
 const HEIGHT = 100;
+/** Room for the value axis on the left, and for its top label above the plot. */
+const AXIS = 40;
+const ABOVE = 6;
 
 type Figures = PortfolioReport["nodes"][number]["totals"];
 
@@ -103,6 +106,7 @@ export function ProjectsPanel({
   );
   const line = lines.find((l) => l.short_name === resource) ?? lines[0] ?? null;
   const bars = useMemo(() => (line ? barsOf(line, WIDTH, HEIGHT) : []), [line]);
+  const top = line ? topOf(line) : 0;
 
   const open = async (file: string) => {
     setOpening(file);
@@ -198,26 +202,65 @@ export function ProjectsPanel({
           <svg
             className="capacity-chart"
             role="img"
-            aria-label={`${line.short_name}: demand by ${capacity?.by ?? by} against supply, over in ${line.periods_over} periods`}
-            viewBox={`0 0 ${WIDTH} ${HEIGHT + 14}`}
-            width={WIDTH}
-            height={HEIGHT + 14}
+            aria-label={`${line.short_name}: demand by ${capacity?.by ?? by} against supply, over in ${line.periods_over} periods, up to ${amount(top)} ${line.unit}`}
+            viewBox={`0 0 ${AXIS + WIDTH} ${ABOVE + HEIGHT + 14}`}
+            width={AXIS + WIDTH}
+            height={ABOVE + HEIGHT + 14}
           >
-            {bars.map((b) => (
-              <g key={b.start}>
-                <rect className={b.over ? "capacity-bar over" : "capacity-bar"} x={b.x} y={b.y} width={b.width} height={HEIGHT - b.y}>
+            <g transform={`translate(${AXIS} ${ABOVE})`}>
+              {/* The value axis: nought, half and the top, in the resource's unit. */}
+              <line className="capacity-axis" x1={0} x2={0} y1={0} y2={HEIGHT} />
+              {[top, top / 2, 0].map((value, k) => (
+                <text key={k} className="risk-axis" x={-4} y={HEIGHT - (top > 0 ? (value / top) * HEIGHT : 0) + 3} textAnchor="end">
+                  {value === 0 ? "0" : amount(value)}
+                </text>
+              ))}
+              {bars.map((b) => (
+                <rect key={b.start} className={b.over ? "capacity-bar over" : "capacity-bar"} x={b.x} y={b.y} width={b.width} height={HEIGHT - b.y}>
                   <title>{`${dateText(b.start)}: ${amount(b.demand)} ${line.unit} against ${b.supply == null ? "no limit" : amount(b.supply)}`}</title>
                 </rect>
-                {b.supplyY != null && <line className="capacity-supply" x1={b.x} x2={b.x + b.width + 1} y1={b.supplyY} y2={b.supplyY} />}
-              </g>
-            ))}
-            <text x={0} y={HEIGHT + 12} className="risk-axis">
-              {dateText(bars[0]?.start)}
-            </text>
-            <text x={WIDTH} y={HEIGHT + 12} className="risk-axis" textAnchor="end">
-              {dateText(bars[bars.length - 1]?.start)}
-            </text>
+              ))}
+              <path className="capacity-supply" d={supplyPath(bars, WIDTH)} fill="none" />
+              <text x={0} y={HEIGHT + 12} className="risk-axis">
+                {dateText(bars[0]?.start)}
+              </text>
+              <text x={WIDTH} y={HEIGHT + 12} className="risk-axis" textAnchor="end">
+                {dateText(bars[bars.length - 1]?.start)}
+              </text>
+            </g>
           </svg>
+          <p className="capacity-legend">
+            <span className="usage-key capacity-demand-key" /> Demand, {line.unit}
+            {bars.some((b) => b.supply != null) ? (
+              <>
+                {" "}
+                <span className="usage-key usage-limit-key" /> Limit <span className="usage-key capacity-over-key" /> Over the limit
+              </>
+            ) : (
+              " · no limit"
+            )}
+          </p>
+          <table className="usage-table capacity-table" aria-label={`${line.short_name}'s demand by ${capacity?.by ?? by}, in ${line.unit}`}>
+            <thead>
+              <tr>
+                <th scope="col">{(capacity?.by ?? by) === "week" ? "Week of" : "Month"}</th>
+                <th scope="col">Demand</th>
+                <th scope="col">Limit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bars.map((b) => (
+                <tr key={b.start} className={b.over ? "usage-over" : undefined}>
+                  <th scope="row">{dateText(b.start)}</th>
+                  <td>{amount(b.demand)}</td>
+                  <td>
+                    {b.supply == null ? "none" : amount(b.supply)}
+                    {b.over && <span className="usage-flag"> over</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           {line.peak && (
             <p className="capacity-peak">
               Worst: the {capacity?.by ?? by} of {dateText(line.peak.start)}, {amount(line.peak.demand)} {line.unit} against {amount(line.peak.supply)}

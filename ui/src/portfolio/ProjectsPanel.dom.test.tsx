@@ -13,7 +13,7 @@ const PORTFOLIO = golden["portfolio-show-1"];
 const CAPACITY = golden["portfolio-capacity-1"];
 
 /** A server answering the golden portfolio and capacity, recording requests. */
-function serving(portfolio: typeof PORTFOLIO = PORTFOLIO): { api: Api; asked: string[]; opened: unknown[] } {
+function serving(portfolio: typeof PORTFOLIO = PORTFOLIO, capacity: typeof CAPACITY = CAPACITY): { api: Api; asked: string[]; opened: unknown[] } {
   const asked: string[] = [];
   const opened: unknown[] = [];
   const api = new Api("token", (url, init) => {
@@ -22,7 +22,7 @@ function serving(portfolio: typeof PORTFOLIO = PORTFOLIO): { api: Api; asked: st
       opened.push(JSON.parse(String(init?.body ?? "null")));
       return Promise.resolve(new Response(JSON.stringify(golden["summary-1"]), { status: 200 }));
     }
-    const body = String(url).includes("/capacity") ? CAPACITY : portfolio;
+    const body = String(url).includes("/capacity") ? capacity : portfolio;
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
   });
   return { api, asked, opened };
@@ -96,6 +96,42 @@ describe("the Projects view", () => {
     expect(chart.querySelectorAll(".capacity-bar").length).toBe(CAPACITY.resources[0]?.periods.length);
     fireEvent.change(screen.getByLabelText("By"), { target: { value: "week" } });
     await waitFor(() => expect(asked.some((u) => u.includes("by=week"))).toBe(true));
+  });
+
+  it("gives each period's demand and the limit, on the chart and in a table a screen reader can read", async () => {
+    const { api } = serving();
+    render(<ProjectsPanel api={api} shown={null} onOpened={() => {}} onClose={() => {}} />);
+    // The golden CREW: 16, 24, 60 and 60 hours by week against a limit of 40.
+    const chart = await screen.findByRole("img", { name: "CREW: demand by week against supply, over in 2 periods, up to 60 hours" });
+    // A value axis from nought to the top.
+    expect([...chart.querySelectorAll("text")].map((t) => t.textContent).slice(0, 3)).toEqual(["60", "30", "0"]);
+    // The limit as a dashed line across every period.
+    expect(chart.querySelector(".capacity-supply")?.getAttribute("d")).toMatch(/^M0 [\d.]+ H80 V[\d.]+ H160 V[\d.]+ H240 V[\d.]+ H320$/);
+    expect(screen.getByText(/Demand, hours/).textContent).toContain("Limit");
+    const table = screen.getByRole("table", { name: "CREW's demand by week, in hours" });
+    expect([...table.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent))).toEqual([
+      ["29 Dec 25", "16", "40"],
+      ["05 Jan 26", "24", "40"],
+      ["12 Jan 26", "60", "40 over"],
+      ["19 Jan 26", "60", "40 over"],
+    ]);
+  });
+
+  it("says when a resource has no limit, and draws none", async () => {
+    const [crew] = CAPACITY.resources;
+    if (!crew) throw new Error("the golden capacity has no resource");
+    const free = { ...crew, peak: null, periods_over: 0, periods: crew.periods.map((p) => ({ ...p, supply: null, over: false })) };
+    const { api } = serving(PORTFOLIO, { ...CAPACITY, resources: [free] } as typeof CAPACITY);
+    render(<ProjectsPanel api={api} shown={null} onOpened={() => {}} onClose={() => {}} />);
+    const chart = await screen.findByRole("img", { name: /up to 60 hours/ });
+    expect(chart.querySelector(".capacity-supply")?.getAttribute("d")).toBe("");
+    expect(screen.getByText(/Demand, hours/).textContent).toContain("no limit");
+    expect([...screen.getByRole("table", { name: /demand by week/ }).querySelectorAll("tbody td:last-child")].map((c) => c.textContent)).toEqual([
+      "none",
+      "none",
+      "none",
+      "none",
+    ]);
   });
 
   it("marks only the file shown, not one whose name ends the same", () => {
