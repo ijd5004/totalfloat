@@ -35,7 +35,7 @@ async function settle() {
 }
 
 /** The section over a server that answers with `plain`, or `ranked` when asked to rank. */
-async function section(plain: Attribution = attribution(), ranked: Attribution = attribution(true)) {
+async function section(plain: Attribution = attribution(), ranked: Attribution = attribution(true), rows = sample()) {
   const asked: string[] = [];
   const fetcher: typeof fetch = (input) => {
     const url = String(input);
@@ -53,7 +53,7 @@ async function section(plain: Attribution = attribution(), ranked: Attribution =
       open={open}
       onToggle={() => {}}
       expandAll={expandAll}
-      rows={sample()}
+      rows={rows}
       summary={SUMMARY}
       view={view}
       say={() => {}}
@@ -91,7 +91,8 @@ describe("why the finish moved", () => {
     const edits = (k: number) => rows[k]?.querySelector(".why-edits")?.textContent;
     // Hours, as the sample rows don't say how long a day is.
     // The finish moved by the steps and the residual together, between the dates a screen reader hears.
-    expect(effect(0)).toBe("24 h later");
+    // The finish says it's in working time, as Compare's summary above it gives calendar days.
+    expect(effect(0)).toBe("24 working hours later");
     expect(rows[0]?.querySelector(".visually-hidden")).toBeTruthy();
     expect([effect(1), edits(1)]).toEqual(["8 h later", "2 edits"]);
     expect([effect(2), edits(2)]).toEqual(["8 h earlier", "1 edit"]);
@@ -106,6 +107,17 @@ describe("why the finish moved", () => {
     // Only steps with edits open.
     expect(within(must(rows[4])).queryByRole("button")).toBeNull();
     expect(within(must(rows[1])).getByRole("button").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("gives the finish's movement in working days, so it can't be read as the summary's calendar days", async () => {
+    // Every activity of the project works 8-hour days.
+    const { show } = await section(attribution(), attribution(true), { ...sample(), hours_per_day: [8, 8, 8] });
+    await show(true);
+    const rows = within(screen.getByLabelText("Steps for rel-fs-positive")).getAllByRole("listitem");
+    const effect = (k: number) => rows[k]?.querySelector(".why-effect")?.textContent;
+    expect(effect(0)).toBe("3 working days later");
+    // The steps under it are in the same days.
+    expect(effect(1)).toBe("1 day later");
   });
 
   it("names the two finishes over the scale, once when they're the same", async () => {
