@@ -8,7 +8,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 
 import { type Api, type TrendReport, failure } from "../api";
-import { hours } from "../grid/columns";
+import { hours, unitsShown } from "../grid/columns";
 import { type ProjectTrend, chartOf } from "./chart";
 
 const WIDTH = 560;
@@ -45,6 +45,7 @@ export function TrendPanel({
   memory,
   onClose,
   onCompare,
+  dayOf = () => null,
 }: {
   api: Api;
   /** The store or file shown: milestones chosen for another are put away. */
@@ -55,6 +56,8 @@ export function TrendPanel({
   onClose: () => void;
   /** Opens History's Compare from one changeset to another. */
   onCompare: (from: string, to: string) => void;
+  /** A project's working day in hours, by its code, to show float in days; null where it isn't known. */
+  dayOf?: (code: string) => number | null;
 }) {
   const [milestones, setMilestones] = useState<string[]>(() => {
     if (memory.location !== location) Object.assign(memory, { location, milestones: [] });
@@ -149,7 +152,7 @@ export function TrendPanel({
         </label>
       )}
       {report && !project && <p className="muted">No project has stored results to follow.</p>}
-      {project && <Trend project={project} milestones={milestones} onCompare={onCompare} />}
+      {project && <Trend project={project} milestones={milestones} onCompare={onCompare} perDay={dayOf(project.code)} />}
       {report?.warnings.map((warning) => (
         <p key={warning} className="muted">
           {warning}
@@ -163,12 +166,17 @@ function Trend({
   project,
   milestones,
   onCompare,
+  perDay,
 }: {
   project: ProjectTrend;
   milestones: string[];
   onCompare: (from: string, to: string) => void;
+  perDay: number | null;
 }) {
   const chart = chartOf(project, milestones, WIDTH, HEIGHT);
+  // Float in the units the app shows: in days where the project's working day is known, otherwise in hours.
+  const day = unitsShown() === "days" ? perDay : null;
+  const floatText = (value: number | null | undefined) => (value === null || value === undefined ? "" : hours(day ? value / day : value));
   const points = project.points;
   /** Compare a point with the one before it, where both are changesets. */
   const comparable = (index: number) => {
@@ -271,7 +279,7 @@ function Trend({
             <th>Finish</th>
             <th>Movement (days)</th>
             <th>Critical</th>
-            <th>Lowest float (h)</th>
+            <th>{day ? "Lowest float (days)" : "Lowest float (h)"}</th>
             <th>Negative float</th>
             {milestones.map((code) => (
               <th key={code}>{code}</th>
@@ -290,7 +298,7 @@ function Trend({
                 <td>{point.finish ?? ""}</td>
                 <td>{days(point.finish_moved_days)}</td>
                 <td>{point.critical ?? ""}</td>
-                <td>{hours(point.lowest_float_hours)}</td>
+                <td>{floatText(point.lowest_float_hours)}</td>
                 <td>{point.negative_float ?? ""}</td>
                 {milestones.map((code) => (
                   <td key={code}>{point.milestones.find((m) => m.code === code)?.date ?? ""}</td>
