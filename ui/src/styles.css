@@ -1523,10 +1523,6 @@ kbd {
   stroke: var(--accent);
   stroke-width: 2;
 }
-.gantt-drag-tip {
-  pointer-events: none;
-}
-
 .gantt-tip {
   position: absolute;
   z-index: 3;
@@ -1542,7 +1538,8 @@ kbd {
   pointer-events: none;
 }
 /* Fixed to the window so the pane's frame doesn't cut it off; Gantt.tsx places it inside the window. */
-.gantt-hover-tip {
+.gantt-hover-tip,
+.gantt-drag-tip {
   position: fixed;
   z-index: 10;
 }

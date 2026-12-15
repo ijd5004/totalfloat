@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { sample } from "../edit/fixture";
 import { DEFAULT_ARRANGEMENT, arrange, buildModel } from "../grid/model";
 import { View } from "../view";
-import { Gantt, dragWords, handOffText, hoverText, linkText, pick, placeTip, spanShown } from "./Gantt";
+import { Gantt, dragTip, dragWords, handOffText, hoverText, linkText, pick, placeTip, spanShown } from "./Gantt";
 import { type ZoomChoice, minutesOf, timesOf } from "./time";
 import { DEFAULT_DATES, showDates } from "../dates";
 
@@ -214,6 +214,22 @@ describe("the Gantt", () => {
       }
       Object.assign(window, { innerWidth: saved.innerWidth, innerHeight: saved.innerHeight });
     }
+  });
+
+  it("places a drag's tooltip in the window, past the chart's frame and kept inside the window's edge", () => {
+    const size = { width: 300, height: 44 };
+    // A 200 px chart from x 300 to 500, the inspector to its right. Near the chart's right edge the
+    // tooltip opens left of the pointer, over the grid, all of it in the window.
+    const right = { x: 190, y: 20, width: 200, height: 356, client: { x: 490, y: 64 } };
+    expect(dragTip(right, size, { width: 1000, height: 800 })).toEqual({ left: 178, top: 76 });
+    // In the chart's left half it opens right, over the inspector.
+    const left = { x: 10, y: 20, width: 200, height: 356, client: { x: 310, y: 64 } };
+    expect(dragTip(left, size, { width: 1000, height: 800 })).toEqual({ left: 322, top: 76 });
+    // Where the window's right edge leaves no room on that side, it opens left instead.
+    const wide = { x: 100, y: 20, width: 400, height: 356, client: { x: 400, y: 64 } };
+    expect(dragTip(wide, size, { width: 700, height: 800 })).toEqual({ left: 88, top: 76 });
+    // With room on neither side, it is pushed back inside the window's right edge.
+    expect(dragTip(left, size, { width: 560, height: 800 })).toEqual({ left: 256, top: 76 });
   });
 
   it("places a tooltip on the side asked, the other side when that runs off the window, and inside it otherwise", () => {
