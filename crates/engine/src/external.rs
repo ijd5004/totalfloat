@@ -12,6 +12,19 @@ use totalfloat_model::{
     Relationship, RelationshipId, Schedule, ScheduleOptions,
 };
 
+/// Whether `candidate`, from relationship `id`, gives the same dates as
+/// `best`, which relationship `winner` set, with a lower ID.
+fn same_dates_lower_id(
+    candidate: &Dates,
+    best: &Dates,
+    id: RelationshipId,
+    winner: Option<RelationshipId>,
+) -> bool {
+    candidate.start == best.start
+        && candidate.finish == best.finish
+        && winner.is_some_and(|w| id < w)
+}
+
 /// Whether a link's other end stands in with a date, or the link is one the
 /// engine can't honor. These have no evidence, so they're refused, not guessed.
 fn check(
@@ -203,8 +216,15 @@ impl Context<'_> {
         Ok((date, field))
     }
 
-    /// Holds back work that hasn't started.
-    pub(super) fn early_external(&self, i: usize, mut best: Dates) -> Result<Dates, EngineError> {
+    /// Holds back work that hasn't started. `winner` is the relationship in
+    /// the project that set `best`, if one did: a link from another project
+    /// with a lower ID and the same dates takes its place (TF-014, item 11).
+    pub(super) fn early_external(
+        &self,
+        i: usize,
+        mut best: Dates,
+        mut winner: Option<RelationshipId>,
+    ) -> Result<Dates, EngineError> {
         let a = self.graph.activities[i];
         if a.status != ActivityStatus::NotStarted {
             return Ok(best);
@@ -214,6 +234,7 @@ impl Context<'_> {
             let candidate = self.forward(i, date, false, cause)?;
             if later(&candidate, &best) {
                 best = candidate;
+                winner = None;
             }
         }
         for &edge in self.graph.external_to.get(&a.id).into_iter().flatten() {
@@ -229,8 +250,9 @@ impl Context<'_> {
             let lag_calendar = self.options.lag_calendar;
             let cause = relationship(edge, edge.lag, true, from_date, lag_calendar);
             let candidate = self.forward(i, bound, ends(edge.kind).1, cause)?;
-            if later(&candidate, &best) {
+            if later(&candidate, &best) || same_dates_lower_id(&candidate, &best, edge.id, winner) {
                 best = candidate;
+                winner = Some(edge.id);
             }
         }
         Ok(best)
@@ -286,12 +308,24 @@ impl Context<'_> {
         Ok(free_float)
     }
 
-    /// Limits late dates on work that hasn't finished.
-    pub(super) fn late_external(&self, i: usize, best: Dates) -> Result<Dates, EngineError> {
+    /// Limits late dates on work that hasn't finished. `winner` is the
+    /// relationship in the project that set `best`, if one did: a link to
+    /// another project with a lower ID and the same dates takes its place
+    /// (TF-014, item 11).
+    pub(super) fn late_external(
+        &self,
+        i: usize,
+        best: Dates,
+        winner: Option<RelationshipId>,
+    ) -> Result<Dates, EngineError> {
+        let before = best.start;
         let mut best = self.late_external_date(i, best)?;
-        for (_, candidate) in self.late_external_links(i)? {
-            if candidate.start < best.start {
+        // The external date replaces only an earlier start.
+        let mut winner = winner.filter(|_| best.start == before);
+        for (id, candidate) in self.late_external_links(i)? {
+            if candidate.start < best.start || same_dates_lower_id(&candidate, &best, id, winner) {
                 best = candidate;
+                winner = Some(id);
             }
         }
         Ok(best)
