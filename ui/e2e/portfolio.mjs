@@ -109,13 +109,13 @@ try {
     return answer.json();
   })()`);
   const chosen = capacity.resources.find((r) => r.short_name === evaluate('document.querySelector(".capacity-controls select[aria-label=Resource]").value'));
-  const amount = (n) => (Math.abs(n) >= 10 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1));
+  const units = (n) => (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const table = evaluate('[...document.querySelectorAll(".capacity-table tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent))');
   check(
     "by week, the table gives each week's demand and limit as the server does",
     !!chosen &&
       table.length === chosen.periods.length &&
-      chosen.periods.every((p, k) => table[k]?.[1] === amount(p.demand) && table[k]?.[2] === `${p.supply == null ? "none" : amount(p.supply)}${p.over ? " over" : ""}`),
+      chosen.periods.every((p, k) => table[k]?.[1] === units(p.demand) && table[k]?.[2] === `${p.supply == null ? "none" : units(p.supply)}${p.over ? " over" : ""}`),
     table,
   );
   check("and the limit is drawn as a line", evaluate('(document.querySelector(".capacity-chart .capacity-supply")?.getAttribute("d") ?? "") !== ""'));

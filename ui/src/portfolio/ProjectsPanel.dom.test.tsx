@@ -117,6 +117,16 @@ describe("the Projects view", () => {
     ]);
   });
 
+  it("gives a period's hours to two places, so one just over its limit reads so", async () => {
+    const [crew] = CAPACITY.resources;
+    if (!crew) throw new Error("the golden capacity has no resource");
+    const close = { ...crew, periods: [{ start: "2026-01-05", demand: 40.25, supply: 40, over: true }] };
+    const { api } = serving(PORTFOLIO, { ...CAPACITY, resources: [close] } as typeof CAPACITY);
+    render(<ProjectsPanel api={api} shown={null} onOpened={() => {}} onClose={() => {}} />);
+    const table = await screen.findByRole("table", { name: /demand by week/ });
+    expect([...table.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent))).toEqual([["05 Jan 26", "40.25", "40 over"]]);
+  });
+
   it("says when a resource has no limit, and draws none", async () => {
     const [crew] = CAPACITY.resources;
     if (!crew) throw new Error("the golden capacity has no resource");

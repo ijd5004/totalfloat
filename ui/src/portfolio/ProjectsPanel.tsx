@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type Api, type CapacityReport, type PortfolioReport, failure } from "../api";
 import { amount, barsOf, supplyPath, topOf } from "./capacity";
+import { units } from "../usage/chart";
 import { dateText } from "../dates";
 import { counted } from "../words";
 
@@ -217,7 +218,7 @@ export function ProjectsPanel({
               ))}
               {bars.map((b) => (
                 <rect key={b.start} className={b.over ? "capacity-bar over" : "capacity-bar"} x={b.x} y={b.y} width={b.width} height={HEIGHT - b.y}>
-                  <title>{`${dateText(b.start)}: ${amount(b.demand)} ${line.unit} against ${b.supply == null ? "no limit" : amount(b.supply)}`}</title>
+                  <title>{`${dateText(b.start)}: ${units(b.demand)} ${line.unit} against ${b.supply == null ? "no limit" : units(b.supply)}`}</title>
                 </rect>
               ))}
               <path className="capacity-supply" d={supplyPath(bars, WIDTH)} fill="none" />
@@ -252,9 +253,10 @@ export function ProjectsPanel({
               {bars.map((b) => (
                 <tr key={b.start} className={b.over ? "usage-over" : undefined}>
                   <th scope="row">{dateText(b.start)}</th>
-                  <td>{amount(b.demand)}</td>
+                  {/* To two places, as the server gives them, so a period just over its limit reads so. */}
+                  <td>{units(b.demand)}</td>
                   <td>
-                    {b.supply == null ? "none" : amount(b.supply)}
+                    {b.supply == null ? "none" : units(b.supply)}
                     {b.over && <span className="usage-flag"> over</span>}
                   </td>
                 </tr>
