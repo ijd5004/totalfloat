@@ -6,6 +6,10 @@
 
 > **Status: v0.1, an early release.** It's usable on real schedules, but read the [limitations](docs/guide/limitations.md) before relying on its dates. See the [changelog](CHANGELOG.md).
 
+A two-and-a-half-minute tour, with sound:
+
+https://github.com/user-attachments/assets/cba8957c-a8c3-410e-bd7f-9abfbbb32b6b
+
 ## Why
 
 Large, complex projects (construction, energy, infrastructure, defense) are planned with critical path method (CPM) schedules, usually kept in commercial desktop tools such as Oracle Primavera P6 and Microsoft Project. Contracts call for schedule files in those formats, and the people who review, update and argue over them need to see why every date is what it is.
