@@ -13,7 +13,7 @@ How a relationship to an activity in another project, or an external date standi
 7. In the backward pass, links out follow the local link rules: a finished successor limits nothing, progress override drops a broken link (TF-022), and a link measured from a started activity's actual start doesn't limit it (TF-021).
 8. Finished work reads no external date and no link to another project.
 9. Free float counts a successor in another project, read through its stored early date less the lag. An activity with a successor in another project, or with an external late finish, isn't an open end (TF-026).
-10. Links to other projects take no part in tracing driving links within the project. A date they set records the link as its cause, and the trace ends there.
+10. Links to other projects take no part in tracing driving links within the project. A date they set records the link as its cause, and the trace ends there. Where a link to another project and a relationship within the project give the same dates, the lower relationship ID is the cause, as TF-014, item 11, gives among relationships.
 11. These are refused, because nothing settles them:
     - a link whose other end isn't in the file, with no external date to stand in for it;
     - a link whose other end has no stored dates, when the projects aren't scheduled together (TF-031);

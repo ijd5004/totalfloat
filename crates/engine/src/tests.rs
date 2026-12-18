@@ -1565,6 +1565,79 @@ fn a_link_to_another_project_limits_late_dates_through_its_stored_dates() {
     ));
 }
 
+/// Gives the link `external_edge` adds the ID `id`.
+fn renumber_external_edge(s: &mut Schedule, id: u64) {
+    let mut link = s.relationships.remove(&RelationshipId(50)).unwrap();
+    link.id = RelationshipId(id);
+    s.relationships.insert(link.id, link);
+}
+
+/// TF-014, item 11, with TF-030: a link from another project and a link
+/// inside the project that give the same early dates record the lower ID.
+#[test]
+fn equal_links_into_work_record_the_lowest_id_across_projects() {
+    // Project 2's activity 9 finishes 12:00, as A2 does.
+    let mut s = network(&[60, 240]);
+    external_edge(&mut s, 9, 1, RelationshipType::FinishToStart, 0);
+    renumber_external_edge(&mut s, 1);
+    edge(&mut s, 5, 2, 1, RelationshipType::FinishToStart, 0);
+    let r = with_other(&s, other_project());
+    let a = activity(&r, 1);
+    assert_eq!(a.values.early_start, Some(at("2026-01-05 12:00")));
+    assert!(matches!(
+        a.provenance[&DateField::EarlyStart],
+        DateProvenance::Relationship {
+            from: ActivityId(9),
+            ..
+        }
+    ));
+}
+
+/// TF-014, item 11, with TF-030: a link to another project and a link
+/// inside the project that give the same late dates record the lower ID.
+#[test]
+fn equal_links_out_of_work_record_the_lowest_id_across_projects() {
+    // Project 2's activity 9 has its late start at 10:00, when A2, and so
+    // the project, finishes.
+    let mut s = network(&[60, 120]);
+    s.project.options.float_from_project_finish = true;
+    external_edge(&mut s, 1, 9, RelationshipType::FinishToStart, 0);
+    renumber_external_edge(&mut s, 1);
+    edge(&mut s, 5, 1, 2, RelationshipType::FinishToFinish, 0);
+    let r = with_other(&s, other_project());
+    let a = activity(&r, 1);
+    assert_eq!(a.values.late_finish, Some(at("2026-01-05 10:00")));
+    assert!(matches!(
+        a.provenance[&DateField::LateFinish].driver(),
+        DateProvenance::Relationship {
+            from: ActivityId(9),
+            ..
+        }
+    ));
+}
+
+/// TF-014, item 11: a link to another project that ties with the project's
+/// end leaves the late dates as the end gives them.
+#[test]
+fn a_link_to_another_project_tied_with_the_end_keeps_its_dates() {
+    // A1 works eight hours on a weekday calendar. The opened projects
+    // finish Monday 08:00, where activity 9's late start is too.
+    let mut s = network(&[480]);
+    s.calendars
+        .insert(CalendarId(1), calendar(1, &[1, 2, 3, 4, 5], 480, 960));
+    s.project.options.float_from_project_finish = false;
+    external_edge(&mut s, 1, 9, RelationshipType::FinishToStart, 0);
+    let mut other = other_project();
+    let a = other.activities.get_mut(&ActivityId(9)).unwrap();
+    a.stored.early_finish = Some(at("2026-01-12 08:00"));
+    a.stored.late_start = Some(at("2026-01-12 08:00"));
+    let r = with_other(&s, other);
+    assert_eq!(
+        activity(&r, 1).values.late_finish,
+        Some(at("2026-01-12 08:00"))
+    );
+}
+
 #[test]
 fn an_external_date_stands_in_for_a_project_not_loaded() {
     let mut s = network(&[60]);
