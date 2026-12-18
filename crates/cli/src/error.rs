@@ -84,7 +84,13 @@ pub fn report(error: &CliError, json: bool) {
     } else {
         eprintln!("error[{}]: {}", error.code, error.message);
         match error.problems.as_slice() {
-            [one] if one.code == error.code && one.message == error.message => {
+            // The one problem says what the error says, perhaps after the
+            // command's own words, such as a changeset a merge can't replay.
+            [one]
+                if one.code == error.code
+                    && error.message.ends_with(&one.message)
+                    && (one.message == error.message || one.hint == error.hint) =>
+            {
                 eprintln!("  from: {}", one.source);
             }
             several => {

@@ -1,0 +1,10 @@
+---
+source: crates/cli/tests/history.rs
+expression: stderr
+---
+error[merge-conflict]: side can't be merged as it stands, so nothing was recorded
+  changeset a675664016: a675664016 is an import, which holds a whole file rather than edits
+    hint: only edits can be merged; bring the other branch's file in with `history import`
+  changeset 8f819a7a6b: 8f819a7a6b is an import, which holds a whole file rather than edits
+    hint: only edits can be merged; bring the other branch's file in with `history import`
+  hint: each problem says what clashes

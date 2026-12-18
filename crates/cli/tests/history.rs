@@ -950,6 +950,68 @@ fn a_branch_holding_an_import_can_t_be_merged() {
 }
 
 #[test]
+fn a_merge_lists_each_changeset_it_can_t_replay() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = started(directory.path());
+    let store = store.to_str().unwrap();
+    run(&["history", "branch", store, "side"]);
+    run(&["edit", store, "--duration", "A1=3d"]);
+    run(&["history", "switch", store, "side"]);
+    for (n, name) in [(1, "A2=From P6"), (2, "A2=From P6 again")] {
+        let update = directory.path().join(format!("update-{n}.xer"));
+        let update = update.to_str().unwrap();
+        run(&["edit", FIXTURE, "--name", name, "-o", update]);
+        let (code, _, stderr) = run(&["history", "import", store, update]);
+        assert_eq!(code, Some(0), "{stderr}");
+    }
+    run(&["history", "switch", store, "main"]);
+    let (code, _, stderr) = run(&["history", "merge", store, "side"]);
+    assert_eq!(code, Some(1));
+    insta::assert_snapshot!("history_merge_two_imports_human", stderr);
+}
+
+#[test]
+fn a_merge_says_once_that_a_later_version_recorded_an_edit() {
+    use totalfloat_store::{AuthorKind, Kind, Moving, NewChangeset, RefKind, State, Store};
+    let directory = tempfile::tempdir().unwrap();
+    let path = started(directory.path());
+    let store = path.to_str().unwrap();
+    run(&["history", "branch", store, "side"]);
+    run(&["edit", store, "--duration", "A1=3d"]);
+    // The side branch holds an edit TotalFloat 999.0.0 recorded, of a kind
+    // this version doesn't have.
+    let mut opened = Store::open(&path).unwrap();
+    let tip = opened.resolve("side").unwrap();
+    let start = opened.changeset(&tip).unwrap();
+    let later = NewChangeset {
+        parent: Some(tip.clone()),
+        second_parent: None,
+        kind: Kind::Edit,
+        state: State::Accepted,
+        author: "Pat".into(),
+        author_kind: AuthorKind::Human,
+        message: "new crew".into(),
+        created: "2026-11-02T10:00:00Z".into(),
+        tool_version: "999.0.0".into(),
+        commands: r#"{"schema": "totalfloat.command/1", "edits": [{"op": "from_a_later_version", "activity": "A1"}]}"#.into(),
+        skipped: "[]".into(),
+        report: "{}".into(),
+        snapshot: opened.blob(&start.snapshot).unwrap(),
+    };
+    let moving = Moving {
+        name: "side",
+        kind: RefKind::Branch,
+        expected: Some(&tip),
+    };
+    opened.record(&later, Some(moving)).unwrap();
+    drop(opened);
+    let (code, _, stderr) = run(&["history", "merge", store, "side"]);
+    assert_eq!(code, Some(1));
+    let stderr = stderr.replace(env!("CARGO_PKG_VERSION"), "<version>");
+    insta::assert_snapshot!("history_merge_newer_changeset_human", stderr);
+}
+
+#[test]
 fn merge_conflicts_cover_deletes_and_repeats() {
     let directory = tempfile::tempdir().unwrap();
     let store = started(directory.path());
