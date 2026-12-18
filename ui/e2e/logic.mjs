@@ -6,7 +6,8 @@
 //   - changing that link's type to SS and its lag to 2d sends one change_link;
 //     removing it sends one remove_link;
 //   - dragging from one bar's finish to another's start adds FS, and from a
-//     start to a start adds SS, the tooltip naming each before release;
+//     start to a start adds SS, the tooltip naming each before release, all
+//     of it inside the window;
 //   - a link that closes a loop is refused, naming the loop's activities;
 //   - each change is a changeset in the history, by a person.
 //
@@ -133,10 +134,12 @@ function drag(from, to, { cancel = false, shot = null } = {}) {
   cli("run-code", `async (page) => { await page.mouse.move(${a.x}, ${a.y}); await page.mouse.down(); await page.mouse.move(${(a.x + b.x) / 2}, ${(a.y + b.y) / 2}, { steps: 4 }); await page.mouse.move(${b.x}, ${b.y}, { steps: 4 }); }`);
   const tip = evaluate('document.querySelector(".gantt-drag-tip")?.textContent ?? null');
   const lit = evaluate('!!document.querySelector(".gantt-drag rect")');
+  // All of the tooltip is in the window.
+  const inside = evaluate(`((r) => !!r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector(".gantt-drag-tip")?.getBoundingClientRect())`);
   if (shot) shoot(shot);
   if (cancel) cli("press", "Escape");
   cli("run-code", "async (page) => { await page.mouse.up(); }");
-  return { tip, lit };
+  return { tip, lit, inside };
 }
 
 let server;
@@ -220,10 +223,12 @@ try {
   const fs = drag(["A2", "finish"], ["A6", "start"], { shot: "logic-drag" });
   check("the tooltip names the link before release", fs.tip?.startsWith("Link A2 to A6, finish to start") ?? false, fs.tip);
   check("and the target bar is outlined", fs.lit);
+  check("and the tooltip is all inside the window", fs.inside);
   check("release sends one add_link, FS", waitFor('JSON.stringify(window.__edits.at(-1)?.edits) === JSON.stringify([{ op: "add_link", predecessor: "A2", successor: "A6", link_type: "FS" }])'), lastEdits());
   applied("the dragged FS link");
   const ss = drag(["A2", "start"], ["A5", "start"]);
   check("start to start names SS before release", ss.tip?.startsWith("Link A2 to A5, start to start") ?? false, ss.tip);
+  check("and its tooltip is all inside the window", ss.inside);
   check("release sends one add_link, SS", waitFor('JSON.stringify(window.__edits.at(-1)?.edits) === JSON.stringify([{ op: "add_link", predecessor: "A2", successor: "A5", link_type: "SS" }])'), lastEdits());
   applied("the dragged SS link");
   const now = evaluate(LINKS);
