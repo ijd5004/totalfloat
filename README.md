@@ -4,7 +4,7 @@
 
 **Open-source, agent-native CPM scheduling.** TotalFloat is an open-source CPM scheduler that reads and writes Primavera P6 XER files and Microsoft Project XML files, calculates schedules with its own deterministic engine and documented rules, and exposes everything through a CLI and an MCP server so humans and AI agents can work on real project schedules together.
 
-> **Status: v0.1, an early release.** It's usable on real schedules, but read the [limitations](docs/guide/limitations.md) before relying on its dates. See the [changelog](CHANGELOG.md).
+> **Status: v0.5, an early release.** It's usable on real schedules, but read the [limitations](docs/guide/limitations.md) before relying on its dates. See the [changelog](CHANGELOG.md).
 
 A two-and-a-half-minute tour, with sound:
 
