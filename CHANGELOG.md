@@ -70,6 +70,7 @@
 - The Projects panel's capacity chart spreads demand over the calculated dates the panel shows, where it used the dates each file stored.
 - The Resources view shows the usage of the resource in its box as soon as it opens, where it waited for **Show**.
 - The Gantt's tooltips show all their lines when the Gantt is narrow and the inspector is open.
+- `import` and `edit --from-sheet` refuse an `.xlsx` workbook whose cells are too far apart to read into memory. Before, such a file could crash the program. The packages that read spreadsheets and JSON are updated to versions without known security advisories.
 
 ## v0.1.0
 

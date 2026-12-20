@@ -303,6 +303,22 @@ fn each_mistake_is_reported_at_its_sheet_and_row() {
     );
 }
 
+/// Filling the sheet's rectangle would take hundreds of gigabytes, so the
+/// workbook is refused as unreadable.
+#[test]
+fn a_workbook_with_cells_at_opposite_corners_is_refused() {
+    let at = tempfile::tempdir().unwrap();
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet().set_name("Activities").unwrap();
+    sheet.write_string(0, 0, "code").unwrap();
+    sheet.write_string(1_048_575, 16_383, "x").unwrap();
+    book.save(at.path().join("far.xlsx")).unwrap();
+    let (status, stdout, stderr) = run(at.path(), &["import", "far.xlsx", "-o", "far.xer"]);
+    assert_eq!(status, Some(1), "{stdout}{stderr}");
+    assert!(stderr.contains("file-not-readable"), "{stderr}");
+    assert!(!at.path().join("far.xer").exists());
+}
+
 #[test]
 fn a_spreadsheet_without_a_project_sheet_is_refused() {
     let directory = tempfile::tempdir().unwrap();
