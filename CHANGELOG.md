@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
+
+The second release, after v0.1.0. There was no v0.2.0, v0.3.0 or v0.4.0.
 
 ### Added
 

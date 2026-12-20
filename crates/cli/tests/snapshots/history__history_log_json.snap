@@ -9,17 +9,17 @@ expression: clean(stdout.clone())
       "author": "Pat",
       "author_kind": "human",
       "created": "2026-11-02T09:00:00Z",
-      "id": "8b42e0c693091650633c9c3170ec6b11e6e0b68729dbb56ca1f6bd9d617ff1ce",
+      "id": "bb07cd782b83d37fa8bec98882af42fa0f198962dc70b82b22c5d031ce4b86e6",
       "kind": "import",
       "message": "As submitted",
       "parent": null,
       "second_parent": null,
-      "short_id": "8b42e0c693",
+      "short_id": "bb07cd782b",
       "state": "accepted",
       "summary": "import plant.xer"
     }
   ],
-  "head": "8b42e0c693091650633c9c3170ec6b11e6e0b68729dbb56ca1f6bd9d617ff1ce",
+  "head": "bb07cd782b83d37fa8bec98882af42fa0f198962dc70b82b22c5d031ce4b86e6",
   "schema": "totalfloat.history-log/1",
   "store": "<dir>/plant.tfdb"
 }
