@@ -545,6 +545,18 @@ kbd {
   align-items: center;
   gap: 8px;
 }
+/* Narrower than the 1,024 px the app needs, the zoom, leveling and view
+   controls drop to a second row instead of drawing over the filters. */
+@media (max-width: 1023px) {
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 7px;
+  }
+  .toolbar-end {
+    margin-left: auto;
+  }
+}
 /* The grid's filters and grouping, in the toolbar's row: what drops below
    it (the filter builder, a problem with a filter) floats over the work. */
 .toolbar .grid-top {
