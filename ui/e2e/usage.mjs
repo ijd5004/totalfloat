@@ -108,11 +108,14 @@ try {
   check("the usage panel opens", waitFor('!!document.querySelector("section.usage")'));
   const resources = evaluate('[...document.querySelectorAll("#usage-resources option")].map((o) => o.value)');
   check("it lists the file's resources", resources.length > 0, { resources: resources.length });
-  // Opening the panel shows the resource already in the box, with no Show.
-  const boxed = evaluate('document.querySelector("section.usage input[aria-label=Resource]").value');
+  // Opening the panel shows the resource in the box, with no Show: the first
+  // with work, which may replace the list's first once it's found.
+  const BOXED = 'document.querySelector("section.usage input[aria-label=Resource]").value';
   check("it shows the resource in the box on opening", waitFor(
-    `(document.querySelector(".usage-summary")?.textContent ?? "").startsWith(${JSON.stringify(`${boxed} (`)})`,
-  ), { boxed });
+    `((box) => box !== "" && (document.querySelector(".usage-summary")?.textContent ?? "").startsWith(box + " ("))(${BOXED})`,
+  ), { boxed: evaluate(BOXED) });
+  const opened = evaluate('document.querySelectorAll(".usage-histogram .usage-period").length');
+  check("the resource it opens on has work", opened > 0, { boxed: evaluate(BOXED), periods: opened });
 
   // The resource with the most periods, among the first few listed.
   let chosen = null;
