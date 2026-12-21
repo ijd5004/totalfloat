@@ -1,10 +1,24 @@
 # Changelog
 
-## Unreleased
+## v0.5.1
 
 ### Added
 
-- An extension for Claude Desktop on Windows, `totalfloat-x86_64-pc-windows-msvc.mcpb`. Open the file, and Claude Desktop offers to install it. It holds its own copy of TotalFloat, so it needs no other install and no settings file. TotalFloat isn't signed or listed by Anthropic yet, so Claude Desktop may warn about it.
+- An extension for Claude Desktop on Windows, `totalfloat-x86_64-pc-windows-msvc.mcpb`. Open the file with Claude Desktop, signed in, and it offers to install it. It holds its own copy of TotalFloat, so it needs no other install and no settings file. TotalFloat isn't signed or listed by Anthropic yet, so Claude Desktop may warn about it.
+
+### Changed
+
+- The app's **Trend** view gives lowest float in days when the app shows days, and in hours when it shows hours or the project's activities work different day lengths. Before, it always gave hours.
+- **Why the finish moved** names its unit, such as "7 working days later". The line above it gives the same movement in calendar days, so the two could look like different movements.
+- The Projects panel's capacity chart has a value axis, the resource's limit as a dashed line, a legend, and a table of each period's demand and limit.
+
+### Fixed
+
+- When a link to another project and a link inside the project set the same date, the one with the lower relationship ID is named as the cause, as [the rule](docs/rules/TF-030-links-to-other-projects.md) says. Before, the link inside the project was always named. No dates change.
+- `history merge` prints its message and hint once when it can't replay a changeset that a later TotalFloat recorded. It printed both twice.
+- The Resources view opens on the first resource that has work, where it could open on an empty parent resource.
+- The tooltip shown while dragging in the Gantt stays whole when the Gantt is narrow and the inspector is open.
+- The toolbar's controls take a second row in a window narrower than 1,024 pixels, where they drew over each other.
 
 ## v0.5.0
 

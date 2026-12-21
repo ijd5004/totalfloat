@@ -3,4 +3,4 @@ source: crates/cli/tests/history.rs
 expression: clean(stdout)
 ---
 History of main in <dir>/plant.tfdb
-bb07cd782b  2026-11-02T09:00:00Z  Pat  import  As submitted
+483e773f24  2026-11-02T09:00:00Z  Pat  import  As submitted

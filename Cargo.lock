@@ -1828,7 +1828,7 @@ checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "totalfloat-calendar"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
  "thiserror",
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-check"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "criterion",
  "schemars",
@@ -1848,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "calamine",
@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-diff"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "schemars",
  "serde",
@@ -1894,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-edit"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
  "schemars",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-engine"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "criterion",
  "proptest",
@@ -1918,14 +1918,14 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-evm"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "totalfloat-model",
 ]
 
 [[package]]
 name = "totalfloat-interop"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
  "quick-xml",
@@ -1936,14 +1936,14 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-model"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "totalfloat-risk"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "thiserror",
  "totalfloat-engine",
@@ -1952,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-server"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-store"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flate2",
  "rusqlite",
@@ -1976,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-text"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "insta",
  "proptest",
@@ -1986,7 +1986,7 @@ dependencies = [
 
 [[package]]
 name = "totalfloat-xer"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "encoding_rs",
  "proptest",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "clap",
  "serde",
