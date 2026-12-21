@@ -10,7 +10,7 @@ use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
@@ -117,6 +117,17 @@ fn ask(manifest: &Value, folder: &Path) -> Result<(String, usize), Box<dyn Error
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|error| format!("{command}: {error}"))?;
+    let asked = talk(&mut server);
+    if asked.is_err() {
+        // Windows can't delete the unpacked program while it runs.
+        let _ = server.kill();
+        let _ = server.wait();
+    }
+    asked
+}
+
+/// The handshake Claude Desktop starts with, then a request for the tools.
+fn talk(server: &mut Child) -> Result<(String, usize), Box<dyn Error>> {
     let mut input = server.stdin.take().ok_or("no stdin")?;
     let mut output = BufReader::new(server.stdout.take().ok_or("no stdout")?);
 
@@ -129,7 +140,7 @@ fn ask(manifest: &Value, folder: &Path) -> Result<(String, usize), Box<dyn Error
         &mut input,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": hello }),
     )?;
-    let about = answer(&mut output)?;
+    let about = answer(&mut output, 1)?;
     send(
         &mut input,
         &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
@@ -138,12 +149,12 @@ fn ask(manifest: &Value, folder: &Path) -> Result<(String, usize), Box<dyn Error
         &mut input,
         &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
     )?;
-    let listed = answer(&mut output)?;
+    let listed = answer(&mut output, 2)?;
     // The program ends when its input does.
     drop(input);
     let status = server.wait()?;
     if !status.success() {
-        return Err(format!("{command} ended with {status}").into());
+        return Err(format!("the program ended with {status}").into());
     }
     let tools = listed.pointer("/result/tools").and_then(Value::as_array);
     Ok((
@@ -157,12 +168,22 @@ fn send(input: &mut impl Write, message: &Value) -> Result<(), Box<dyn Error>> {
     Ok(input.flush()?)
 }
 
-fn answer(output: &mut impl BufRead) -> Result<Value, Box<dyn Error>> {
-    let mut line = String::new();
-    if output.read_line(&mut line)? == 0 {
-        return Err("the program ended without answering".into());
+/// The reply to request `id`, passing over notifications.
+fn answer(output: &mut impl BufRead, id: u64) -> Result<Value, Box<dyn Error>> {
+    loop {
+        let mut line = String::new();
+        if output.read_line(&mut line)? == 0 {
+            return Err("the program ended without answering".into());
+        }
+        let message: Value = serde_json::from_str(&line)?;
+        if message.get("id").and_then(Value::as_u64) != Some(id) {
+            continue;
+        }
+        if let Some(error) = message.get("error") {
+            return Err(format!("the program answered with an error: {error}").into());
+        }
+        return Ok(message);
     }
-    Ok(serde_json::from_str(&line)?)
 }
 
 /// The committed manifest with the workspace's version, the one the program
@@ -274,6 +295,8 @@ mod tests {
         assert!(older.contains("and the program 0.0.1"), "{older}");
         let none = result(&stand_in(version, "")).unwrap_err();
         assert!(none.contains("no tools"), "{none}");
+        let refused = result("#!/bin/sh\nread -r _\necho '{\"method\":\"note\"}'\necho '{\"id\":1,\"error\":{\"message\":\"no\"}}'\n").unwrap_err();
+        assert!(refused.contains(r#"error: {"message":"no"}"#), "{refused}");
         let silent = result("#!/bin/sh\nread -r _\n").unwrap_err();
         assert!(silent.contains("without answering"), "{silent}");
     }
