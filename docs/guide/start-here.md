@@ -30,7 +30,7 @@ To check it worked, open a new terminal window and type:
 totalfloat --version
 ```
 
-It answers with a line such as `totalfloat 0.5.0`. To upgrade later, run the install command again. On a Mac, there's no ready-made download yet: see [Build from source](install.md#build-from-source). [Install](install.md) has the other ways to install, and how to uninstall.
+It answers with a line such as `totalfloat 0.5.1`. To upgrade later, run the install command again. On a Mac, there's no ready-made download yet: see [Build from source](install.md#build-from-source). [Install](install.md) has the other ways to install, and how to uninstall.
 
 ## Three ways to use it
 
