@@ -30,6 +30,7 @@ import { UsagePanel } from "../usage/UsagePanel";
 import { ProjectsPanel } from "../portfolio/ProjectsPanel";
 import { ProjectNetwork } from "../network/ProjectNetwork";
 import { MergeDialog } from "../history/MergeDialog";
+import { dayOf } from "../history/WhyFinish";
 import type { Say } from "../history/words";
 import { View } from "../view";
 import { EditBar, type Outlook, StatusBar, TitleBlock } from "./Bars";
@@ -1771,6 +1772,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             head={scheduleIdentity(shown.summary)}
             location={shown.summary?.location ?? null}
             memory={trend.current}
+            dayOf={(code) => dayOf(shown.rows, shown.summary, code)}
             onClose={() => setPage("schedule")}
             onCompare={(from, to) => {
               setHistoryAsked((now) => ({ from, to, seq: (now?.seq ?? 0) + 1 }));

@@ -3,10 +3,14 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Api, type TrendReport } from "../api";
+import { showUnits } from "../grid/columns";
 import { onePoint, threeUpdates } from "./fixture";
 import { TrendPanel, trendMemory } from "./TrendPanel";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  showUnits("days");
+});
 
 async function settle() {
   await act(async () => {
@@ -15,7 +19,7 @@ async function settle() {
 }
 
 /** The view over a server answering `report`, noting each URL asked. */
-async function trend(report: TrendReport = threeUpdates(), memory = trendMemory()) {
+async function trend(report: TrendReport = threeUpdates(), memory = trendMemory(), dayOf?: (code: string) => number | null) {
   const asked: string[] = [];
   const api = new Api(null, (input) => {
     asked.push(String(input));
@@ -23,7 +27,7 @@ async function trend(report: TrendReport = threeUpdates(), memory = trendMemory(
   });
   const onCompare = vi.fn();
   const element = (head: string) => (
-    <TrendPanel api={api} head={head} memory={memory} onClose={() => {}} onCompare={onCompare} />
+    <TrendPanel api={api} head={head} memory={memory} onClose={() => {}} onCompare={onCompare} {...(dayOf ? { dayOf } : {})} />
   );
   const { rerender } = render(element("plant.tfdb@1"));
   await settle();
@@ -53,6 +57,29 @@ describe("the Trend view", () => {
       ["2026-01-12 08:00", "2026-02-03 17:00", "+1", "2", "-16", "2"],
       ["2026-01-19 08:00", "2026-02-05 17:00", "+2", "2", "-24", "3"],
     ]);
+  });
+
+  it("gives lowest float in the units the app shows: days by default, hours when chosen", async () => {
+    const lowest = () => rows().map((row) => row.querySelectorAll("td")[4]?.textContent);
+    const asked: string[] = [];
+    await trend(threeUpdates(), trendMemory(), (code) => {
+      asked.push(code);
+      return 8;
+    });
+    expect(asked).toContain("PLANT");
+    expect(screen.getByRole("columnheader", { name: "Lowest float (days)" })).toBeTruthy();
+    expect(lowest()).toEqual(["-1", "-2", "-3"]);
+    cleanup();
+    showUnits("hours");
+    await trend(threeUpdates(), trendMemory(), () => 8);
+    expect(screen.getByRole("columnheader", { name: "Lowest float (h)" })).toBeTruthy();
+    expect(lowest()).toEqual(["-8", "-16", "-24"]);
+  });
+
+  it("gives lowest float in hours, and says so, where the project's working day isn't known", async () => {
+    await trend(threeUpdates(), trendMemory(), () => null);
+    expect(screen.getByRole("columnheader", { name: "Lowest float (h)" })).toBeTruthy();
+    expect(rows().map((row) => row.querySelectorAll("td")[4]?.textContent)).toEqual(["-8", "-16", "-24"]);
   });
 
   it("shows one point, with nothing to compare it with", async () => {
