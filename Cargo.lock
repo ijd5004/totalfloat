@@ -2287,6 +2287,7 @@ dependencies = [
  "totalfloat-interop",
  "totalfloat-model",
  "totalfloat-xer",
+ "zip",
 ]
 
 [[package]]

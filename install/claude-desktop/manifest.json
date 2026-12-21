@@ -1,0 +1,33 @@
+{
+  "manifest_version": "0.3",
+  "name": "totalfloat",
+  "display_name": "TotalFloat",
+  "description": "Ask about a project schedule: open Primavera P6 files, calculate dates, float and the critical path, and find out why any date is what it is.",
+  "long_description": "TotalFloat opens a Primavera P6 `.xer` file, or imports a Microsoft Project `.xml` file, and calculates its dates, float and critical path with its own engine and written rules. Give Claude the file's full path, such as `C:\\Schedules\\plant.xer`, and ask in plain words.\n\nTotalFloat runs on your computer and makes no network calls. What it tells Claude about a schedule, such as activity names and dates, becomes part of your chat. Your original file never changes: edits go to a new file.\n\nTotalFloat's dates can differ from P6's. Read the [limitations](https://ijd5004.github.io/totalfloat/guide/limitations.html) before you rely on them.",
+  "author": {
+    "name": "TotalFloat contributors",
+    "url": "https://github.com/ijd5004/totalfloat"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ijd5004/totalfloat.git"
+  },
+  "homepage": "https://ijd5004.github.io/totalfloat/",
+  "documentation": "https://ijd5004.github.io/totalfloat/agents.html",
+  "support": "https://github.com/ijd5004/totalfloat/issues",
+  "icon": "icon.png",
+  "license": "Apache-2.0",
+  "keywords": ["schedule", "critical path", "CPM", "Primavera P6", "XER", "Microsoft Project"],
+  "server": {
+    "type": "binary",
+    "entry_point": "totalfloat.exe",
+    "mcp_config": {
+      "command": "${__dirname}/totalfloat.exe",
+      "args": ["mcp"]
+    }
+  },
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": ["win32"]
+  }
+}
