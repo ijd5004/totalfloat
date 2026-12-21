@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- An extension for Claude Desktop on Windows, `totalfloat-x86_64-pc-windows-msvc.mcpb`. Open the file, and Claude Desktop offers to install it. It holds its own copy of TotalFloat, so it needs no other install and no settings file. TotalFloat isn't signed or listed by Anthropic yet, so Claude Desktop may warn about it.
+
 ## v0.5.0
 
 The second release, after v0.1.0. There was no v0.2.0, v0.3.0 or v0.4.0.

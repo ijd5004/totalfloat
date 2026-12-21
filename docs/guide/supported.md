@@ -86,6 +86,11 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - [Update briefs](brief.md): one digest of an update against the previous one, with the finish and why it moved, slipped milestones, the critical path and float, work due and not done, newly failing checks, flagged changes, and work starting in the next 21 days.
 - [Finish attribution](attribute.md) for the calculated effects of progress and revisions on the finish and selected milestones, with optional ranking of activities and relationships within each step. An edit-set preview gives the withheld and alone effects of each ranked subject. History attribution measures each recorded changeset on a first-parent line.
 
+## AI agents
+
+- [Any agent that speaks MCP](../agents.md), such as Claude Desktop or Claude Code, through `totalfloat mcp`.
+- An extension for Claude Desktop on Windows, from v0.5.1: one file to open and install, with TotalFloat inside it.
+
 ## History and teams
 
 - Every change recorded, with undo, revert, branches for what-ifs, and merge ([history](history.md)).
