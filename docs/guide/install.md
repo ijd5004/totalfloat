@@ -4,7 +4,7 @@ TotalFloat runs on Linux (x86-64) and Windows (x86-64), and nothing else needs i
 
 ## Install in Claude Desktop
 
-To use TotalFloat only through Claude Desktop on Windows, download [the extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb) and open it. [Start here](start-here.md#claude-desktop) has the steps, and you don't need the rest of this page.
+To use TotalFloat only through Claude Desktop on Windows, download [the extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb) and open it with Claude Desktop. [Start here](start-here.md#claude-desktop) has the steps, and you don't need the rest of this page.
 
 ## Install with one command
 

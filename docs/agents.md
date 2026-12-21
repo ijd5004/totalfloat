@@ -16,7 +16,7 @@ claude mcp add totalfloat -- totalfloat mcp
 
 ### Claude Desktop
 
-On Windows, download [the TotalFloat extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb), open it, and choose **Install** in Claude Desktop. It holds its own copy of TotalFloat. [Start here](guide/start-here.md#claude-desktop) has the steps.
+On Windows, download [the TotalFloat extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb), open it with Claude Desktop, and choose **Install**. It holds its own copy of TotalFloat. [Start here](guide/start-here.md#claude-desktop) has the steps.
 
 #### Connect by hand
 

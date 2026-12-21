@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/ijd5004/totalfloat/main/install/ins
 
 Each command downloads the latest release, checks it against the release's checksums, and installs `totalfloat`. On Windows it also adds TotalFloat to your `Path`; on Linux it prints the line to add if `~/.local/bin` isn't on your `PATH`. Run it again to upgrade. The [install guide](guide/install.md#install-with-one-command) has the details.
 
-To use TotalFloat in **Claude Desktop on Windows**, you don't need a command. Download the extension, open it, and choose **Install** in Claude:
+To use TotalFloat in **Claude Desktop on Windows**, you don't need a command. Download the extension, open it with Claude, and choose **Install**:
 
 <div class="tf-downloads">
 <a class="tf-button" href="https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb">Download for Claude Desktop</a>

@@ -46,12 +46,12 @@ An AI agent such as Claude Desktop or Claude Code can call TotalFloat for you. Y
 
 On Windows, TotalFloat comes as an extension: one file that adds it to Claude Desktop. It has TotalFloat inside, so you can skip the install command above.
 
-1. Sign in to Claude Desktop.
+1. Open Claude Desktop and sign in. Until you do, it won't show the extension.
 2. Download [TotalFloat for Claude Desktop](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb).
-3. Open the file from your Downloads folder. Claude Desktop shows what it is and asks whether to install it.
+3. Double-click the file in your Downloads folder. If Windows asks you to select an app, choose **Claude**, then **Just once**. Claude Desktop shows what the extension is.
 4. Choose **Install**, then confirm.
 
-If opening the file doesn't bring up Claude Desktop, open Claude Desktop's **Settings**, find **Extensions**, and drag the file onto that page.
+If that doesn't work, open **Settings** in Claude Desktop, find **Extensions**, and drag the file onto that page.
 
 TotalFloat isn't signed yet, so Claude Desktop may warn you about it. On a work computer, your company may have turned extensions off; your IT team can tell you.
 

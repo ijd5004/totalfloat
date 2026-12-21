@@ -20,7 +20,7 @@ TotalFloat is a single program that can open a schedule file, calculate it, expl
 
 New here? [Start here](docs/guide/start-here.md): what TotalFloat does with your schedule, how to install it, and the first things to try, written for people who don't write code.
 
-In Claude Desktop on Windows, download [the extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb), open it, and choose **Install**.
+In Claude Desktop on Windows, download [the extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb), open it with Claude Desktop, and choose **Install**.
 
 On Windows, in PowerShell:
 
