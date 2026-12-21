@@ -2,6 +2,10 @@
 
 TotalFloat runs on Linux (x86-64) and Windows (x86-64), and nothing else needs installing. A build for macOS is coming soon; until then, build from source (below).
 
+## Install in Claude Desktop
+
+To use TotalFloat only through Claude Desktop on Windows, download [the extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb) and open it. [Start here](start-here.md#claude-desktop) has the steps, and you don't need the rest of this page.
+
 ## Install with one command
 
 ### On Windows
@@ -99,6 +103,8 @@ Remove-Item -LiteralPath $dir -Recurse -Force
 $entries = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -and $_ -ne $dir })
 [Environment]::SetEnvironmentVariable('Path', $entries -join ';', 'User')
 ```
+
+The Claude Desktop extension is separate: remove it on the **Extensions** page of Claude Desktop's **Settings**.
 
 You can also take the folder out of `Path` in **Edit environment variables for your account**, the dialog in step 3 above.
 

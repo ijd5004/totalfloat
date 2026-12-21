@@ -3,7 +3,7 @@ name: Install scripts
 # Checks install/install.sh and install/install.ps1 when they or the release
 # layout change, and installs the latest release with each one weekly, so a
 # release that breaks them shows up. It also checks that the latest release has
-# the version-free archives the docs site links to. See docs/guide/install.md.
+# the version-free downloads the docs site links to. See docs/guide/install.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,16 +20,19 @@ permissions:
   contents: read
 
 jobs:
-  # The docs site's download buttons link to these version-free names, which
-  # release.yml publishes beside the versioned archives.
+  # The docs site's download links use these version-free names, which
+  # release.yml publishes beside the versioned files.
   latest-downloads:
     name: latest release downloads
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     env:
-      NAMES: totalfloat-x86_64-pc-windows-msvc.zip totalfloat-x86_64-unknown-linux-gnu.tar.gz
+      NAMES: >-
+        totalfloat-x86_64-pc-windows-msvc.zip
+        totalfloat-x86_64-pc-windows-msvc.mcpb
+        totalfloat-x86_64-unknown-linux-gnu.tar.gz
     steps:
-      - name: Check the version-free archives resolve
+      - name: Check the version-free downloads resolve
         run: |
           failed=0
           for name in $NAMES; do
