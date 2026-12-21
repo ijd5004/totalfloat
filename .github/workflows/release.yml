@@ -55,6 +55,8 @@ jobs:
             # The files sit at the zip's root: Explorer's Extract All already
             # makes a folder named after the zip.
             (cd "dist/$stem" && 7z a "../$stem.zip" * > /dev/null)
+            # The same exe as an extension that Claude Desktop installs.
+            cargo xtask extension pack --exe target/release/totalfloat.exe --out "dist/$stem.mcpb"
           else
             cp target/release/totalfloat "dist/$stem/"
             tar -C dist -czf "dist/$stem.tar.gz" "$stem"
@@ -108,6 +110,14 @@ jobs:
           curl -fsSL -c jar -b jar "$link" > page.html
           kill "$server" || true
           grep -q '<div id="root">' page.html
+      # Unpack the extension and start the command its manifest names, as Claude
+      # Desktop does.
+      - name: Test the Claude Desktop extension
+        if: runner.os == 'Windows'
+        # A program that starts and never answers would otherwise hang the job.
+        timeout-minutes: 5
+        shell: bash
+        run: cargo xtask extension check "dist/totalfloat-${GITHUB_REF_NAME}-${{ matrix.target }}.mcpb"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
@@ -150,11 +160,12 @@ jobs:
           merge-multiple: true
       # The docs site's download buttons link to releases/latest/download/<name>,
       # so each archive also goes out under a name without the version.
-      # install.yml checks that the latest release has them.
+      # install.yml checks that the latest release has the archives; it doesn't
+      # check the extension (.mcpb) yet, because v0.5.0 doesn't have one (#197).
       - name: Version-free copies
         working-directory: dist
         run: |
-          for f in "totalfloat-$GITHUB_REF_NAME-"*.zip "totalfloat-$GITHUB_REF_NAME-"*.tar.gz; do
+          for f in "totalfloat-$GITHUB_REF_NAME-"*.zip "totalfloat-$GITHUB_REF_NAME-"*.mcpb "totalfloat-$GITHUB_REF_NAME-"*.tar.gz; do
             cp "$f" "${f/-$GITHUB_REF_NAME/}"
           done
       - name: Checksums

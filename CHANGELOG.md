@@ -4,6 +4,14 @@
 
 ### Added
 
+- An extension for Claude Desktop on Windows, `totalfloat-x86_64-pc-windows-msvc.mcpb`. Open the file, and Claude Desktop offers to install it. It holds its own copy of TotalFloat, so it needs no other install and no settings file. TotalFloat isn't signed or listed by Anthropic yet, so Claude Desktop may warn about it.
+
+## v0.5.0
+
+The second release, after v0.1.0. There was no v0.2.0, v0.3.0 or v0.4.0.
+
+### Added
+
 **History and comparing updates**
 
 - `attribute FROM TO` explains why the finish moved between two updates. It separates progress from each kind of revision, replays them as steps, and gives each step's effect on the calculated finish and on the milestones named with `--milestone`, with any residual and the differences it couldn't carry. `FROM` and `TO` are XER files or history points. Text, `--markdown` and `--json`. See [Explain why the finish moved](docs/guide/attribute.md) and the rule, [TF-044](docs/rules/TF-044-attributing-finish-movement.md).
@@ -70,6 +78,7 @@
 - The Projects panel's capacity chart spreads demand over the calculated dates the panel shows, where it used the dates each file stored.
 - The Resources view shows the usage of the resource in its box as soon as it opens, where it waited for **Show**.
 - The Gantt's tooltips show all their lines when the Gantt is narrow and the inspector is open.
+- `import` and `edit --from-sheet` refuse an `.xlsx` workbook whose cells are too far apart to read into memory. Before, such a file could crash the program. The packages that read spreadsheets and JSON are updated to versions without known security advisories.
 
 ## v0.1.0
 

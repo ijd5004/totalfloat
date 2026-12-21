@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -29,19 +29,19 @@ authors = ["TotalFloat contributors"]
 [workspace.dependencies]
 # Internal crates. Allowed edges are listed in docs/ARCHITECTURE.md#crates and
 # enforced by the `architecture` test in xtask.
-totalfloat-model = { path = "crates/model", version = "0.1.0" }
-totalfloat-calendar = { path = "crates/calendar", version = "0.1.0" }
-totalfloat-xer = { path = "crates/xer", version = "0.1.0" }
-totalfloat-engine = { path = "crates/engine", version = "0.1.0" }
-totalfloat-check = { path = "crates/check", version = "0.1.0" }
-totalfloat-diff = { path = "crates/diff", version = "0.1.0" }
-totalfloat-edit = { path = "crates/edit", version = "0.1.0" }
-totalfloat-evm = { path = "crates/evm", version = "0.1.0" }
-totalfloat-risk = { path = "crates/risk", version = "0.1.0" }
-totalfloat-interop = { path = "crates/interop", version = "0.1.0" }
-totalfloat-store = { path = "crates/store", version = "0.1.0" }
-totalfloat-text = { path = "crates/text", version = "0.1.0" }
-totalfloat-server = { path = "crates/server", version = "0.1.0" }
+totalfloat-model = { path = "crates/model", version = "0.5.0" }
+totalfloat-calendar = { path = "crates/calendar", version = "0.5.0" }
+totalfloat-xer = { path = "crates/xer", version = "0.5.0" }
+totalfloat-engine = { path = "crates/engine", version = "0.5.0" }
+totalfloat-check = { path = "crates/check", version = "0.5.0" }
+totalfloat-diff = { path = "crates/diff", version = "0.5.0" }
+totalfloat-edit = { path = "crates/edit", version = "0.5.0" }
+totalfloat-evm = { path = "crates/evm", version = "0.5.0" }
+totalfloat-risk = { path = "crates/risk", version = "0.5.0" }
+totalfloat-interop = { path = "crates/interop", version = "0.5.0" }
+totalfloat-store = { path = "crates/store", version = "0.5.0" }
+totalfloat-text = { path = "crates/text", version = "0.5.0" }
+totalfloat-server = { path = "crates/server", version = "0.5.0" }
 
 # External crates. Permissive licenses only (ARCHITECTURE.md, License and dependencies).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
@@ -55,14 +55,14 @@ insta = "1.49.0"
 open = "5.4.5"
 proptest = "1"
 quick-xml = "0.42"
-calamine = { version = "0.38", default-features = false }
+calamine = { version = "0.40", default-features = false }
 rust_xlsxwriter = { version = "0.102", default-features = false }
 zip = { version = "9.5", default-features = false, features = ["deflate"] }
 rmcp = { version = "3.8.0", default-features = false, features = ["macros", "server", "transport-io"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 schemars = "1"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "macros", "io-std", "io-util", "sync"] }

@@ -34,7 +34,7 @@ The buttons download the latest release for x86-64: a `.zip` file for Windows an
 
 On a Mac, you can [build TotalFloat from source](guide/install.md#build-from-source) today: install [Rust](https://rustup.rs) and run `cargo install --path crates/cli` from a copy of the repository.
 
-TotalFloat v0.1 is an early release. It's usable on real schedules, but read the [limitations](guide/limitations.md) before you rely on its dates.
+TotalFloat v0.5 is an early release. It's usable on real schedules, but read the [limitations](guide/limitations.md) before you rely on its dates.
 
 ## Where to go next
 

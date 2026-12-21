@@ -9,6 +9,7 @@ mod anonymize_fixture;
 #[cfg(test)]
 mod architecture;
 mod corpus;
+mod extension;
 mod fixtures;
 mod fresh_fixture;
 mod generated;
@@ -127,6 +128,12 @@ enum Command {
         #[arg(long, default_value = "mdbook")]
         mdbook: PathBuf,
     },
+    /// Pack or check the extension Claude Desktop installs on Windows
+    /// (docs/RELEASING.md).
+    Extension {
+        #[command(subcommand)]
+        action: extension::Action,
+    },
 }
 
 fn corpus_root(corpus: Option<PathBuf>) -> Result<PathBuf, &'static str> {
@@ -172,6 +179,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         Command::UiBench { activities } => ui_bench::run(&workspace_root()?, activities)?,
         Command::Hello => println!("Hello from cargo xtask."),
         Command::Rules => rules::run(&workspace_root()?)?,
+        Command::Extension { action } => match action {
+            extension::Action::Pack { exe, out } => {
+                extension::pack(&workspace_root()?, &exe, &out)?;
+            }
+            extension::Action::Check { file } => extension::check(&file)?,
+        },
         Command::Site { mdbook } => site::run(&workspace_root()?, &mdbook)?,
         Command::Ui { check, licenses } => {
             ui::run(&workspace_root()?, ui::Asked { check, licenses })?;
