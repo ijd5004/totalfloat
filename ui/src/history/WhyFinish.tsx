@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Api, type Attribution, type Rows, type Summary, failure } from "../api";
 import { moveText } from "../dates";
-import { spanWords } from "../grid/columns";
+import { hours, spanWords, unitsShown } from "../grid/columns";
 import { Icon } from "../shell/icons";
 import type { View } from "../view";
 import { indexIn, nameIn } from "./Comparison";
@@ -59,6 +59,22 @@ export function movedWords(hours: number | null | undefined, perDay: number | nu
   if (hours === null || hours === undefined) return "not measured";
   if (hours === 0) return "no change";
   return `${spanWords(Math.abs(hours), perDay)} ${hours > 0 ? "later" : "earlier"}`;
+}
+
+/**
+ * The finish's movement in words, saying it's in working time: "7 working days later", "56 working hours
+ * earlier". Compare's summary above gives the same movement in calendar days, so this one names its days.
+ */
+export function finishMovedWords(moved: number | null | undefined, perDay: number | null): string {
+  if (moved === null || moved === undefined || moved === 0) return movedWords(moved, perDay);
+  const size = Math.abs(moved);
+  const way = moved > 0 ? "later" : "earlier";
+  if (unitsShown() === "days" && perDay) {
+    const days = hours(size / perDay);
+    return `${days} working ${days === "1" ? "day" : "days"} ${way}`;
+  }
+  const count = hours(size);
+  return `${count} working ${count === "1" ? "hour" : "hours"} ${way}`;
 }
 
 const percent = (share: number) => `${(share * 100).toFixed(2)}%`;
@@ -243,8 +259,7 @@ export function WhyFinish({
                   {fromDate || "unknown"} to {toDate || "unknown"}
                 </span>
               </span>
-              <span className={`why-effect why-${wayOf(moved)}`}>{movedWords(moved, perDay)}</span>
-              <span />
+              <span className={`why-effect why-${wayOf(moved)}`}>{finishMovedWords(moved, perDay)}</span>
               <span className="why-track" aria-hidden="true">
                 {at.from !== null && at.to !== null && (
                   <>

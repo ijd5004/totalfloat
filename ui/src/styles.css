@@ -2608,6 +2608,10 @@ button.why-row:focus-visible {
 .why-finish-row .why-effect {
   font-weight: 600;
 }
+/* The finish has no edits, so its movement, in working days, takes their column too. */
+.why-finish-row .why-effect {
+  grid-column: span 2;
+}
 .why-effect {
   font-size: var(--data-size);
   white-space: nowrap;
