@@ -285,6 +285,10 @@ pub enum Shows {
     Portfolio,
 }
 
+/// How long a [`Background`] app's requests in progress get to finish when
+/// it stops.
+const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Whether this binary has the web app built in. Without it, the page at
 /// the link says how to build it.
 pub const WEB_APP: bool = assets::BUILT;
@@ -336,15 +340,29 @@ impl Background {
                 let watcher = feed.map(|feed| {
                     std::thread::spawn(move || feed.run(&app, &events, &feed_stopping))
                 });
-                let served = runtime.block_on(bound.serve(async {
-                    // A dropped sender stops it as well.
-                    let _ = stopping.await;
-                }));
+                let served = runtime.block_on(async {
+                    let (stopped, told) = tokio::sync::watch::channel(false);
+                    let serving = bound.serve(async move {
+                        let mut told = told;
+                        let _ = told.wait_for(|stop| *stop).await;
+                    });
+                    // Requests in progress get a moment to finish; then they are let go.
+                    let grace = async {
+                        // A dropped sender stops it as well.
+                        let _ = stopping.await;
+                        stopped.send_replace(true);
+                        tokio::time::sleep(GRACE).await;
+                    };
+                    tokio::select! {
+                        served = serving => served,
+                        () = grace => Ok(()),
+                    }
+                });
                 if let Err(error) = served {
                     eprintln!("note: the app stopped: {error}");
                 }
                 // A request still running, such as a risk analysis, is let go.
-                runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+                runtime.shutdown_timeout(GRACE);
                 drop(feed_stop);
                 if let Some(watcher) = watcher {
                     let _ = watcher.join();
@@ -382,25 +400,29 @@ impl Background {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 
-    /// Stops serving and waits up to `wait` for the port to close. Open pages
-    /// lose their connection.
-    pub fn stop(&mut self, wait: std::time::Duration) {
+    /// Stops serving and waits up to `wait` for its thread to finish, which
+    /// it says. Open pages lose their connection.
+    pub fn stop(&mut self, wait: std::time::Duration) -> bool {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
         // The thread drops its end when it finishes.
-        let _ = self.done.recv_timeout(wait);
+        let finished = !matches!(
+            self.done.recv_timeout(wait),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        );
         if let Some(thread) = self.thread.take()
             && thread.is_finished()
         {
             let _ = thread.join();
         }
+        finished
     }
 }
 
 impl Drop for Background {
     fn drop(&mut self) {
-        self.stop(std::time::Duration::from_secs(2));
+        let _ = self.stop(std::time::Duration::from_secs(2));
     }
 }
 

@@ -842,7 +842,7 @@ impl Server {
     fn stop_apps(&self) {
         let apps = std::mem::take(&mut *self.apps());
         for (_, mut app) in apps {
-            app.stop(STOP_WAIT);
+            let _ = app.stop(STOP_WAIT);
         }
     }
 
