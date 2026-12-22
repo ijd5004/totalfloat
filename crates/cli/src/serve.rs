@@ -265,6 +265,9 @@ pub struct Background {
     url: String,
     label: String,
     shows: Shows,
+    /// For a plain file, its size and modification time when it was read,
+    /// since nothing follows it.
+    read: Option<FileStamp>,
     /// Sent on, or dropped, to stop serving.
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     /// Closed when the thread has finished.
@@ -283,6 +286,14 @@ pub enum Shows {
     Point,
     /// A portfolio's schedules, read-only.
     Portfolio,
+}
+
+/// A file's size and modification time.
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp_of(file: &Path) -> Option<FileStamp> {
+    let metadata = std::fs::metadata(file).ok()?;
+    Some((metadata.len(), metadata.modified().ok()))
 }
 
 /// How long a [`Background`] app's requests in progress get to finish when
@@ -322,6 +333,7 @@ impl Background {
         } else {
             Shows::File
         };
+        let read = (shows == Shows::File).then(|| stamp_of(location)).flatten();
         let (app, feed) = app_of(location, view)?;
         let events = totalfloat_server::Events::default();
         let bound = bind(&app, &events, None)
@@ -374,6 +386,7 @@ impl Background {
             url,
             label,
             shows,
+            read,
             stop: Some(stop),
             done,
             thread: Some(thread),
@@ -400,12 +413,22 @@ impl Background {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 
-    /// Stops serving and waits up to `wait` for its thread to finish, which
-    /// it says. Open pages lose their connection.
-    pub fn stop(&mut self, wait: std::time::Duration) -> bool {
+    /// Whether it shows a plain file that changed on disk since it was read.
+    pub fn outdated(&self) -> bool {
+        self.shows == Shows::File && stamp_of(Path::new(&self.label)) != self.read
+    }
+
+    /// Tells it to stop, without waiting.
+    pub fn signal(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
+    }
+
+    /// Stops serving and waits up to `wait` for its thread to finish, which
+    /// it says. Open pages lose their connection.
+    pub fn stop(&mut self, wait: std::time::Duration) -> bool {
+        self.signal();
         // The thread drops its end when it finishes.
         let finished = !matches!(
             self.done.recv_timeout(wait),
@@ -422,7 +445,10 @@ impl Background {
 
 impl Drop for Background {
     fn drop(&mut self) {
-        let _ = self.stop(std::time::Duration::from_secs(2));
+        // One that was stopped has had its wait.
+        if self.stop.is_some() {
+            let _ = self.stop(std::time::Duration::from_secs(2));
+        }
     }
 }
 

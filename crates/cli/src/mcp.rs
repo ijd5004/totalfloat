@@ -623,7 +623,7 @@ struct OpenedProject {
 /// What `open_app` opened.
 #[derive(Serialize)]
 struct AppOpened {
-    /// The location shown, as given.
+    /// The location shown, as given when its app started.
     opened: String,
     read_only: bool,
     /// Whether an app was already running on it, and was shown again.
@@ -803,18 +803,22 @@ impl Server {
         let _turn = self.opening.lock().await;
         let location = PathBuf::from(path);
         let key = app_key(&location);
-        let running = {
+        let (running, old) = {
             let mut apps = self.apps();
             match apps.get(&key) {
-                Some(app) if app.running() => true,
-                Some(_) => {
-                    // It stopped on its own; start it again.
-                    apps.remove(&key);
-                    false
-                }
-                None => false,
+                Some(app) if app.running() && !app.outdated() => (true, None),
+                // It stopped on its own, or its file changed: start it again.
+                Some(_) => (false, apps.remove(&key)),
+                None => (false, None),
             }
         };
+        if let Some(mut old) = old {
+            Self::run(move || {
+                old.stop(STOP_WAIT);
+                Ok(())
+            })
+            .await?;
+        }
         if !running {
             let app = Self::run(move || serve::Background::start(&location)).await?;
             self.apps().insert(key.clone(), app);
@@ -840,8 +844,11 @@ impl Server {
 
     /// Stops every app `open_app` started, and waits for their ports to close.
     fn stop_apps(&self) {
-        let apps = std::mem::take(&mut *self.apps());
-        for (_, mut app) in apps {
+        let mut apps = std::mem::take(&mut *self.apps());
+        for app in apps.values_mut() {
+            app.signal();
+        }
+        for app in apps.values_mut() {
             let _ = app.stop(STOP_WAIT);
         }
     }

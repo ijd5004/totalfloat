@@ -1883,6 +1883,41 @@ async fn open_app_again_shows_the_running_app() {
 }
 
 #[tokio::test]
+async fn open_app_reads_a_file_again_once_it_changed() {
+    let (browser, opened) = quiet_browser();
+    let (client, server, ended) = app_client(browser).await;
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("plant.xer");
+    std::fs::copy(LINKED, &file).unwrap();
+    let path = file.display().to_string();
+    let (failed, doc) = call(&client, "open_app", json!({"path": path})).await;
+    assert!(!failed, "{doc}");
+    // A new export to the same path.
+    std::fs::copy(FIXTURE, &file).unwrap();
+    let (failed, doc) = call(&client, "open_app", json!({"path": path})).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["already_open"], false);
+    let urls = opened.lock().unwrap().clone();
+    assert_ne!(urls[0], urls[1]);
+    let first = urls[0].strip_prefix("http://127.0.0.1:").unwrap();
+    let port: u16 = first.split_once('/').unwrap().0.parse().unwrap();
+    assert!(!listening(port), "the outdated app still runs");
+    // The page shows the new export.
+    let (_, summary) = Page::sign_in(&urls[1]).get("/api/1/summary");
+    let (_, fresh) = call(&client, "open", json!({"path": FIXTURE})).await;
+    let code = fresh["projects"][0]["code"].as_str().unwrap();
+    assert_ne!(code, "rel-fs-positive");
+    assert!(summary.to_string().contains(code), "{summary}");
+    assert!(
+        !summary.to_string().contains("rel-fs-positive"),
+        "{summary}"
+    );
+    assert_eq!(server.apps().len(), 1);
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
+}
+
+#[tokio::test]
 async fn open_app_refuses_a_bad_path_as_open_does() {
     let (browser, opened) = quiet_browser();
     let (client, server, ended) = app_client(browser).await;

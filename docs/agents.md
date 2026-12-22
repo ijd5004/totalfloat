@@ -87,7 +87,7 @@ A call that fails returns a result marked as an error, holding a `totalfloat.err
 - An XER file is shown read-only. To edit it in the app, call `history_init` on it to make a history store, then `open_app` on the store.
 - A store's branch can be edited in the app, and each edit is recorded in its history. An edit an agent records on the store through MCP appears in the open page within a second or so, without a reload.
 - The app reads the file or store from disk. Edits kept only on a handle aren't in it: `export` them first, or record them on a store.
-- Calling `open_app` on the same path again opens the browser on the app already running.
+- Calling `open_app` on the same path again opens the browser on the app already running. A file that changed on disk since is read again, in a new app.
 - The app stops when the client disconnects, such as when Claude Desktop closes.
 
 The app has the same protections as `serve`: it listens on `127.0.0.1` only, at any free port, with a new sign-in secret each time it starts. The sign-in link works like a password, and an agent's chat goes to its provider, so the answer leaves the link out. If the browser can't be opened, the answer gives the link and says why, because the person needs it then.
