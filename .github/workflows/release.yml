@@ -160,8 +160,7 @@ jobs:
           merge-multiple: true
       # The docs site's download buttons link to releases/latest/download/<name>,
       # so each archive also goes out under a name without the version.
-      # install.yml checks that the latest release has the archives; it doesn't
-      # check the extension (.mcpb) yet, because v0.5.0 doesn't have one (#197).
+      # install.yml checks that the latest release has them.
       - name: Version-free copies
         working-directory: dist
         run: |

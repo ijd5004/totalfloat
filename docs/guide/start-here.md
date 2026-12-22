@@ -8,7 +8,9 @@ TotalFloat opens a Primavera P6 `.xer` file and calculates its dates, float and 
 
 ## Install
 
-You type the install command into a terminal: a window where you type commands and the computer types its answers back. On Windows the terminal is called PowerShell.
+To use TotalFloat only through Claude Desktop on Windows, skip to [Claude Desktop](#claude-desktop): it installs from one file, with no commands.
+
+For anything else, you type the install command into a terminal: a window where you type commands and the computer types its answers back. On Windows the terminal is called PowerShell.
 
 **On Windows,** open Start, type `PowerShell`, and choose **Windows PowerShell**. Paste this line into the window and press Enter:
 
@@ -40,34 +42,34 @@ Pick the one that suits you. They all give the same dates, because they all use 
 
 An AI agent such as Claude Desktop or Claude Code can call TotalFloat for you. You ask questions in plain words; the agent asks TotalFloat, and TotalFloat calculates the answers. The agent never works out dates itself.
 
-**Claude Desktop:** open **Settings**, choose **Developer**, then **Edit Config**. That opens a file named `claude_desktop_config.json`. On Windows it's `%APPDATA%\Claude\claude_desktop_config.json`, and on a Mac `~/Library/Application Support/Claude/claude_desktop_config.json`. Put this in the file and save it. If the file already has an `mcpServers` section, add the `totalfloat` entry inside it.
+#### Claude Desktop
 
-```json
-{
-  "mcpServers": {
-    "totalfloat": {
-      "command": "totalfloat",
-      "args": ["mcp"]
-    }
-  }
-}
-```
+On Windows, TotalFloat comes as an extension: one file that adds it to Claude Desktop. It has TotalFloat inside, so you can skip the install command above.
 
-Then quit Claude Desktop completely and open it again. On Windows, closing its window can leave it running, so quit it from its icon at the bottom right of the taskbar.
+1. Open Claude Desktop and sign in. Until you do, it won't show the extension.
+2. Download [TotalFloat for Claude Desktop](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb).
+3. Double-click the file in your Downloads folder. If Windows asks you to select an app, choose **Claude**, then **Just once**. Claude Desktop shows what the extension is.
+4. Choose **Install**, then confirm.
 
-On Windows, if Claude Desktop says it can't start `totalfloat`, give the program's full path instead. The install command puts it in `C:\Users\YOUR-NAME\AppData\Local\Programs\totalfloat\totalfloat.exe`, where `YOUR-NAME` is the folder named after you in `C:\Users`; in PowerShell, `(Get-Command totalfloat).Source` prints the exact path. In this file each backslash is written twice:
+If that doesn't work, open **Settings** in Claude Desktop, find **Extensions**, and drag the file onto that page.
 
-```json
-"command": "C:\\Users\\YOUR-NAME\\AppData\\Local\\Programs\\totalfloat\\totalfloat.exe"
-```
+TotalFloat isn't signed yet, so Claude Desktop may warn you about it. On a work computer, your company may have turned extensions off; your IT team can tell you.
 
-**Claude Code:** run this once in a terminal:
+To upgrade, download the file again and open it. An extension installed from a file doesn't update itself.
+
+On a Mac, or to use the copy of TotalFloat you already installed, [connect Claude Desktop by hand](../agents.md#connect-by-hand). Use the extension or the connection by hand, so Claude doesn't get TotalFloat twice.
+
+#### Claude Code
+
+Install TotalFloat with the command above, then run this once in a terminal:
 
 ```sh
 claude mcp add totalfloat -- totalfloat mcp
 ```
 
-Then ask about a schedule. Give the file's full path, such as `C:\Schedules\plant.xer` on Windows or `/home/you/schedules/plant.xer` on Linux. For example:
+#### Ask about a schedule
+
+Give the file's full path, such as `C:\Schedules\plant.xer` on Windows or `/home/you/schedules/plant.xer` on Linux. For example:
 
 - "Open C:\Schedules\plant.xer and tell me what's in it: the projects, their data dates and how many activities each has."
 - "Schedule it and tell me the project finish and which activities are critical."

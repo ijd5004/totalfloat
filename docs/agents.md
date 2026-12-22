@@ -6,7 +6,7 @@ All dates and floats come from the deterministic engine. An agent asks for them;
 
 ## Connecting a client
 
-Install TotalFloat first ([Install](guide/install.md)). The one-command install puts `totalfloat` on your `PATH`; otherwise use its full path below.
+Except for the Claude Desktop extension, install TotalFloat first ([Install](guide/install.md)). The one-command install puts `totalfloat` on your `PATH`; otherwise use its full path below.
 
 ### Claude Code
 
@@ -16,7 +16,11 @@ claude mcp add totalfloat -- totalfloat mcp
 
 ### Claude Desktop
 
-In Claude Desktop, open **Settings**, choose **Developer**, then **Edit Config**. That opens `claude_desktop_config.json`, which is `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS. Add this, then quit Claude Desktop completely and open it again.
+On Windows, download [the TotalFloat extension](https://github.com/ijd5004/totalfloat/releases/latest/download/totalfloat-x86_64-pc-windows-msvc.mcpb), open it with Claude Desktop, and choose **Install**. It holds its own copy of TotalFloat. [Start here](guide/start-here.md#claude-desktop) has the steps.
+
+#### Connect by hand
+
+On a Mac, or to run a copy of TotalFloat you installed yourself, add it to Claude Desktop's settings file instead. Open **Settings**, choose **Developer**, then **Edit Config**. That opens `claude_desktop_config.json`, or the folder that holds it. On macOS it's `~/Library/Application Support/Claude/claude_desktop_config.json`. On Windows the folder depends on how Claude Desktop was installed, so use the one **Edit Config** opens. Add this, then quit Claude Desktop completely and open it again. On Windows, closing the window can leave it running, so choose **File**, then **Exit**, from the menu at the top left. If the file already holds settings, add the `mcpServers` part to them.
 
 ```json
 {
