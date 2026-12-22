@@ -90,6 +90,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 - [Any agent that speaks MCP](../agents.md), such as Claude Desktop or Claude Code, through `totalfloat mcp`.
 - An extension for Claude Desktop on Windows, from v0.5.1: one file to open and install, with TotalFloat inside it.
+- An agent can open the local app in the person's browser on a file or a history store, with the MCP `open_app` tool ([Showing the schedule](../agents.md#showing-the-schedule)). With the extension, that needs no other install.
 
 ## History and teams
 

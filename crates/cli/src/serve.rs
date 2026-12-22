@@ -161,21 +161,28 @@ pub fn api(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-/// Runs the command: calculates the schedule, prints the URL, and serves until
-/// Ctrl-C.
-pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliError> {
-    let failed = |hint: &str, error: &dyn std::fmt::Display| {
-        CliError::new("serve-failed", format!("the server stopped: {error}"), hint)
-    };
-    let portfolio = is_portfolio(location);
-    let view = if portfolio {
-        first_of_portfolio(location)?
+/// The view `serve` shows first: the schedule at `location`, or a portfolio's
+/// first one.
+///
+/// # Errors
+///
+/// What opening the location refuses, the same codes as `open`.
+fn first_view(location: &Path) -> Result<View, CliError> {
+    if is_portfolio(location) {
+        first_of_portfolio(location)
     } else {
-        View::open(location)?
-    };
-    if !view.writable() {
-        print_line(&format!("{} is shown read-only.", view.label()));
+        View::open(location)
     }
+}
+
+/// The app showing `view`, read from `location`, and the feed that follows
+/// its store, if it has one to follow.
+///
+/// # Errors
+///
+/// What opening the store refuses.
+fn app_of(location: &Path, view: View) -> Result<(Arc<App>, Option<feed::Feed>), CliError> {
+    let portfolio = is_portfolio(location);
     let mut app = App::new(location.to_owned(), view);
     if portfolio {
         app.portfolio = Some(location.to_owned());
@@ -187,16 +194,39 @@ pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliErro
     } else {
         feed::Feed::new(&app)?
     };
-    let events = totalfloat_server::Events::default();
-    let bound = assets::with_ui(totalfloat_server::Server::new(api(Arc::clone(&app))))
+    Ok((app, feed))
+}
+
+/// The server for `app`, with the built web app if this binary has one,
+/// listening on `port` or any free one.
+fn bind(
+    app: &Arc<App>,
+    events: &totalfloat_server::Events,
+    port: Option<u16>,
+) -> Result<totalfloat_server::Bound, totalfloat_server::ServerError> {
+    assets::with_ui(totalfloat_server::Server::new(api(Arc::clone(app))))
         .with_events(events.clone())
         .bind(port)
-        .map_err(|e| {
-            failed(
-                "check that nothing else is using the port, or leave --port out",
-                &e,
-            )
-        })?;
+}
+
+/// Runs the command: calculates the schedule, prints the URL, and serves until
+/// Ctrl-C.
+pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliError> {
+    let failed = |hint: &str, error: &dyn std::fmt::Display| {
+        CliError::new("serve-failed", format!("the server stopped: {error}"), hint)
+    };
+    let view = first_view(location)?;
+    if !view.writable() {
+        print_line(&format!("{} is shown read-only.", view.label()));
+    }
+    let (app, feed) = app_of(location, view)?;
+    let events = totalfloat_server::Events::default();
+    let bound = bind(&app, &events, port).map_err(|e| {
+        failed(
+            "check that nothing else is using the port, or leave --port out",
+            &e,
+        )
+    })?;
     let url = bound.url();
     print_line(&format!("TotalFloat is serving {} at", location.display()));
     print_line(&format!("  {url}"));
@@ -225,6 +255,153 @@ pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliErro
     }
     print_line("Stopped.");
     Ok(exit::OK)
+}
+
+/// The app `serve` runs, started on a thread of its own for MCP's `open_app`.
+/// It prints nothing to stdout, which carries the MCP messages; a failure
+/// after it starts is said on stderr. It serves until [`Background::stop`],
+/// or until the process ends.
+pub struct Background {
+    url: String,
+    label: String,
+    shows: Shows,
+    /// Sent on, or dropped, to stop serving.
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Closed when the thread has finished.
+    done: std::sync::mpsc::Receiver<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// What kind of place a [`Background`] app shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    /// A plain file, read-only.
+    File,
+    /// A store's branch, where edits are recorded.
+    Branch,
+    /// A fixed point in a store, such as a baseline, read-only.
+    Point,
+    /// A portfolio's schedules, read-only.
+    Portfolio,
+}
+
+/// Whether this binary has the web app built in. Without it, the page at
+/// the link says how to build it.
+pub const WEB_APP: bool = assets::BUILT;
+
+impl Background {
+    /// Calculates the schedule at `location` and serves the app on it at a
+    /// free port of `127.0.0.1`, with a new sign-in token, from a thread of
+    /// its own.
+    ///
+    /// # Errors
+    ///
+    /// What opening the location refuses, with the same codes as `open`, and
+    /// `serve-failed` when no port or thread could be had. Nothing is left
+    /// running after an error.
+    pub fn start(location: &Path) -> Result<Background, CliError> {
+        let failed = |hint: &str, error: &dyn std::fmt::Display| {
+            CliError::new(
+                "serve-failed",
+                format!("the app couldn't start: {error}"),
+                hint,
+            )
+        };
+        let view = first_view(location)?;
+        let label = view.label().to_owned();
+        let shows = if is_portfolio(location) {
+            Shows::Portfolio
+        } else if view.writable() {
+            Shows::Branch
+        } else if matches!(view.source(), Source::Store { .. }) {
+            Shows::Point
+        } else {
+            Shows::File
+        };
+        let (app, feed) = app_of(location, view)?;
+        let events = totalfloat_server::Events::default();
+        let bound = bind(&app, &events, None)
+            .map_err(|e| failed("the system gave no free local port; try again", &e))?;
+        let url = bound.url();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| failed("the system refused to start the server's threads", &e))?;
+        let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+        let (finished, done) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("app".to_owned())
+            .spawn(move || {
+                let (feed_stop, feed_stopping) = std::sync::mpsc::channel::<()>();
+                let watcher = feed.map(|feed| {
+                    std::thread::spawn(move || feed.run(&app, &events, &feed_stopping))
+                });
+                let served = runtime.block_on(bound.serve(async {
+                    // A dropped sender stops it as well.
+                    let _ = stopping.await;
+                }));
+                if let Err(error) = served {
+                    eprintln!("note: the app stopped: {error}");
+                }
+                // A request still running, such as a risk analysis, is let go.
+                runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+                drop(feed_stop);
+                if let Some(watcher) = watcher {
+                    let _ = watcher.join();
+                }
+                drop(finished);
+            })
+            .map_err(|e| failed("the system refused to start the app's thread", &e))?;
+        Ok(Background {
+            url,
+            label,
+            shows,
+            stop: Some(stop),
+            done,
+            thread: Some(thread),
+        })
+    }
+
+    /// The link that signs a browser in. Treat it as a password.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// What is shown, as given.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// What kind of place it shows. Edits can be made only on a branch.
+    pub fn shows(&self) -> Shows {
+        self.shows
+    }
+
+    /// Whether it still serves.
+    pub fn running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+
+    /// Stops serving and waits up to `wait` for the port to close. Open pages
+    /// lose their connection.
+    pub fn stop(&mut self, wait: std::time::Duration) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        // The thread drops its end when it finishes.
+        let _ = self.done.recv_timeout(wait);
+        if let Some(thread) = self.thread.take()
+            && thread.is_finished()
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        self.stop(std::time::Duration::from_secs(2));
+    }
 }
 
 /// A JSON answer, or a 500 if it couldn't be serialized.

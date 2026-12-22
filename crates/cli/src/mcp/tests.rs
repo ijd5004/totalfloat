@@ -77,6 +77,7 @@ async fn every_tool_is_listed_with_a_description() {
             "inspect",
             "new",
             "open",
+            "open_app",
             "portfolio_capacity",
             "portfolio_show",
             "query",
@@ -1649,4 +1650,277 @@ async fn level_gives_resource_links_resource_aware_float_and_the_path() {
     assert_eq!(cause["resource"], "CREW");
     assert_eq!(cause["from_role"], "successor");
     client.cancel().await.unwrap();
+}
+
+/// A browser that opens nothing and keeps the links it was given.
+fn quiet_browser() -> (
+    super::Browser,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&opened);
+    let browser: super::Browser = std::sync::Arc::new(move |url: &str| {
+        kept.lock().unwrap().push(url.to_owned());
+        Ok(())
+    });
+    (browser, opened)
+}
+
+/// A client of a server that opens browsers with `browser`, served as
+/// `totalfloat mcp` serves, with the server's end: it finishes once the
+/// client disconnects and the apps have stopped.
+async fn app_client(
+    browser: super::Browser,
+) -> (
+    RunningService<RoleClient, ()>,
+    Server,
+    tokio::task::JoinHandle<()>,
+) {
+    let (server_side, client_side) = tokio::io::duplex(1 << 20);
+    let server = Server::with_browser(browser);
+    let serving = server.clone();
+    let ended = tokio::spawn(async move { serving.serve_on(server_side).await.unwrap() });
+    (().serve(client_side).await.unwrap(), server, ended)
+}
+
+/// A signed-in page of the app at `url`.
+struct Page {
+    port: u16,
+    cookie: String,
+    token: String,
+}
+
+/// One HTTP exchange: the status, head and body.
+fn exchange(port: u16, request: &str) -> (u16, String, Vec<u8>) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8(answer[..split].to_vec()).unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, head, answer[split + 4..].to_vec())
+}
+
+impl Page {
+    /// Signs in with the link, as a browser does.
+    fn sign_in(url: &str) -> Page {
+        let rest = url.strip_prefix("http://").unwrap();
+        let (authority, query) = rest.split_once("/?token=").unwrap();
+        let port = authority.rsplit_once(':').unwrap().1.parse().unwrap();
+        let request = format!(
+            "GET /?token={query} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
+        );
+        let (status, head, _) = exchange(port, &request);
+        assert_eq!(status, 303, "{head}");
+        let cookie = head
+            .lines()
+            .find_map(|line| line.strip_prefix("set-cookie: "))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        Page {
+            port,
+            cookie,
+            token: query.to_owned(),
+        }
+    }
+
+    /// `GET path`, signed in: the status and the JSON answer.
+    fn get(&self, path: &str) -> (u16, Value) {
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nCookie: {}\r\nx-totalfloat-session: {}\r\nConnection: close\r\n\r\n",
+            self.port, self.cookie, self.token
+        );
+        let (status, _, body) = exchange(self.port, &request);
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// Opens the event stream, as the page does, once it is listening.
+    fn listen(&self) -> std::io::BufReader<std::net::TcpStream> {
+        use std::io::{BufRead, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        // HTTP/1.0, so the stream comes unchunked, line by line.
+        let request = format!(
+            "GET /api/1/events?session={} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nCookie: {}\r\n\r\n",
+            self.token, self.port, self.cookie
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut reader = std::io::BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.contains(" 200 "), "{line}");
+        while {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            !line.trim().is_empty()
+        } {}
+        reader
+    }
+}
+
+/// The next event named `kind` on a stream, within `wait`.
+fn hear(
+    reader: &mut std::io::BufReader<std::net::TcpStream>,
+    kind: &str,
+    wait: std::time::Duration,
+) -> Value {
+    use std::io::BufRead;
+    reader.get_ref().set_read_timeout(Some(wait)).unwrap();
+    let (mut name, mut data, mut line) = (String::new(), String::new(), String::new());
+    loop {
+        line.clear();
+        assert!(reader.read_line(&mut line).unwrap() > 0, "the stream ended");
+        let text = line.trim_end_matches(['\r', '\n']);
+        if let Some(value) = text.strip_prefix("event:") {
+            value.trim().clone_into(&mut name);
+        } else if let Some(value) = text.strip_prefix("data:") {
+            data.push_str(value.trim_start());
+        } else if text.is_empty() {
+            if name == kind {
+                return serde_json::from_str(&data).unwrap();
+            }
+            name.clear();
+            data.clear();
+        }
+    }
+}
+
+/// Whether anything listens on `port`.
+fn listening(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+#[tokio::test]
+async fn open_app_shows_a_file_read_only_and_stops_on_disconnect() {
+    let (browser, opened) = quiet_browser();
+    let (client, server, ended) = app_client(browser).await;
+    let (failed, doc) = call(&client, "open_app", json!({"path": LINKED})).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["opened"], LINKED);
+    assert_eq!(doc["read_only"], true);
+    assert_eq!(doc["already_open"], false);
+    assert_eq!(doc["browser_opened"], true);
+    // The link signs a browser in, and the chat goes to the agent's provider.
+    assert!(doc.get("link").is_none(), "{doc}");
+    let message = doc["message"].as_str().unwrap();
+    assert!(message.contains("read-only"), "{message}");
+    assert!(message.contains("history_init"), "{message}");
+    assert!(!message.contains("token"), "{message}");
+    assert_eq!(
+        message.contains("no web app"),
+        !crate::serve::WEB_APP,
+        "{message}"
+    );
+    let url = opened.lock().unwrap().pop().unwrap();
+    let page = Page::sign_in(&url);
+    let (status, summary) = page.get("/api/1/summary");
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(summary["writable"], false, "{summary}");
+
+    // The other tools keep answering while the app is open.
+    let handle = open(&client, LINKED).await;
+    assert!(finish(&client, &handle).await.is_number());
+
+    assert!(listening(page.port));
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
+    assert!(!listening(page.port), "the app outlived the client");
+    assert!(server.apps().is_empty());
+}
+
+#[tokio::test]
+async fn open_app_on_a_store_follows_edits_made_through_mcp() {
+    let (browser, opened) = quiet_browser();
+    let (client, _server, ended) = app_client(browser).await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    let (failed, doc) = call(&client, "open_app", json!({"path": store})).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["read_only"], false);
+    let message = doc["message"].as_str().unwrap();
+    assert!(message.contains("recorded"), "{message}");
+    let page = Page::sign_in(&opened.lock().unwrap().pop().unwrap());
+    let (_, summary) = page.get("/api/1/summary");
+    assert_eq!(summary["writable"], true, "{summary}");
+    let before = summary["head"].clone();
+
+    let mut events = page.listen();
+    let handle = open(&client, &store).await;
+    let args = json!({"handle": handle, "edits": lengthen(), "reason": "Steel late"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    // The page hears of it without a reload.
+    let view = hear(&mut events, "view", std::time::Duration::from_secs(5));
+    assert_ne!(view["head"], before);
+    let (_, summary) = page.get("/api/1/summary");
+    assert_eq!(summary["head"], view["head"]);
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
+}
+
+#[tokio::test]
+async fn open_app_again_shows_the_running_app() {
+    let (browser, opened) = quiet_browser();
+    let (client, server, ended) = app_client(browser).await;
+    let (failed, first) = call(&client, "open_app", json!({"path": LINKED})).await;
+    assert!(!failed, "{first}");
+    // Another spelling of the same file.
+    let again = "../../fixtures/xer/../xer/batches/001/rel-fs-positive.xer";
+    let (failed, second) = call(&client, "open_app", json!({"path": again})).await;
+    assert!(!failed, "{second}");
+    assert_eq!(second["already_open"], true);
+    assert!(second["message"].as_str().unwrap().contains("already open"));
+    let urls = opened.lock().unwrap().clone();
+    assert_eq!(urls.len(), 2);
+    assert_eq!(urls[0], urls[1]);
+    assert_eq!(server.apps().len(), 1);
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
+}
+
+#[tokio::test]
+async fn open_app_refuses_a_bad_path_as_open_does() {
+    let (browser, opened) = quiet_browser();
+    let (client, server, ended) = app_client(browser).await;
+    let directory = tempfile::tempdir().unwrap();
+    let text = directory.path().join("notes.xer");
+    std::fs::write(&text, "not a schedule").unwrap();
+    for path in [
+        directory.path().join("missing.xer").display().to_string(),
+        text.display().to_string(),
+        format!("{}@nowhere", store(&client, directory.path()).await),
+    ] {
+        let (failed, refused) = call(&client, "open", json!({"path": path})).await;
+        assert!(failed, "{refused}");
+        let (failed, doc) = call(&client, "open_app", json!({"path": path})).await;
+        assert!(failed, "{doc}");
+        assert_eq!(doc["error"]["code"], refused["error"]["code"], "{path}");
+    }
+    assert!(opened.lock().unwrap().is_empty());
+    assert!(server.apps().is_empty());
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
+}
+
+#[tokio::test]
+async fn open_app_gives_the_link_when_no_browser_opens() {
+    let browser: super::Browser =
+        std::sync::Arc::new(|_: &str| Err(std::io::Error::other("no display")));
+    let (client, _server, ended) = app_client(browser).await;
+    let (failed, doc) = call(&client, "open_app", json!({"path": LINKED})).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["browser_opened"], false);
+    let link = doc["link"].as_str().unwrap();
+    assert!(link.starts_with("http://127.0.0.1:"), "{link}");
+    let message = doc["message"].as_str().unwrap();
+    assert!(message.contains("no display"), "{message}");
+    assert!(message.contains("password"), "{message}");
+    let page = Page::sign_in(link);
+    assert_eq!(page.get("/api/1/summary").0, 200);
+    client.cancel().await.unwrap();
+    ended.await.unwrap();
 }

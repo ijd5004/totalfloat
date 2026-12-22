@@ -20,6 +20,8 @@ browser in. Add `--open` to open it in your default browser, and `--port 8400` t
 - A plain `.xer` is read-only, and `serve` says so when it starts. To edit it, start a history with `totalfloat history init` and serve the store.
 - If the schedule can't be calculated, it's shown with the dates stored in the file, and `/api/1/summary` says why.
 
+An agent can open the same app for you: in Claude Desktop, ask it to show you the schedule, and its `open_app` tool opens your browser on it. That app stops when Claude Desktop closes. [Using TotalFloat from an agent](../agents.md#showing-the-schedule) has the details.
+
 ## Who can use it
 
 - Only this computer can reach the server: it listens on `127.0.0.1`, which other machines can't connect to.

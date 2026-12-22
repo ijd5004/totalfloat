@@ -24,7 +24,7 @@ use crate::loaded::Loaded;
 use crate::output::{create_new, permissions_of, refuse_existing, write_new};
 use crate::{
     attribute, brief, calendar, check, diff, edit, explain, import, inspect, new, page, portfolio,
-    query, report, risk, schedule, trend, variance,
+    query, report, risk, schedule, serve, trend, variance,
 };
 
 /// Rows a single query can return, whatever the client asks for.
@@ -68,18 +68,44 @@ struct Sessions {
     open: BTreeMap<String, Arc<Session>>,
 }
 
-/// The MCP server. Clones share their open files.
+/// Opens a link in the person's browser. Replaced in tests, so none opens.
+type Browser = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
+
+/// The apps `open_app` started, by the location each shows.
+type Apps = BTreeMap<String, serve::Background>;
+
+/// The MCP server. Clones share their open files and apps.
 #[derive(Clone)]
 pub struct Server {
     sessions: Arc<Mutex<Sessions>>,
     /// Times a file has been mapped, which is the costly step.
     mappings: Arc<AtomicUsize>,
+    apps: Arc<Mutex<Apps>>,
+    /// Held while `open_app` starts or finds an app, so two calls on one
+    /// location start one app.
+    opening: Arc<tokio::sync::Mutex<()>>,
+    browser: Browser,
 }
+
+/// The environment variable that, when set, keeps `open_app` from opening a
+/// browser: its answer gives the link instead.
+const NO_BROWSER: &str = "TOTALFLOAT_NO_BROWSER";
+
+/// How long a disconnect waits for each app's port to close.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct OpenParams {
     /// Path to a `.xer` file on this machine.
+    path: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct OpenAppParams {
+    /// Path to a `.xer` file, a history store (`plant.tfdb`), or a point in
+    /// one (`plant.tfdb@BRANCH`) on this machine.
     path: String,
 }
 
@@ -594,6 +620,23 @@ struct OpenedProject {
     scheduled_finish: Option<String>,
 }
 
+/// What `open_app` opened.
+#[derive(Serialize)]
+struct AppOpened {
+    /// The location shown, as given.
+    opened: String,
+    read_only: bool,
+    /// Whether an app was already running on it, and was shown again.
+    already_open: bool,
+    /// Whether the browser was opened on it.
+    browser_opened: bool,
+    /// The sign-in link, only when the browser couldn't be opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
+    /// What to tell the person.
+    message: String,
+}
+
 #[derive(Serialize)]
 struct Exported {
     path: String,
@@ -672,12 +715,158 @@ fn no_handle(handle: &str) -> CliError {
     )
 }
 
+/// What `open_app`'s answer tells the person about a running app.
+fn app_message(app: &serve::Background, already_open: bool, browser: Option<&str>) -> String {
+    let shown = app.label();
+    let mut said = Vec::new();
+    said.push(match browser {
+        None if already_open => format!(
+            "TotalFloat's app was already open on {shown}; it is shown in the browser again."
+        ),
+        None => format!("TotalFloat's app opened in the browser on {shown}."),
+        Some(error) => format!(
+            "TotalFloat's app is running on {shown}, but the browser couldn't be opened \
+             ({error}). Open the link in a browser. The link signs the browser in, so treat \
+             it as a password and don't share it."
+        ),
+    });
+    said.push(match app.shows() {
+        serve::Shows::Branch => "Edits made in the app are recorded in the store's history, \
+            and edits recorded through MCP show in the page as they happen."
+            .to_owned(),
+        serve::Shows::File => "It is shown read-only, because it is a file. To edit it in the \
+            app, make a history store from it with `history_init` and call `open_app` on the \
+            store."
+            .to_owned(),
+        serve::Shows::Point => "It is shown read-only, because it is a fixed point in the \
+            history. Open the store, or one of its branches, to edit."
+            .to_owned(),
+        serve::Shows::Portfolio => "A portfolio's schedules are shown read-only.".to_owned(),
+    });
+    if !serve::WEB_APP {
+        said.push(
+            "This build of TotalFloat has no web app built in, so the page only says how to \
+             build it (`cargo xtask ui`)."
+                .to_owned(),
+        );
+    }
+    said.join(" ")
+}
+
+/// The key an app is kept under: its location with the file's path made
+/// absolute, so two spellings of one file find one app.
+fn app_key(location: &Path) -> String {
+    let absolute = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    match crate::location::locate(location) {
+        crate::location::Located::File(file) => absolute(&file).display().to_string(),
+        crate::location::Located::Store { path, at } => {
+            let store = absolute(&path).display().to_string();
+            match at {
+                Some(at) => format!("{store}@{at}"),
+                None => store,
+            }
+        }
+    }
+}
+
 impl Server {
     fn new() -> Self {
+        let browser: Browser = if std::env::var_os(NO_BROWSER).is_some() {
+            Arc::new(|_| Err(std::io::Error::other(format!("{NO_BROWSER} is set"))))
+        } else {
+            Arc::new(|url| ::open::that_detached(url))
+        };
+        Self::with_browser(browser)
+    }
+
+    fn with_browser(browser: Browser) -> Self {
         Self {
             sessions: Arc::default(),
             mappings: Arc::default(),
+            apps: Arc::default(),
+            opening: Arc::default(),
+            browser,
         }
+    }
+
+    fn apps(&self) -> MutexGuard<'_, Apps> {
+        // An app map is never left half-changed, so a poisoned one is usable.
+        match self.apps.lock() {
+            Ok(apps) => apps,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    /// Starts the app on `path`, or finds the one running on it, and opens
+    /// the browser on it.
+    async fn start_app(&self, path: String) -> Result<AppOpened, CliError> {
+        let _turn = self.opening.lock().await;
+        let location = PathBuf::from(path);
+        let key = app_key(&location);
+        let running = {
+            let mut apps = self.apps();
+            match apps.get(&key) {
+                Some(app) if app.running() => true,
+                Some(_) => {
+                    // It stopped on its own; start it again.
+                    apps.remove(&key);
+                    false
+                }
+                None => false,
+            }
+        };
+        if !running {
+            let app = Self::run(move || serve::Background::start(&location)).await?;
+            self.apps().insert(key.clone(), app);
+        }
+        let apps = self.apps();
+        let Some(app) = apps.get(&key) else {
+            return Err(CliError::new(
+                "tool-failed",
+                "the app was started but can't be found",
+                "this is a bug; call `open_app` again",
+            ));
+        };
+        let opened = (self.browser)(app.url()).map_err(|error| error.to_string());
+        Ok(AppOpened {
+            opened: app.label().to_owned(),
+            read_only: app.shows() != serve::Shows::Branch,
+            already_open: running,
+            browser_opened: opened.is_ok(),
+            link: opened.is_err().then(|| app.url().to_owned()),
+            message: app_message(app, running, opened.as_ref().err().map(String::as_str)),
+        })
+    }
+
+    /// Stops every app `open_app` started, and waits for their ports to close.
+    fn stop_apps(&self) {
+        let apps = std::mem::take(&mut *self.apps());
+        for (_, mut app) in apps {
+            app.stop(STOP_WAIT);
+        }
+    }
+
+    /// Serves MCP on `transport` until the client disconnects, then stops
+    /// the apps it opened.
+    async fn serve_on<T, E, A>(self, transport: T) -> Result<(), CliError>
+    where
+        T: rmcp::transport::IntoTransport<RoleServer, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        let failed = |error: &dyn std::fmt::Display| {
+            CliError::new(
+                "mcp-failed",
+                format!("the MCP server stopped: {error}"),
+                "check that the client speaks MCP over stdio",
+            )
+        };
+        let apps = self.clone();
+        let served = match self.serve(transport).await {
+            Ok(service) => service.waiting().await.map(drop).map_err(|e| failed(&e)),
+            Err(error) => Err(failed(&error)),
+        };
+        apps.stop_apps();
+        served
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Sessions>, CliError> {
@@ -1178,6 +1367,18 @@ impl Server {
     )]
     async fn open(&self, Parameters(params): Parameters<OpenParams>) -> CallToolResult {
         answer(self.open_file(params.path).await)
+    }
+
+    #[tool(
+        description = "Show a schedule to the person: open TotalFloat's app in their browser on an \
+        XER file or a history store (plant.tfdb, or plant.tfdb@BRANCH), with its table, Gantt \
+        chart and checks. A file is shown read-only; a store's branch can be edited in the app, \
+        and edits recorded through MCP appear there as they happen. The app reads from disk, so \
+        `export` a handle's edits, or record them on a store, before showing them. The app stops \
+        when this session ends. Example: {\"path\": \"/data/plant.tfdb\"}."
+    )]
+    async fn open_app(&self, Parameters(params): Parameters<OpenAppParams>) -> CallToolResult {
+        answer(self.start_app(params.path).await)
     }
 
     #[tool(
@@ -2094,7 +2295,8 @@ impl Server {
     date, float or day count yourself, even labeled as an estimate. If a tool can't do something, \
     say so and give no number. To see what drives the \
     project finish, find the activity with `query` (`critical: true`), then call `explain` on it \
-    with `field: \"early_finish\"`, or `query` with `driving_path_to`."
+    with `field: \"early_finish\"`, or `query` with `driving_path_to`. When the person asks to \
+    see a schedule, call `open_app` with its path: it opens TotalFloat's app in their browser."
 )]
 impl ServerHandler for Server {}
 
@@ -2111,11 +2313,8 @@ pub fn serve() -> Result<u8, CliError> {
         .enable_all()
         .build()
         .map_err(|e| failed(&e))?;
-    runtime.block_on(async {
-        let service = Server::new().serve(stdio()).await.map_err(|e| failed(&e))?;
-        service.waiting().await.map_err(|e| failed(&e))?;
-        Ok(exit::OK)
-    })
+    runtime.block_on(Server::new().serve_on(stdio()))?;
+    Ok(exit::OK)
 }
 
 pub(crate) mod stores;
