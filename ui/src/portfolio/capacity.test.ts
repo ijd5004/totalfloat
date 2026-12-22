@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { golden } from "../api/schemas/golden";
-import { amount, barsOf } from "./capacity";
+import { amount, barsOf, supplyPath, topOf } from "./capacity";
 
 type Line = (typeof golden)["portfolio-capacity-1"]["resources"][number];
 
@@ -31,6 +31,18 @@ describe("the capacity chart", () => {
     const [bar] = barsOf(line([["2026-01-05", 10, null, false]]), 100, 100);
     expect(bar?.supplyY).toBeNull();
     expect(bar?.y).toBe(0);
+  });
+
+  it("draws the supply as one line stepping across the periods, broken where a period has none", () => {
+    const periods = line([
+      ["2026-01-05", 20, 40, false],
+      ["2026-01-12", 80, 60, true],
+      ["2026-01-19", 10, null, false],
+      ["2026-01-26", 10, 40, false],
+    ]);
+    expect(topOf(periods)).toBe(80);
+    expect(supplyPath(barsOf(periods, 200, 100), 200)).toBe("M0 50 H50 V25 H100 M150 50 H200");
+    expect(supplyPath(barsOf(line([["2026-01-05", 10, null, false]]), 100, 100), 100)).toBe("");
   });
 
   it("writes amounts as a planner reads them", () => {

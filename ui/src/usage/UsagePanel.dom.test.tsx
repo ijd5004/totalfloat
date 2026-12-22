@@ -62,6 +62,72 @@ describe("the usage panel", () => {
     expect(container.querySelector(".usage-summary")?.textContent).toContain("over 2 weeks; over its limit in 1");
   });
 
+  it("opens on the first resource with work, passing over a parent resource with none of its own", async () => {
+    const asked: { resource: string; by?: string }[] = [];
+    const columns: string[] = [];
+    const withQuery = {
+      ...api(asked),
+      query: (params: Record<string, string>) => {
+        columns.push(params.columns ?? "");
+        return Promise.resolve({ rows: [{ resources: "" }, { resources: "ELEC, CREW" }] });
+      },
+    } as unknown as Api;
+    const resources = [
+      { short_name: "GROUP", name: "Parent" },
+      { short_name: "CREW", name: "Civil crew" },
+      { short_name: "ELEC", name: "Electricians" },
+    ];
+    render(<UsagePanel api={withQuery} resources={resources} head="a" onClose={() => {}} />);
+    await settle();
+    // The first in the list's order with work, ahead of ELEC, listed first on the activity.
+    expect(columns).toEqual(["resources"]);
+    expect(asked).toEqual([{ resource: "CREW", by: "week" }]);
+    expect((screen.getByLabelText("Resource") as HTMLInputElement).value).toBe("CREW");
+    expect(document.querySelectorAll(".usage-period")).toHaveLength(2);
+  });
+
+  it("opens by the period chosen while the resource to open on was found", async () => {
+    const asked: { resource: string; by?: string }[] = [];
+    let answer: (rows: { resources: string }[]) => void = () => {};
+    const slowQuery = {
+      ...api(asked),
+      query: () => new Promise((done) => (answer = (rows) => done({ rows }))),
+    } as unknown as Api;
+    const resources = [
+      { short_name: "GROUP", name: "Parent" },
+      { short_name: "CREW", name: "Civil crew" },
+    ];
+    render(<UsagePanel api={slowQuery} resources={resources} head="a" onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("By"), { target: { value: "month" } });
+    await act(async () => {
+      answer([{ resources: "CREW" }]);
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(asked).toEqual([{ resource: "CREW", by: "month" }]);
+  });
+
+  it("opens on the list's first when no resource has work, without an error", async () => {
+    const asked: { resource: string; by?: string }[] = [];
+    const empty: UsageReport = { ...report("week"), resource: { short_name: "GROUP", name: "Parent" }, assignments: 0, periods: [], totals: { actual: 0, remaining: 0, total: 0 } };
+    const noWork = {
+      usage: (query: { resource: string; by?: "week" | "month" }) => {
+        asked.push(query);
+        return Promise.resolve(empty);
+      },
+      query: () => Promise.resolve({ rows: [{ resources: "" }, { resources: "" }] }),
+    } as unknown as Api;
+    const resources = [
+      { short_name: "GROUP", name: "Parent" },
+      { short_name: "CREW", name: "Civil crew" },
+    ];
+    render(<UsagePanel api={noWork} resources={resources} head="a" onClose={() => {}} />);
+    await settle();
+    expect(asked).toEqual([{ resource: "GROUP", by: "week" }]);
+    expect((screen.getByLabelText("Resource") as HTMLInputElement).value).toBe("GROUP");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Nothing is spread to this resource.")).toBeTruthy();
+  });
+
   it("asks again by month, and says why a resource can't be shown", async () => {
     const asked: { resource: string; by?: string }[] = [];
     render(<UsagePanel api={api(asked)} resources={[]} head="a" onClose={() => {}} />);
@@ -186,6 +252,8 @@ describe("the usage panel", () => {
     } as unknown as Api;
     const props = { api: slow, resources: [{ short_name: "CREW", name: "Civil crew" }], onClose: () => {} };
     const { container, rerender } = render(<UsagePanel {...props} head="a" />);
+    // Opening asks once the resource to open on is found.
+    await settle();
     rerender(<UsagePanel {...props} head="b" />);
     fireEvent.change(screen.getByLabelText("By"), { target: { value: "month" } });
     expect(asked).toEqual([

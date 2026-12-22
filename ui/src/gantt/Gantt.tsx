@@ -77,6 +77,8 @@ interface Dragging {
   top: number;
   width: number;
   height: number;
+  /** The pointer in the window, where the tooltip is placed from. */
+  client: { x: number; y: number };
 }
 
 /** A tooltip under the pointer: where the pointer is in the window, the rows' scroll it was made at, and its lines. */
@@ -115,6 +117,18 @@ export function placeTip(
     left: along(pointer.x, pointer.flip[0], size.width, view.width),
     top: along(pointer.y, pointer.flip[1], size.height, view.height),
   };
+}
+
+/**
+ * Where the tooltip goes while a link is dragged, as `left` and `top` in the window: away from the
+ * chart's nearer edges, and inside the window as a hover tooltip is.
+ */
+export function dragTip(
+  drag: { x: number; y: number; width: number; height: number; client: { x: number; y: number } },
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+): { left: number; top: number } {
+  return placeTip({ ...drag.client, flip: [drag.x > drag.width / 2, drag.y > drag.height / 2] }, size, view);
 }
 
 /** What the tooltip says while a link is dragged. */
@@ -576,7 +590,17 @@ export function Gantt({
     if (!at || !from) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const body = event.currentTarget;
-    pressed.current = { from, x: at.x, y: at.y, to: null, bars: drawn.current.bars, top: body.offsetTop, width: body.clientWidth, height: body.clientHeight };
+    pressed.current = {
+      from,
+      x: at.x,
+      y: at.y,
+      to: null,
+      bars: drawn.current.bars,
+      top: body.offsetTop,
+      width: body.clientWidth,
+      height: body.clientHeight,
+      client: { x: event.clientX, y: event.clientY },
+    };
   };
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const was = dragging.current ?? pressed.current;
@@ -589,7 +613,13 @@ export function Gantt({
       swallowClick.current = true;
       setHover(null);
     }
-    dragging.current = { ...was, ...at, to: dropAt(drawn.current.bars, at.x, at.y, was.from.id), bars: drawn.current.bars };
+    dragging.current = {
+      ...was,
+      ...at,
+      client: { x: event.clientX, y: event.clientY },
+      to: dropAt(drawn.current.bars, at.x, at.y, was.from.id),
+      bars: drawn.current.bars,
+    };
     setDrag(dragging.current);
   };
   const onPointerUp = () => {
@@ -727,6 +757,15 @@ function DragLine({ drag, rows }: { drag: Dragging; rows: Rows }) {
   const back = to ? (to.end === "start" ? -1 : 1) : -out;
   const target = to ? bars.find((bar) => bar.id === to.id) : undefined;
   const words = dragWords(rows, drag);
+  // Fixed to the window, as the hover tooltip is, and placed once its size is known.
+  const tip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = tip.current;
+    if (!element) return;
+    const at = dragTip(drag, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+    element.style.left = `${at.left}px`;
+    element.style.top = `${at.top}px`;
+  }, [drag]);
   return (
     <>
       <svg className="gantt-drag" style={{ top }} aria-hidden="true">
@@ -735,14 +774,7 @@ function DragLine({ drag, rows }: { drag: Dragging; rows: Rows }) {
         {to && <circle className="to" cx={to.x} cy={to.y} r={4.5} />}
         {target && <rect x={target.left - 3} y={target.top + 2} width={target.right - target.left + 6} height={target.bottom - target.top - 4} rx={3} />}
       </svg>
-      <div
-        className="gantt-tip gantt-drag-tip"
-        role="status"
-        style={{
-          ...(drag.x > drag.width / 2 ? { right: `calc(100% - ${drag.x - 14}px)` } : { left: drag.x + 14 }),
-          ...(drag.y > drag.height / 2 ? { bottom: `calc(100% - ${top + drag.y - 14}px)` } : { top: top + drag.y + 14 }),
-        }}
-      >
+      <div ref={tip} className="gantt-tip gantt-drag-tip" role="status">
         {words.map((line) => (
           <span key={line}>{line}</span>
         ))}

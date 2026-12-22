@@ -545,6 +545,18 @@ kbd {
   align-items: center;
   gap: 8px;
 }
+/* Narrower than the 1,024 px the app needs, the zoom, leveling and view
+   controls drop to a second row instead of drawing over the filters. */
+@media (max-width: 1023px) {
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 7px;
+  }
+  .toolbar-end {
+    margin-left: auto;
+  }
+}
 /* The grid's filters and grouping, in the toolbar's row: what drops below
    it (the filter builder, a problem with a filter) floats over the work. */
 .toolbar .grid-top {
@@ -1523,10 +1535,6 @@ kbd {
   stroke: var(--accent);
   stroke-width: 2;
 }
-.gantt-drag-tip {
-  pointer-events: none;
-}
-
 .gantt-tip {
   position: absolute;
   z-index: 3;
@@ -1542,7 +1550,8 @@ kbd {
   pointer-events: none;
 }
 /* Fixed to the window so the pane's frame doesn't cut it off; Gantt.tsx places it inside the window. */
-.gantt-hover-tip {
+.gantt-hover-tip,
+.gantt-drag-tip {
   position: fixed;
   z-index: 10;
 }
@@ -2611,6 +2620,10 @@ button.why-row:focus-visible {
 .why-finish-row .why-effect {
   font-weight: 600;
 }
+/* The finish has no edits, so its movement, in working days, takes their column too. */
+.why-finish-row .why-effect {
+  grid-column: span 2;
+}
 .why-effect {
   font-size: var(--data-size);
   white-space: nowrap;
@@ -3281,13 +3294,33 @@ button.why-row:focus-visible {
 .capacity-bar.over {
   fill: var(--critical, #c0392b);
 }
+/* The limit, dashed as the Resources view draws it. */
 .capacity-supply {
   stroke: var(--text, #222);
   stroke-width: 1.5;
+  stroke-dasharray: 4 2;
+}
+.capacity-axis {
+  stroke: var(--line);
 }
 .capacity-peak {
   font-size: 11px;
   padding: 0 8px;
+}
+.capacity-legend {
+  margin: 4px 8px;
+  font-size: 11px;
+}
+.usage-key.capacity-demand-key {
+  background: var(--accent, #4a7bd0);
+  opacity: 0.6;
+}
+.usage-key.capacity-over-key {
+  background: var(--critical, #c0392b);
+  opacity: 0.6;
+}
+.capacity-table {
+  margin: 4px 8px;
 }
 
 /* The resource usage view. */

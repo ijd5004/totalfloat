@@ -643,7 +643,7 @@ impl<'a> Context<'a> {
         }
         // A span measures other work, so its constraints bind nothing.
         if !completed && !spans_impl::is_span(activity) {
-            best = self.early_constraints(i, best)?;
+            best = self.early_constraints(i, best, winner)?;
         }
         if self.options.use_expected_finish
             && self.level.is_none()
@@ -894,7 +894,7 @@ impl<'a> Context<'a> {
                 winner = Some(self.graph.edges[e].id);
             }
         }
-        let best = self.late_external(i, best)?;
+        let best = self.late_external(i, best, winner)?;
         self.late_constraints(i, best)
     }
     /// Total float between an activity's early and late dates.

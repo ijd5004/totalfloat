@@ -3,7 +3,7 @@ use super::{
     Activity, Context, DateField, DateProvenance, DateTime, Dates, EngineError, Inverse,
     WorkCalendar, adjust, at_work_boundary, negate,
 };
-use totalfloat_model::{ActivityStatus, Constraint, ConstraintType, Minutes};
+use totalfloat_model::{ActivityStatus, Constraint, ConstraintType, Minutes, RelationshipId};
 
 pub(super) fn validate(activity: &Activity) -> Result<(), EngineError> {
     for constraint in constraints(activity) {
@@ -65,13 +65,16 @@ fn finish_at(calendar: &WorkCalendar, date: DateTime) -> Result<DateTime, Engine
 }
 
 impl Context<'_> {
+    /// `winner` is the relationship in the project that set `best`, if one
+    /// did.
     pub(super) fn early_constraints(
         &mut self,
         i: usize,
         mut best: Dates,
+        winner: Option<RelationshipId>,
     ) -> Result<Dates, EngineError> {
         let a = self.graph.activities[i];
-        best = self.early_external(i, best)?;
+        best = self.early_external(i, best, winner)?;
         for constraint in active(a) {
             let finish = match constraint.kind {
                 ConstraintType::StartOn
@@ -243,7 +246,7 @@ impl Context<'_> {
                     best = candidate;
                 }
             }
-            best = self.late_external(i, best)?;
+            best = self.late_external(i, best, None)?;
             best = self.late_constraints(i, best)?;
             // Compared in work, not on the clock: moving across a weekend to the
             // same work position gains nothing, so that tie stays put (TF-016).

@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/history.rs
+expression: stderr
+---
+error[newer-changeset]: can't merge side: 0e249de5da was recorded by TotalFloat 999.0.0, and this is <version>, which can't read all of its edits
+  from: changeset 0e249de5da
+  hint: upgrade to TotalFloat 999.0.0 or later to replay it; the store isn't damaged

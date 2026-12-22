@@ -6,6 +6,8 @@
 //   - the project name gives way with an ellipsis, and its tooltip has it whole;
 //   - the data date, finish and float show whole;
 //   - every view's tab is on screen and opens its view.
+// At 760 px, narrower than the app needs, the toolbar's controls alone are
+// checked, on the Schedule and Trend tabs: none overlaps or is cut off.
 //
 //   cargo xtask ui && cargo build --release -p totalfloat-cli
 //   node ui/e2e/narrow.mjs [--bin target/release/totalfloat] [--screenshots DIR]
@@ -31,6 +33,8 @@ const store = join(dir, "plant.tfdb");
 
 /** The widths checked: the narrowest the app supports (docs/guide/serve.md), and 1,280. */
 const WIDTHS = [1024, 1280];
+/** Narrower than the app needs: only the toolbar is checked. */
+const TOOLBAR_WIDTH = 760;
 const NAME = "Synthetic Project One North Plant Expansion Phase Two";
 
 const totalfloat = (...args) => execFileSync(bin, args, { encoding: "utf8", cwd: dir });
@@ -59,15 +63,16 @@ function waitFor(expression, ms = 15_000) {
 }
 
 /**
- * An expression: the title block's and the toolbar's controls that overlap
- * another, or that the bar they're in (or a part of it that clips) cuts off.
+ * An expression: the toolbar's controls, and the title block's too unless
+ * `toolbarOnly`, that overlap another, or that the bar they're in (or a part
+ * of it that clips) cuts off.
  */
-const LAYOUT = `(() => {
+const layoutOf = (toolbarOnly) => `(() => {
   const controls = [];
   const named = (el) => (el.getAttribute("aria-label") || el.textContent.trim() || el.className).replace(/\\s+/g, " ").slice(0, 40);
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   const title = document.querySelector(".title-block");
-  for (const el of title.querySelectorAll(".mark, .project, [role=tab], .branch-button, .fact, .read-only, .search, .review-badge, .connection, .menu-button > button")) {
+  if (!${toolbarOnly}) for (const el of title.querySelectorAll(".mark, .project, [role=tab], .branch-button, .fact, .read-only, .search, .review-badge, .connection, .menu-button > button")) {
     if (shown(el)) controls.push({ bar: title, el });
   }
   const toolbar = document.querySelector(".toolbar");
@@ -149,7 +154,7 @@ try {
         cli("press", "Alt+Shift+D");
         check(`${at}: the chip shows`, waitFor('[...document.querySelectorAll(".toolbar button")].some((b) => b.textContent.trim() === "Driving path")'));
       }
-      const layout = evaluate(LAYOUT);
+      const layout = evaluate(layoutOf(false));
       check(`${at}: no controls overlap`, layout.controls > 15 && layout.overlaps.length === 0, layout);
       check(`${at}: none is cut off`, layout.cut.length === 0, layout.cut);
       check(`${at}: the figures show whole`, evaluate(FACTS_CUT).length === 0, evaluate(FACTS_CUT));
@@ -171,6 +176,17 @@ try {
     cli("run-code", `async (page) => { await page.getByRole("tab", { name: "Schedule", exact: true }).click(); }`);
     // The driving path off again for the next width.
     cli("press", "Alt+Shift+D");
+  }
+
+  cli("resize", String(TOOLBAR_WIDTH), "900");
+  check(`${TOOLBAR_WIDTH}: the grid loads`, waitFor('!!document.querySelector("#grid-mirror tbody tr td + td")'));
+  for (const tab of ["Schedule", "Trend"]) {
+    evaluate(`([...document.querySelectorAll(".tb-views [role=tab]")].find((t) => t.textContent === ${JSON.stringify(tab)}).click(), true)`);
+    check(`${TOOLBAR_WIDTH}: ${tab} opens`, waitFor(`(${VIEW}) === ${JSON.stringify(tab)}`));
+    const layout = evaluate(layoutOf(true));
+    check(`${TOOLBAR_WIDTH}, ${tab}: no toolbar controls overlap`, layout.controls > 8 && layout.overlaps.length === 0, layout);
+    check(`${TOOLBAR_WIDTH}, ${tab}: none is cut off`, layout.cut.length === 0, layout.cut);
+    if (shots) cli("screenshot", `--filename=${join(shots, `narrow-${TOOLBAR_WIDTH}-${tab.toLowerCase()}.png`)}`);
   }
 } catch (error) {
   failed = true;
