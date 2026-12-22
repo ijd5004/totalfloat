@@ -322,6 +322,8 @@ impl Background {
                 hint,
             )
         };
+        // Taken first, so a file replaced while it is read looks changed.
+        let before = stamp_of(location);
         let view = first_view(location)?;
         let label = view.label().to_owned();
         let shows = if is_portfolio(location) {
@@ -333,7 +335,7 @@ impl Background {
         } else {
             Shows::File
         };
-        let read = (shows == Shows::File).then(|| stamp_of(location)).flatten();
+        let read = before.filter(|_| shows == Shows::File);
         let (app, feed) = app_of(location, view)?;
         let events = totalfloat_server::Events::default();
         let bound = bind(&app, &events, None)
