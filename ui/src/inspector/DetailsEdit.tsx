@@ -78,6 +78,8 @@ function CommitInput({
   onCommit: (text: string) => string | null;
 }) {
   const [text, setText] = useState<string | null>(null);
+  // While it has the focus it shows the value as typed, `display` or not.
+  const [focused, setFocused] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Escape blurs the field, and that blur mustn't commit what it put back.
   const cancelling = useRef(false);
@@ -94,13 +96,19 @@ function CommitInput({
         className={`inspector-detail-input${problem ? " refused" : ""}`}
         aria-label={label}
         aria-invalid={problem ? true : undefined}
-        value={text ?? display ?? shown}
+        value={text ?? (focused ? shown : (display ?? shown))}
         placeholder={placeholder}
         list={list}
         size={size}
-        onFocus={() => setText(shown)}
+        onFocus={() => {
+          setFocused(true);
+          setText(shown);
+        }}
         onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
+        onBlur={() => {
+          setFocused(false);
+          commit();
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
@@ -265,7 +273,7 @@ export function ResourcesEdit({
         )}
         {/* A refusal under its own row: an unassign's while it's removing, and
             a resource's units; an assignment waiting has its own row. */}
-        <Problem problem={removing ? edit.marks.get(key) : k === "resource" ? edit.marks.get(unitsKey) : undefined} />
+        <Problem problem={(removing ? edit.marks.get(key) : undefined) ?? (k === "resource" ? edit.marks.get(unitsKey) : undefined)} />
       </li>
     );
   };

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Api, type Fields, type Links } from "../api";
-import { DEFAULT_DATES, showDates } from "../dates";
+import { type DateFormat, DEFAULT_DATES, showDates } from "../dates";
 import { Editing, changesWaiting } from "../edit/editing";
 import { sample } from "../edit/fixture";
 import { DEFAULT_ARRANGEMENT, arrange, buildModel } from "../grid/model";
@@ -105,7 +105,7 @@ function server(refuse?: { op: string; message: string; hint: string }, notes = 
 }
 
 /** The inspector on A2, editing through the page's flow, as the shell wires it. */
-function inspect(api: Api) {
+function inspect(api: Api, { fields = FIELDS, dates }: { fields?: Fields; dates?: DateFormat } = {}) {
   const rows = sample();
   const view = new View();
   view.publish({ rows, arranged: arrange(buildModel(rows), DEFAULT_ARRANGEMENT), top: 0, height: 400, rowHeight: 22, active: 2, bodyTop: 0 });
@@ -126,7 +126,7 @@ function inspect(api: Api) {
         drop: (key) => void editing.drop(key),
       },
     };
-    return <Inspector api={api} view={view} links={LINKS} fields={FIELDS} edit={edit} onClose={() => {}} />;
+    return <Inspector api={api} view={view} links={LINKS} fields={fields} edit={edit} dates={dates} onClose={() => {}} />;
   }
   render(<Wired />);
   return editing;
@@ -355,26 +355,10 @@ describe("the inspector's detail edits", () => {
   it("shows a date field in the date format chosen, and takes it as the server does", async () => {
     const { api, previews } = server();
     const fields: Fields = { ...FIELDS, activity_udfs: [{ label: "Pour", data_type: "start-date" }] };
-    const rows = sample();
-    const view = new View();
-    view.publish({ rows, arranged: arrange(buildModel(rows), DEFAULT_ARRANGEMENT), top: 0, height: 400, rowHeight: 22, active: 2, bodyTop: 0 });
-    const editing = new Editing(api, null);
-    editing.show({ rows, head: "h1", writable: true });
     const format = { style: "dd/mm/yyyy", time: false } as const;
     showDates(format);
     try {
-      function Wired() {
-        const state = useSyncExternalStore(editing.subscribe, editing.state);
-        const edit: InspectorEditing = {
-          enabled: true,
-          values: state.values,
-          marks: state.marks,
-          commit: (typed) => void editing.commit(typed),
-          details: { enabled: true, waiting: changesWaiting(state).filter((c) => isDetailKey(c.key)), marks: state.marks, change: (c) => void editing.change([c]), drop: (k) => void editing.drop(k) },
-        };
-        return <Inspector api={api} view={view} links={LINKS} fields={fields} edit={edit} dates={format} onClose={() => {}} />;
-      }
-      render(<Wired />);
+      inspect(api, { fields, dates: format });
       await settle();
       const pour = within(section("Codes and fields")).getByLabelText("Pour of A2") as HTMLInputElement;
       expect(pour.value).toBe("05/01/2026");
@@ -382,10 +366,16 @@ describe("the inspector's detail edits", () => {
       expect(pour.value).toBe("2026-01-05 08:00");
       // The same date, as typed: nothing to change.
       fireEvent.keyDown(pour, { key: "Enter" });
-      fireEvent.blur(pour);
-      expect(pour.value).toBe("05/01/2026");
+      // Still in the box after Enter: it keeps the value as typed.
+      expect(pour.value).toBe("2026-01-05 08:00");
+      fireEvent.change(pour, { target: { value: "2026-01-06 08:00" } });
+      fireEvent.keyDown(pour, { key: "Enter" });
       await settle(50);
-      expect(previews).toEqual([]);
+      // Only the changed date was sent.
+      expect(previews).toEqual([[{ op: "set_udf", activity: "A2", field: "Pour", value: "2026-01-06 08:00" }]]);
+      expect(pour.value).toBe("2026-01-06 08:00");
+      fireEvent.blur(pour);
+      expect(pour.value).toBe("06/01/2026");
     } finally {
       showDates(DEFAULT_DATES);
     }
@@ -403,6 +393,21 @@ describe("the inspector's detail edits", () => {
     const alerts = resources.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.closest("li")?.className).toContain("adding");
+  });
+
+  it("keeps a units refusal under its resource while the resource is being unassigned", async () => {
+    const { api } = server({ op: "set_assignment_units", message: "CREW's units can't be set on a finished assignment", hint: "unassign it instead" });
+    inspect(api);
+    await settle();
+    const resources = within(section("Resources"));
+    enter(resources.getByLabelText("Remaining units of CREW"), "24");
+    await settle(50);
+    expect(resources.getByRole("alert").textContent).toContain("CREW's units can't be set");
+    fireEvent.click(resources.getByRole("button", { name: "Unassign CREW" }));
+    await settle(50);
+    const alert = resources.getByRole("alert");
+    expect(alert.textContent).toContain("CREW's units can't be set");
+    expect(alert.closest("li")?.className).toContain("removed");
   });
 
   it("keeps the details read-only where the schedule can't be edited", async () => {
