@@ -230,7 +230,7 @@ fn a_chain_of_exactly_both_ends_isn_t_summarized() {
 }
 
 #[test]
-fn a_link_to_another_project_is_named_as_outside_it() {
+fn a_link_to_a_project_not_given_is_named_as_in_another_project() {
     let s = chain(&[60], 0);
     let mut result = schedule(&s, &s.project.options).unwrap();
     result
@@ -251,7 +251,14 @@ fn a_link_to_another_project_is_named_as_outside_it() {
         );
     let e = explain(&s, &result, ActivityId(1), DateField::EarlyStart).unwrap();
     assert_eq!(e.origin(), None);
-    assert!(e.render().contains("activity 99 (outside this project)"));
+    assert_eq!(
+        e.render(),
+        "A1 early start 2026-01-05 08:00: FS from activity 99 in another project early finish\n\
+         activity 99 in another project early finish: in a project that wasn't opened with \
+         this one, which doesn't record this date; the trace ends at the link to another \
+         project\n"
+    );
+    assert_eq!(e.steps[1].code, None);
 }
 
 #[test]
@@ -322,4 +329,119 @@ fn a_leveled_start_names_another_project_s_work() {
         "{}",
         named.render()
     );
+}
+
+/// Project 2, `SYN2`, whose one activity 9, `U10`, has the stored dates a
+/// link from it or to it reads (TF-030).
+fn other_project(early_finish: &str, late_start: &str) -> Schedule {
+    let mut other = chain(&[60], 0);
+    other.project = Project::new(ProjectId(2), "SYN2");
+    let mut a = other.activities.remove(&ActivityId(1)).unwrap();
+    a.id = ActivityId(9);
+    a.project = ProjectId(2);
+    a.code = "U10".into();
+    a.stored.early_start = Some(at("2026-01-05 08:00"));
+    a.stored.early_finish = Some(at(early_finish));
+    a.stored.late_start = Some(at(late_start));
+    a.stored.late_finish = Some(at("2026-01-06 17:00"));
+    other.activities.insert(a.id, a);
+    other
+}
+
+/// A link between activity `from` and `to`, with relationship `id`, where
+/// activity 9 is in project 2.
+fn link_across(s: &mut Schedule, id: u64, from: u64, to: u64) {
+    let project = |id| if id == 9 { ProjectId(2) } else { ProjectId(1) };
+    s.relationships.insert(
+        RelationshipId(id),
+        Relationship {
+            id: RelationshipId(id),
+            predecessor: ActivityId(from),
+            successor: ActivityId(to),
+            predecessor_project: project(from),
+            successor_project: project(to),
+            kind: RelationshipType::FinishToStart,
+            lag: Minutes(0),
+            source: None,
+        },
+    );
+}
+
+fn why_among(s: &Schedule, other: &Schedule, id: u64, field: DateField) -> Explanation {
+    let projects = [s.clone(), other.clone()];
+    let result = crate::schedule_with_projects(s, &s.project.options, &projects).unwrap();
+    explain_with_projects((s, &projects), &result, ActivityId(id), field).unwrap()
+}
+
+/// TF-014, item 11, and TF-030, item 10: U10's finish and A1's both let A2
+/// start at 09:00, and the link from U10 has the lower ID, so it's the
+/// cause. The step after it names U10 by its project and gives its finish.
+#[test]
+fn a_link_from_another_project_that_wins_a_tie_names_its_activity_and_date() {
+    let mut s = chain(&[60, 60], 0);
+    link_across(&mut s, 1, 9, 2);
+    let other = other_project("2026-01-05 09:00", "2026-01-05 10:00");
+    let e = why_among(&s, &other, 2, DateField::EarlyStart);
+    assert_eq!(
+        e.render(),
+        "A2 early start 2026-01-05 09:00: FS from SYN2: U10 early finish\n\
+         SYN2: U10 early finish 2026-01-05 09:00: as project SYN2 gives it; the trace ends at \
+         the link to another project\n"
+    );
+    assert_eq!(e.steps[1].code.as_deref(), Some("U10"));
+    assert_eq!(e.steps[1].date, Some(at("2026-01-05 09:00")));
+    assert!(!e.render().contains("no date"));
+}
+
+/// The link from another project is the only cause, for an early date.
+#[test]
+fn a_link_from_another_project_that_alone_sets_an_early_date_names_its_activity_and_date() {
+    let mut s = chain(&[60, 60], 0);
+    link_across(&mut s, 7, 9, 2);
+    let other = other_project("2026-01-05 13:00", "2026-01-05 14:00");
+    let e = why_among(&s, &other, 2, DateField::EarlyStart);
+    assert_eq!(e.origin(), None);
+    assert_eq!(
+        e.lines(),
+        [
+            "A2 early start 2026-01-05 13:00: FS from SYN2: U10 early finish",
+            "SYN2: U10 early finish 2026-01-05 13:00: as project SYN2 gives it; the trace ends \
+             at the link to another project",
+        ]
+    );
+}
+
+/// The link to another project is the only cause, for a late date: U10's
+/// late start holds A2's late finish back.
+#[test]
+fn a_link_to_another_project_that_sets_a_late_date_names_its_activity_and_date() {
+    let mut s = chain(&[60, 60], 0);
+    link_across(&mut s, 7, 2, 9);
+    let other = other_project("2026-01-05 13:00", "2026-01-05 09:30");
+    let e = why_among(&s, &other, 2, DateField::LateFinish);
+    assert_eq!(
+        e.lines(),
+        [
+            "A2 late finish 2026-01-05 09:30: FS from SYN2: U10 late start",
+            "SYN2: U10 late start 2026-01-05 09:30: as project SYN2 gives it; the trace ends at \
+             the link to another project",
+        ]
+    );
+    assert_eq!(e.steps[1].code.as_deref(), Some("U10"));
+}
+
+/// Started work in another project gives what's left of it in its remaining
+/// late dates, as the calculation reads them.
+#[test]
+fn another_project_s_started_work_gives_its_remaining_late_date() {
+    let mut s = chain(&[60, 60], 0);
+    link_across(&mut s, 7, 2, 9);
+    let mut other = other_project("2026-01-05 13:00", "2026-01-05 09:30");
+    let u10 = other.activities.get_mut(&ActivityId(9)).unwrap();
+    u10.status = ActivityStatus::InProgress;
+    u10.actual_start = Some(at("2026-01-05 08:00"));
+    u10.stored.remaining_late_start = Some(at("2026-01-05 09:15"));
+    let e = why_among(&s, &other, 2, DateField::LateFinish);
+    assert_eq!(e.steps[0].date, Some(at("2026-01-05 09:15")));
+    assert_eq!(e.steps[1].date, Some(at("2026-01-05 09:15")));
 }

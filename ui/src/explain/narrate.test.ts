@@ -295,3 +295,58 @@ describe("leveled late dates (TF-043, items 23 to 27)", () => {
     expect(because(step, () => "")).toContain("when A3 is using it");
   });
 });
+
+describe("a chain that ends in another project (TF-030, item 10)", () => {
+  const twoProjects = {
+    id: [101, 102, 201],
+    project: [1, 1, 2],
+    code: ["A10", "A20", "U10"],
+    name: ["Dig", "Pour", "Bring in site power"],
+  } as unknown as Rows;
+  const twoIndex = new Map([
+    [101, 0],
+    [102, 1],
+    [201, 2],
+  ]);
+  const ACROSS = {
+    schema: "totalfloat.explain/1",
+    project: 1,
+    activity: { id: 102, code: "A20" },
+    field: "early_start",
+    chains: [
+      {
+        field: "early_start",
+        date: "2027-01-11 08:00",
+        origin: null,
+        total_steps: 2,
+        steps: [
+          {
+            activity: 102,
+            code: "A20",
+            field: "early_start",
+            hours_per_day: 8,
+            date: "2027-01-11 08:00",
+            text: "",
+            relationship: 1,
+            cause: { kind: "relationship", from: 201, from_field: "early_finish", from_role: "predecessor", link: "FS", lag_hours: 0 },
+          },
+          {
+            activity: 201,
+            code: "U10",
+            field: "early_finish",
+            date: "2027-01-08 17:00",
+            text: "SYN2: U10 early finish 2027-01-08 17:00: as project SYN2 gives it; the trace ends at the link to another project",
+          },
+        ],
+      },
+    ],
+  } as unknown as Explanation;
+
+  it("names the other project's activity and gives the date the link used", () => {
+    const told = narrate(ACROSS, 0, twoProjects, twoIndex);
+    expect(told.stops.map((s: Stop) => `${s.code} ${s.name}`)).toEqual(["A20 Pour", "U10 Bring in site power"]);
+    expect(told.stops[0]?.why).toBe("It can't start until U10 Bring in site power finishes.");
+    expect(told.stops[1]?.date).toBe("Finishes 08 Jan 27 17:00");
+    expect(told.stops[1]?.why).toBe("It's in another project, so the explanation stops at the link to it.");
+  });
+});

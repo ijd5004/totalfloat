@@ -21,6 +21,8 @@ Read from the top: the finish comes from the start, the start from a link to A1,
 totalfloat explain plant.xer A1 --field total_float
 ```
 
+A chain stops at a link to another project ([TF-030](../rules/TF-030-links-to-other-projects.md), item 10). When that project is in the file, the last step names the activity at the other end as `PROJECT: CODE` and gives the date the link read from it, such as `SYN2: U10 early finish 2027-01-08 17:00: as project SYN2 gives it; the trace ends at the link to another project`. With `--json`, that step's `code` and `date` give the same. A link to a project that isn't in the file reads the external date stored on the activity, and `explain` gives that date.
+
 Where a calendar gap leaves time that total float doesn't count ([TF-032](../rules/TF-032-float-across-calendar-gaps.md)), `total_float` gives the true value as well, and `check` lists those activities.
 
 With `--level`, or `--level time-limited`, `explain` calculates and levels the projects as `schedule --level` does (with `--project`, only that project is opened), and explains the activity's leveled start and leveled finish, and its leveled late start and finish ([TF-043](../rules/TF-043-resource-leveling.md), items 18, 23 and 27), and gives its resource-aware float and whether it's on the resource critical path ([Level resources](leveling.md#resource-aware-float-and-the-resource-critical-path)). `--field leveled_start`, `leveled_finish`, `leveled_late_start` or `leveled_late_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, the work using it that day, and the work that handed the resource on to it, whose leveled finish the chain then follows (TF-043, item 27):
