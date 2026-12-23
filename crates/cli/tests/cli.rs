@@ -4001,6 +4001,12 @@ fn explain_stops_at_another_project() {
     let (_, json, _) = run(&["explain", &file, "B1", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(doc["chains"][0]["origin"], serde_json::Value::Null);
+    // The activity at the other end, by its code, and the date the link read.
+    let end = &doc["chains"][0]["steps"][1];
+    assert_eq!(end["activity"], 101);
+    assert_eq!(end["code"], "A1");
+    assert_eq!(end["date"], "2026-03-02 08:00");
+    assert!(!stdout.contains("no date"), "{stdout}");
 }
 
 #[test]
