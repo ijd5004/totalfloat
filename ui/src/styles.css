@@ -2006,6 +2006,151 @@ button.inspector-value.refused {
   overflow-wrap: anywhere;
 }
 
+/* The detail sections where the schedule can be edited. */
+.inspector-undo,
+.inspector-detail-button {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.inspector-undo {
+  border-color: transparent;
+  color: var(--muted);
+}
+.inspector-undo:hover,
+.inspector-undo:focus-visible,
+.inspector-detail-button:hover,
+.inspector-detail-button:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+  outline: none;
+}
+.inspector-detail-input {
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.inspector-detail-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.inspector-detail-input.refused {
+  border-color: var(--bad);
+}
+.inspector-detail-list {
+  padding-left: 0;
+  list-style: none;
+}
+.inspector-detail-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 26px;
+}
+.inspector-detail-row > .inspector-problem {
+  grid-column: 1 / -1;
+}
+.inspector-detail-name {
+  overflow-wrap: anywhere;
+}
+.inspector-detail-row .inspector-detail-input {
+  width: 64px;
+  text-align: right;
+}
+.inspector-detail-row.removed .inspector-detail-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+/* An edit waiting to be applied, marked as the grid marks a typed cell. */
+.inspector-detail-row.typed .inspector-detail-input,
+.inspector-detail-pairs div.typed .inspector-detail-input,
+.inspector-notes div.typed .inspector-note-text {
+  background: var(--hivis-wash);
+  color: var(--hivis-wash-text);
+}
+.inspector-detail-pairs div {
+  align-items: center;
+}
+.inspector-detail-pairs .inspector-detail-input {
+  width: 100%;
+}
+.inspector-detail-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.inspector-detail-form select {
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.inspector-detail-form > .inspector-detail-input {
+  flex: 1 1 96px;
+}
+.inspector-detail-form > .inspector-detail-input[size] {
+  flex: 0 0 56px;
+}
+.inspector-detail-form > .inspector-problem {
+  flex-basis: 100%;
+}
+.inspector-note-text {
+  display: block;
+}
+.inspector-notes div.removed .inspector-note-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.inspector-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  white-space: normal;
+}
+.inspector-note-form textarea {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  resize: vertical;
+}
+.inspector-note-form textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.inspector-note-hint {
+  font-size: 11.5px;
+}
+.inspector-note-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  white-space: normal;
+}
+
 /* The explain panel. Its numbers are the Gantt's hi-vis badges. */
 .explain-head {
   display: flex;
