@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
+
 ## v0.5.1
 
 ### Added

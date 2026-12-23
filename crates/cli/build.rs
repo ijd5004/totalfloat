@@ -17,6 +17,13 @@ fn main() {
             Ok("gnu") => println!("cargo::rustc-link-arg-bins=-Wl,--stack,8388608"),
             _ => {}
         }
+        // winresource takes both file and product versions from CARGO_PKG_VERSION.
+        winresource::WindowsResource::new()
+            .set("ProductName", "TotalFloat")
+            .set("FileDescription", env!("CARGO_PKG_DESCRIPTION"))
+            .set("LegalCopyright", env!("CARGO_PKG_LICENSE"))
+            .compile_for("totalfloat")
+            .unwrap_or_else(|e| panic!("can't embed Windows version information: {e}"));
     }
     println!("cargo::rustc-check-cfg=cfg(totalfloat_ui)");
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
