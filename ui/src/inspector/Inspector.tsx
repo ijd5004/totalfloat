@@ -9,6 +9,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Api, type Fields, type Links, type Rows, type Summary, failure } from "../api";
+import { typingIn } from "../commands";
 import type { DateFormat } from "../dates";
 import { dateText } from "../dates";
 import { CONSTRAINT_KINDS, type CellProblem, type Typed, calendarsOf, cellKey, indexOf, inputKind, inputText } from "../edit/cells";
@@ -17,6 +18,7 @@ import type { ColumnId } from "../grid/columns";
 import { Icon } from "../shell/icons";
 import type { View } from "../view";
 import { type Details, fetchDetails } from "./details";
+import { CodesEdit, type DetailEditing, NotesEdit, ResourcesEdit } from "./DetailsEdit";
 import { type LinkEditing, LogicList, READ_ONLY_LINKS } from "./Logic";
 import { type Logic, logicOf } from "./links";
 import { selectedIn } from "./selected";
@@ -36,6 +38,8 @@ export interface InspectorEditing {
   commit: (typed: Typed[]) => void;
   /** Link edits; without them, links are read-only here. */
   links?: LinkEditing;
+  /** Resource, code, field and note edits; without them, those sections are read-only. */
+  details?: DetailEditing;
 }
 
 /** A link's type and lag, as `FS`, or `SS +2d`, with the lag in days of `perDay` hours. */
@@ -286,8 +290,8 @@ export function Inspector({
   const logic = useMemo(() => (links && asked ? logicOf(links, asked.of.id) : null), [links, asked]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    // Escape from anywhere in it but an input goes back to the grid.
-    if (event.key !== "Escape" || event.defaultPrevented || event.target instanceof HTMLInputElement) return;
+    // Escape from anywhere in it but a field being typed in goes back to the grid.
+    if (event.key !== "Escape" || event.defaultPrevented || typingIn(event.target)) return;
     event.preventDefault();
     document.querySelector<HTMLElement>(".grid-body")?.focus();
   };
@@ -358,6 +362,13 @@ export function Inspector({
   const loading = !details;
   const later = (list: ReactNode) =>
     unknown ? <p className="explain-refused">{unknown}</p> : loading ? <p className="inspector-empty">Loading…</p> : list;
+  // Where the schedule can be edited, the details sections edit too.
+  const detailEdit = edit.details?.enabled ? edit.details : null;
+  const edited = { id: asked.of.id, code: asked.of.code, ...(rows.project[i] === undefined ? {} : { project: rows.project[i] }) };
+  const known = {
+    resources: (summary?.inspect.resources ?? []).map((r) => r.short_name),
+    roles: (summary?.inspect.roles ?? []).map((r) => r.short_name),
+  };
 
   return (
     <section className="inspector" tabIndex={-1} aria-label={`Activity ${asked.of.code}`} onKeyDown={onKeyDown}>
@@ -460,7 +471,9 @@ export function Inspector({
 
       <Collapsed title="Resources" count={resourceCount}>
         {later(
-          resources && resourceCount ? (
+          resources && detailEdit ? (
+            <ResourcesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} known={known} />
+          ) : resources && resourceCount ? (
             <ul className="inspector-list">
               {resources.resources.map((name) => (
                 <li key={`r:${name}`}>{name}</li>
@@ -478,7 +491,9 @@ export function Inspector({
       </Collapsed>
       <Collapsed title="Codes and fields" count={codeCount}>
         {later(
-          resources && codeCount ? (
+          resources && detailEdit && fields ? (
+            <CodesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} fields={fields} />
+          ) : resources && codeCount ? (
             <dl className="inspector-pairs">
               {resources.codes.map(({ type, value }) => (
                 <div key={`c:${type}:${value}`}>
@@ -501,7 +516,9 @@ export function Inspector({
       </Collapsed>
       <Collapsed title="Notes" count={resources ? resources.notes.length : null}>
         {later(
-          resources && resources.notes.length > 0 ? (
+          resources && detailEdit ? (
+            <NotesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} />
+          ) : resources && resources.notes.length > 0 ? (
             <dl className="inspector-notes">
               {resources.notes.map(({ topic, text }, k) => (
                 <div key={k}>
