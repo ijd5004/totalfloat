@@ -273,7 +273,8 @@ export function ResourcesEdit({
         )}
         {/* A refusal under its own row: an unassign's while it's removing, and
             a resource's units; an assignment waiting has its own row. */}
-        <Problem problem={(removing ? edit.marks.get(key) : undefined) ?? (k === "resource" ? edit.marks.get(unitsKey) : undefined)} />
+        {removing && <Problem problem={edit.marks.get(key)} />}
+        {k === "resource" && <Problem problem={edit.marks.get(unitsKey)} />}
       </li>
     );
   };
