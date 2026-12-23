@@ -211,10 +211,16 @@ fn a_link_from_another_project_that_sets_a_date_is_driving() {
         .as_str()
         .unwrap()
         .to_owned();
+    // The link from A1, task_id 101 in project SYN1, named by its project and
+    // code, and the date it read from A1 (#202).
     assert!(
-        first.contains("SS with 80h lag") && first.contains("101"),
+        first.contains("SS with 80h lag") && first.contains("from SYN1: A1"),
         "{first}"
     );
+    let end = &explained["chains"][0]["steps"][1];
+    assert_eq!(end["activity"], 101, "{end}");
+    assert_eq!(end["code"], "A1", "{end}");
+    assert!(end["date"].is_string(), "{end}");
     let links: Value = serde_json::from_slice(&view.links().unwrap()).unwrap();
     let ids = links["id"].as_array().unwrap();
     let at = ids.iter().position(|id| id == 1002).unwrap();

@@ -255,6 +255,12 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     }
     return code;
   };
+  /** Whether an activity is in a project other than the explained one's. */
+  const elsewhere = (id: number) => {
+    if (project === undefined) return false;
+    const i = index.get(id);
+    return i === undefined || (rows.project?.[i] ?? project) !== project;
+  };
   const handOffs = new Set<string>();
   if (!found) return { question: "", stops: [], relationships, handOffs };
 
@@ -278,7 +284,8 @@ export function narrate(report: Explanation, chain: number, rows: Rows, index: R
     const telling = (steps.find((step) => step.cause?.kind !== "duration") ?? steps[steps.length - 1] ?? steps[0]) as ExplainStep;
     const { code, name } = nameOf(telling.activity);
     const label = PHRASES[telling.field ?? ""]?.label ?? "Date";
-    let why = because(telling, other, named);
+    // The far end of a link to another project, where the chain stops (TF-030, item 10).
+    let why = !telling.cause && elsewhere(telling.activity) ? "It's in another project, so the explanation stops at the link to it." : because(telling, other, named);
     // The date asked about follows from another of its dates and its duration.
     const asked = steps[0];
     if (k === 0 && asked && asked !== telling && asked.cause?.kind === "duration") {
