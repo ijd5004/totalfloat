@@ -5,10 +5,11 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import type { Fields } from "../api";
+import { dateText } from "../dates";
 import type { CellProblem } from "../edit/cells";
 import type { Change } from "../edit/editing";
 import { Icon } from "../shell/icons";
-import type { Details } from "./details";
+import { type Details, askable } from "./details";
 import {
   type DetailKind,
   type Edited,
@@ -42,8 +43,6 @@ export interface DetailEditing {
   drop: (key: string) => void;
 }
 
-export const READ_ONLY_DETAILS: DetailEditing = { enabled: false, waiting: [], marks: new Map(), change: () => {}, drop: () => {} };
-
 /** A refusal under the thing it's about. */
 function Problem({ problem }: { problem: CellProblem | string | null | undefined }) {
   if (!problem) return null;
@@ -58,11 +57,13 @@ function Problem({ problem }: { problem: CellProblem | string | null | undefined
 
 /**
  * A value typed in place: committed on Enter or on leaving if it changed, put
- * back on Escape. `onCommit` gives a problem to show, or null.
+ * back on Escape. `onCommit` gives a problem to show, or null. `display`, if
+ * given, is shown in place of `shown` while it isn't being typed in.
  */
 function CommitInput({
   label,
   shown,
+  display,
   placeholder,
   list,
   size,
@@ -70,6 +71,7 @@ function CommitInput({
 }: {
   label: string;
   shown: string;
+  display?: string | undefined;
   placeholder?: string;
   list?: string;
   size?: number;
@@ -92,7 +94,7 @@ function CommitInput({
         className={`inspector-detail-input${problem ? " refused" : ""}`}
         aria-label={label}
         aria-invalid={problem ? true : undefined}
-        value={text ?? shown}
+        value={text ?? display ?? shown}
         placeholder={placeholder}
         list={list}
         size={size}
@@ -261,7 +263,9 @@ export function ResourcesEdit({
             </button>
           </span>
         )}
-        <Problem problem={edit.marks.get(key) ?? edit.marks.get(unitsKey)} />
+        {/* A refusal under its own row: an unassign's while it's removing, and
+            a resource's units; an assignment waiting has its own row. */}
+        <Problem problem={removing ? edit.marks.get(key) : k === "resource" ? edit.marks.get(unitsKey) : undefined} />
       </li>
     );
   };
@@ -339,13 +343,13 @@ export function CodesEdit({ details, of, edit, fields }: { details: Details; of:
   // Projects' code types that share a name are one box, with all their values.
   const byName = new Map<string, Map<string, string>>();
   for (const type of fields.activity_codes) {
-    if (type.name.trim() === "") continue;
+    if (!askable(type.name)) continue;
     const values = byName.get(type.name) ?? new Map<string, string>();
     for (const v of type.values) if (!values.has(v.value)) values.set(v.value, v.description);
     byName.set(type.name, values);
   }
   const types = [...byName].map(([name, values]) => ({ name, values: [...values].map(([value, description]) => ({ value, description })) }));
-  const udfs = [...new Map(fields.activity_udfs.map((udf) => [udf.label, udf])).values()].filter((udf) => udf.label.trim() !== "");
+  const udfs = [...new Map(fields.activity_udfs.map((udf) => [udf.label, udf])).values()].filter((udf) => askable(udf.label));
   const heldCode = new Map(details.codes.map((code) => [code.type, code.value]));
   const heldUdf = new Map(details.udfs.map((udf) => [udf.label, udf.value]));
   if (types.length + udfs.length === 0) return <p className="inspector-empty">The file has no activity code types or user fields.</p>;
@@ -389,6 +393,8 @@ export function CodesEdit({ details, of, edit, fields }: { details: Details; of:
         const key = detailKey(of.id, "udf", udf.label);
         const held = heldUdf.get(udf.label) ?? "";
         const shown = shownValue(waiting.get(key), held);
+        // A date shows in the date format chosen, and is typed as the server takes it.
+        const date = udf.data_type.endsWith("date");
         return (
           <div key={`u:${udf.label}`} className={waiting.has(key) ? "typed" : undefined}>
             <dt>{udf.label}</dt>
@@ -396,6 +402,7 @@ export function CodesEdit({ details, of, edit, fields }: { details: Details; of:
               <CommitInput
                 label={`${udf.label} of ${of.code}`}
                 shown={shown}
+                display={date ? dateText(shown) : undefined}
                 placeholder={udfPlaceholder(udf.data_type)}
                 onCommit={(text) => {
                   const value = text.trim();
@@ -490,13 +497,19 @@ export function NotesEdit({ details, of, edit }: { details: Details; of: Edited;
                     <>
                       <span className="inspector-note-text">{shown}</span>
                       {/* A note with no topic can't be named to the server. */}
-                      {edit.enabled &&
-                        note.topic !== "" &&
+                      {note.topic !== "" &&
                         (deleting ? (
                           <Removing what={`the note under ${note.topic}`} onKeep={() => edit.drop(key)} />
                         ) : (
                           <span className="inspector-note-actions">
-                            <button type="button" className="inspector-undo" aria-label={`Edit the note under ${note.topic}`} onClick={() => setEditing({ topic: note.topic, text: shown })}>
+                            <button
+                              type="button"
+                              className="inspector-undo"
+                              aria-label={`Edit the note under ${note.topic}`}
+                              // One note is edited at a time, so its text isn't lost.
+                              disabled={editing !== null}
+                              onClick={() => setEditing({ topic: note.topic, text: shown })}
+                            >
                               Edit
                             </button>
                             <button type="button" className="inspector-undo" aria-label={`Delete the note under ${note.topic}`} onClick={() => edit.change(deleteNote(of, note.topic))}>

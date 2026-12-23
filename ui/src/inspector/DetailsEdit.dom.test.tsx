@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Api, type Fields, type Links } from "../api";
+import { DEFAULT_DATES, showDates } from "../dates";
 import { Editing, changesWaiting } from "../edit/editing";
 import { sample } from "../edit/fixture";
 import { DEFAULT_ARRANGEMENT, arrange, buildModel } from "../grid/model";
@@ -61,6 +62,7 @@ function server(refuse?: { op: string; message: string; hint: string }, notes = 
               "code:Area": null,
               "udf:Owner": "Pat",
               "udf:Weight": null,
+              "udf:Pour": "2026-01-05 08:00",
             },
           ],
         }),
@@ -337,6 +339,70 @@ describe("the inspector's detail edits", () => {
     expect(notes.getAllByRole("button", { name: /^Delete the note/ })).toHaveLength(1);
     fireEvent.click(notes.getByRole("button", { name: "Edit the note under Scope" }));
     expect(notes.getByText(/^Saved as plain text/).textContent).toBe("Saved as plain text, a paragraph a line: lists, links and other formatting in the note are lost.");
+  });
+
+  it("edits one note at a time, so unsaved text isn't lost", async () => {
+    const { api } = server();
+    inspect(api);
+    await settle();
+    const notes = within(section("Notes"));
+    fireEvent.click(notes.getByRole("button", { name: "Edit the note under Scope" }));
+    expect((notes.getByRole("button", { name: "Edit the note under Risk" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(notes.getByRole("button", { name: "Cancel" }));
+    expect((notes.getByRole("button", { name: "Edit the note under Risk" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows a date field in the date format chosen, and takes it as the server does", async () => {
+    const { api, previews } = server();
+    const fields: Fields = { ...FIELDS, activity_udfs: [{ label: "Pour", data_type: "start-date" }] };
+    const rows = sample();
+    const view = new View();
+    view.publish({ rows, arranged: arrange(buildModel(rows), DEFAULT_ARRANGEMENT), top: 0, height: 400, rowHeight: 22, active: 2, bodyTop: 0 });
+    const editing = new Editing(api, null);
+    editing.show({ rows, head: "h1", writable: true });
+    const format = { style: "dd/mm/yyyy", time: false } as const;
+    showDates(format);
+    try {
+      function Wired() {
+        const state = useSyncExternalStore(editing.subscribe, editing.state);
+        const edit: InspectorEditing = {
+          enabled: true,
+          values: state.values,
+          marks: state.marks,
+          commit: (typed) => void editing.commit(typed),
+          details: { enabled: true, waiting: changesWaiting(state).filter((c) => isDetailKey(c.key)), marks: state.marks, change: (c) => void editing.change([c]), drop: (k) => void editing.drop(k) },
+        };
+        return <Inspector api={api} view={view} links={LINKS} fields={fields} edit={edit} dates={format} onClose={() => {}} />;
+      }
+      render(<Wired />);
+      await settle();
+      const pour = within(section("Codes and fields")).getByLabelText("Pour of A2") as HTMLInputElement;
+      expect(pour.value).toBe("05/01/2026");
+      fireEvent.focus(pour);
+      expect(pour.value).toBe("2026-01-05 08:00");
+      // The same date, as typed: nothing to change.
+      fireEvent.keyDown(pour, { key: "Enter" });
+      fireEvent.blur(pour);
+      expect(pour.value).toBe("05/01/2026");
+      await settle(50);
+      expect(previews).toEqual([]);
+    } finally {
+      showDates(DEFAULT_DATES);
+    }
+  });
+
+  it("shows a refusal of a role waiting to be added under its own row only", async () => {
+    const { api } = server({ op: "assign_role", message: "A2 already has PM with no resource", hint: "unassign it first" });
+    inspect(api);
+    await settle();
+    const resources = within(section("Resources"));
+    fireEvent.change(resources.getByLabelText("Assign a"), { target: { value: "role" } });
+    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "PM" } });
+    fireEvent.click(resources.getByRole("button", { name: "Assign" }));
+    await settle(50);
+    const alerts = resources.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.closest("li")?.className).toContain("adding");
   });
 
   it("keeps the details read-only where the schedule can't be edited", async () => {
