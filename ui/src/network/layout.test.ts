@@ -19,6 +19,7 @@ function rows(n: number, starts: Record<number, string | null> = {}): Rows {
     early_finish: each(null),
     total_float_hours: each(0),
     critical: each(false),
+    drives_finish: each(false),
   } as unknown as Rows;
 }
 

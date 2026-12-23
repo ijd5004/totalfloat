@@ -379,6 +379,11 @@ export function Inspector({
               Critical
             </span>
           )}
+          {rows.drives_finish[i] && (
+            <span className="inspector-tag drives" title="On the driving path to its project's finish">
+              Drives the finish
+            </span>
+          )}
         </div>
       </header>
 

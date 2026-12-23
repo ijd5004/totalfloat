@@ -597,6 +597,13 @@ pub struct Rows {
     pub free_float_hours: Vec<Option<f64>>,
     /// Critical by the project's own definition.
     pub critical: Vec<bool>,
+    /// On the driving path to its project's finish: the longest path, which
+    /// runs back through driving relationships from the activities that
+    /// finish at the project's calculated finish
+    /// (docs/rules/TF-026-longest-path-and-critical-activities.md, item 2).
+    /// Where the file couldn't be calculated, the flag the file stores (XER
+    /// `TASK.driving_path_flag`), false where it stores none.
+    pub drives_finish: Vec<bool>,
     /// Calendar name.
     pub calendar: Vec<Option<String>>,
     /// Working hours in a day for the activity's durations given in days: its
@@ -805,6 +812,8 @@ pub fn rows(file: &str, schedules: &[Schedule], critical: Option<&BTreeSet<Activ
             rows.total_float_hours
                 .push(stored.total_float.map(hours_of));
             rows.free_float_hours.push(stored.free_float.map(hours_of));
+            rows.drives_finish
+                .push(stored.on_longest_path == Some(true));
             rows.critical.push(match critical {
                 Some(found) => found.contains(&a.id),
                 None => stored_critical(schedule, a),

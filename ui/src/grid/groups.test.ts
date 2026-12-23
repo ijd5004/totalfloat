@@ -16,6 +16,7 @@ const ROWS = {
   type: ["finish-milestone", "task", "loe", "task", "start-milestone", "resource"],
   status: ["completed", "not-started", "in-progress", "not-started", "completed", "in-progress"],
   critical: [false, false, false, false, false, false],
+  drives_finish: [false, false, false, false, false, false],
   calendar: ["Seven day", "Five day", "Five day 10", "Five day 2", null, "Five day"],
   wbs_path: ["P.A", "P.A", "P.B", "P.B", "P.A", "P.B"],
   original_duration_hours: [0, 8, 16, 24, 0, 40],
