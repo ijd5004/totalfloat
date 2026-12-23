@@ -128,7 +128,7 @@
       "type": "array"
     },
     "drives_finish": {
-      "description": "On the driving path to its project's finish: the longest path, which\nruns back through driving relationships from the activities that\nfinish at the project's calculated finish\n(docs/rules/TF-026-longest-path-and-critical-activities.md, item 2).\nWhere the file couldn't be calculated, the flag the file stores (XER\n`TASK.driving_path_flag`), false where it stores none.",
+      "description": "On the driving path to its project's finish: the longest path, which\nruns back through driving relationships from the activities that\nfinish at the project's calculated finish\n(docs/rules/TF-026-longest-path-and-critical-activities.md, item 2).\nThe flag is kept in the file's `TASK.driving_path_flag`, so it is the\nfile's own where the file couldn't be calculated, and false for every\nactivity of a file without that column.",
       "items": {
         "type": "boolean"
       },

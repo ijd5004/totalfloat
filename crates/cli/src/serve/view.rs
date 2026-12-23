@@ -601,8 +601,9 @@ pub struct Rows {
     /// runs back through driving relationships from the activities that
     /// finish at the project's calculated finish
     /// (docs/rules/TF-026-longest-path-and-critical-activities.md, item 2).
-    /// Where the file couldn't be calculated, the flag the file stores (XER
-    /// `TASK.driving_path_flag`), false where it stores none.
+    /// The flag is kept in the file's `TASK.driving_path_flag`, so it is the
+    /// file's own where the file couldn't be calculated, and false for every
+    /// activity of a file without that column.
     pub drives_finish: Vec<bool>,
     /// Calendar name.
     pub calendar: Vec<Option<String>>,

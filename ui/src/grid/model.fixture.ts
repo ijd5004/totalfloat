@@ -22,7 +22,6 @@ export function synthetic(n: number): Rows {
     type: pick(() => "task"),
     status: pick((i) => STATUSES[i % 3] ?? "not-started"),
     critical: pick((i) => i % 5 === 0),
-    drives_finish: pick((i) => i % 5 === 0),
     calendar: pick((i) => (i % 2 ? "Five day" : "Seven day")),
     wbs_path: pick((i) => `PLANT.AREA${i % 10}.UNIT${i % 37}`),
     original_duration_hours: pick((i) => (i % 40) * 8),
