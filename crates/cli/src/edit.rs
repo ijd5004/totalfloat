@@ -1490,7 +1490,7 @@ struct Impact {
 
 /// The lowest total float among a project's unfinished activities, as the
 /// schedule's results give it.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 struct LowestFloat {
     /// The float, in hours (XER `TASK.total_float_hr_cnt`).
     hours: f64,
