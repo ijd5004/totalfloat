@@ -46,6 +46,23 @@ function waitFor(expression, ms = 120_000) {
   throw new Error(`timed out waiting for ${expression}`);
 }
 
+/**
+ * Sets a field in the grid toolbar's Group by panel: opens the panel with its
+ * `Grouping: …` button, selects `value` in the field named `label`, and closes
+ * the panel with Escape.
+ */
+function group(label, value) {
+  cli(
+    "run-code",
+    `async (page) => {
+      await page.getByRole("button", { name: /^Grouping:/ }).click();
+      await page.getByLabel(${JSON.stringify(label)}, { exact: true }).selectOption(${JSON.stringify(value)});
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog", { name: /^Grouping:/ }).waitFor({ state: "detached" });
+    }`,
+  );
+}
+
 /** The page's helpers: frame timing, and waiting for a condition, timed from a start. */
 const HELPERS = `(() => {
   window.__bench = {
@@ -149,7 +166,7 @@ try {
 
   // The grid grouped two levels deep, WBS then status, scrolled as before.
   const ROWS = 'Number(document.querySelector("#grid-mirror").getAttribute("aria-rowcount")) - 1';
-  cli("run-code", 'async (page) => { await page.getByLabel("Then group by", { exact: true }).selectOption("status"); }');
+  group("Then group by", "status");
   waitFor(`(${ROWS}) > ${out.rows}`);
   out.groupedRows = evaluate(ROWS);
   pause(1000);
@@ -165,7 +182,7 @@ try {
     })()`),
   );
   evaluate('(document.querySelector(".grid-body").scrollTop = 0, true)');
-  cli("run-code", 'async (page) => { await page.getByLabel("Then by, level 2", { exact: true }).selectOption(""); }');
+  group("Then by, level 2", "");
   waitFor(`(${ROWS}) === ${out.rows}`);
   pause(500);
 
