@@ -132,11 +132,15 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - run: cargo install cargo-cyclonedx --version 0.5.9 --locked
-      - run: cargo cyclonedx --format json --manifest-path crates/cli/Cargo.toml
-      - name: Name the SBOM
+      - name: Generate an SBOM for each archive
         run: |
           mkdir dist
-          cp crates/cli/totalfloat-cli.cdx.json "dist/totalfloat-${GITHUB_REF_NAME}.cdx.json"
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            cargo cyclonedx --format json --manifest-path crates/cli/Cargo.toml --target "$target"
+            mv crates/cli/totalfloat-cli.cdx.json "dist/totalfloat-${GITHUB_REF_NAME}-$target.cdx.json"
+          done
+          # Keep the original Linux SBOM download name.
+          cp "dist/totalfloat-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.cdx.json" "dist/totalfloat-${GITHUB_REF_NAME}.cdx.json"
       - uses: actions/upload-artifact@v7
         with:
           name: sbom
@@ -175,12 +179,19 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
-      - name: Attest the SBOM
+      # Each pattern covers the versioned archive and its version-free copy.
+      - name: Attest the Linux SBOM
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-sbom@v4
         with:
-          subject-path: dist/*.tar.gz
-          sbom-path: dist/totalfloat-${{ github.ref_name }}.cdx.json
+          subject-path: dist/*-x86_64-unknown-linux-gnu.tar.gz
+          sbom-path: dist/totalfloat-${{ github.ref_name }}-x86_64-unknown-linux-gnu.cdx.json
+      - name: Attest the Windows SBOM
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-sbom@v4
+        with:
+          subject-path: dist/*-x86_64-pc-windows-msvc.zip
+          sbom-path: dist/totalfloat-${{ github.ref_name }}-x86_64-pc-windows-msvc.cdx.json
       - name: Note skipped attestations
         if: ${{ github.event.repository.private }}
         run: echo "::notice::Attestations skipped because the repository is private."
