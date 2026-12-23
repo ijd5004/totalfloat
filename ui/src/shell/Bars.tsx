@@ -158,7 +158,7 @@ export function TitleBlock<Id extends string>({
             !pending
               ? "The lowest total float of unfinished work"
               : pending.float === null
-                ? `${outlook.float} now; with the edits waiting, it shows once they're applied`
+                ? `${outlook.float} now; the edits waiting leave no unfinished work with a float`
                 : `With the edits waiting; ${outlook.float} now`
           }
           value={

@@ -1465,6 +1465,11 @@ struct Impact {
     calculated: ProjectReport,
     /// Critical activities before the edits.
     previous_critical: usize,
+    /// The lowest total float among the project's unfinished activities
+    /// after the edits; `null` when none has a total float.
+    lowest_float: Option<LowestFloat>,
+    /// The same before the edits.
+    previous_lowest_float: Option<LowestFloat>,
     /// Activities the edits added.
     added: Vec<String>,
     /// Activities the edits deleted.
@@ -1481,6 +1486,42 @@ struct Impact {
     /// How quality checks moved, when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     checks: Option<CheckChanges>,
+}
+
+/// The lowest total float among a project's unfinished activities, as the
+/// schedule's results give it.
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+struct LowestFloat {
+    /// The float, in hours (XER `TASK.total_float_hr_cnt`).
+    hours: f64,
+    /// The activity with it (`task_code`), the first by `task_id` where
+    /// several share it.
+    activity: String,
+    /// Working hours in that activity's day for spans given in days, as
+    /// `totalfloat.rows/1` gives them; `null` where days can't be used.
+    hours_per_day: Option<f64>,
+}
+
+/// The lowest total float among `schedule`'s unfinished activities.
+fn lowest_float(schedule: &Schedule) -> Option<LowestFloat> {
+    let mut lowest: Option<(&Activity, totalfloat_model::Minutes)> = None;
+    for activity in schedule.activities.values() {
+        if activity.status == totalfloat_model::ActivityStatus::Completed {
+            continue;
+        }
+        let Some(float) = activity.stored.total_float else {
+            continue;
+        };
+        if lowest.is_none_or(|(_, best)| float < best) {
+            lowest = Some((activity, float));
+        }
+    }
+    lowest.map(|(activity, float)| LowestFloat {
+        hours: crate::output::hours_of(float),
+        activity: activity.code.clone(),
+        hours_per_day: totalfloat_edit::duration_day_length(schedule, activity)
+            .map(crate::output::hours_of),
+    })
 }
 
 /// What the edits did to the quality checks.
@@ -1621,6 +1662,8 @@ fn impact(
     comparison.limit(MAX_LISTED);
     Impact {
         previous_critical,
+        lowest_float: lowest_float(now),
+        previous_lowest_float: lowest_float(was),
         calculated,
         added,
         deleted,
