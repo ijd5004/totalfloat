@@ -132,6 +132,13 @@ function waitingNames(waiting: Map<string, Change>, of: Edited, kind: DetailKind
   return [...waiting.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
 }
 
+/** Whether `names` holds `name`, as the server matches names: ignoring case. */
+function holds(names: Iterable<string>, name: string): boolean {
+  const wanted = name.toLowerCase();
+  for (const n of names) if (n.toLowerCase() === wanted) return true;
+  return false;
+}
+
 /** "Removing" and a button that keeps it. */
 function Removing({ what, onKeep }: { what: string; onKeep: () => void }) {
   return (
@@ -181,11 +188,12 @@ export function ResourcesEdit({
   const [name, setName] = useState("");
   const [units, setUnitsText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const held = { resource: new Set(details.resources), role: new Set(details.roles) };
+  // Assignments waiting to be made. A role a resource fills is listed with
+  // the roles, so one can wait to be added under a name already listed.
   const adding = (["resource", "role"] as const).flatMap((k) =>
     waitingNames(waiting, of, k)
-      .filter((n) => !held[k].has(n))
-      .map((n) => ({ kind: k, name: n, key: detailKey(of.id, k, n) })),
+      .map((n) => ({ kind: k, name: n, key: detailKey(of.id, k, n) }))
+      .filter((a) => waiting.get(a.key)?.edit.op === (k === "resource" ? "assign_resource" : "assign_role")),
   );
   const assign = (event: FormEvent) => {
     event.preventDefault();
@@ -196,7 +204,10 @@ export function ResourcesEdit({
       setProblem(`${given.message}: ${given.hint}`);
       return;
     }
-    if (held[kind].has(wanted) || adding.some((a) => a.kind === kind && a.name === wanted)) {
+    // A role a resource fills is listed with the roles, so a role is checked
+    // only against those waiting: the server refuses one already on it.
+    const on = kind === "resource" ? details.resources : [];
+    if (holds([...on, ...adding.filter((a) => a.kind === kind).map((a) => a.name)], wanted)) {
       setProblem(`${wanted} is on ${of.code} already`);
       return;
     }
@@ -212,7 +223,7 @@ export function ResourcesEdit({
     const unitsWaiting = waiting.get(unitsKey);
     const unitsShown = unitsWaiting?.edit.op === "set_assignment_units" ? String(unitsWaiting.edit.remaining_units ?? "") : "";
     return (
-      <li key={key} className={`inspector-detail-row${removing ? " removed" : waiting.has(key) || unitsWaiting ? " typed" : ""}`}>
+      <li key={key} className={`inspector-detail-row${removing ? " removed" : unitsWaiting ? " typed" : ""}`}>
         <span className="inspector-detail-name">
           {n}
           {k === "role" && <span className="muted"> (role)</span>}
@@ -243,12 +254,8 @@ export function ResourcesEdit({
               type="button"
               className="inspector-remove"
               aria-label={`Unassign ${n}`}
-              title="Unassign it"
-              onClick={() => {
-                // Units set while it waits would be refused once it's off.
-                edit.drop(unitsKey);
-                edit.change(k === "resource" ? unassignResource(of, n) : unassignRole(of, n));
-              }}
+              title={k === "role" ? "Unassign the role where no resource fills it" : "Unassign it"}
+              onClick={() => edit.change(k === "resource" ? unassignResource(of, n) : unassignRole(of, n))}
             >
               <Icon name="x" size={14} />
             </button>
@@ -267,7 +274,7 @@ export function ResourcesEdit({
           {details.resources.map((n) => row("resource", n))}
           {details.roles.map((n) => row("role", n))}
           {adding.map((a) => (
-            <li key={a.key} className="inspector-detail-row typed adding">
+            <li key={`add:${a.key}`} className="inspector-detail-row typed adding">
               <span className="inspector-detail-name">
                 {a.name}
                 {a.kind === "role" && <span className="muted"> (role)</span>}
@@ -321,7 +328,7 @@ function udfPlaceholder(dataType: string): string {
   if (dataType.endsWith("date")) return "YYYY-MM-DD HH:MM";
   if (dataType.includes("int")) return "a whole number";
   if (dataType.includes("number") || dataType.includes("cost") || dataType.includes("float")) return "a number";
-  if (dataType.includes("indicator")) return "UDF_G1 to UDF_G4";
+  if (dataType.includes("indicator")) return "0 to 4, or UDF_G0 to UDF_G4";
   return "text";
 }
 
@@ -329,7 +336,15 @@ function udfPlaceholder(dataType: string): string {
 export function CodesEdit({ details, of, edit, fields }: { details: Details; of: Edited; edit: DetailEditing; fields: Fields }) {
   const waiting = waitingFor(edit, of);
   const listBase = useId();
-  const types = [...new Map(fields.activity_codes.map((type) => [type.name, type])).values()].filter((type) => type.name.trim() !== "");
+  // Projects' code types that share a name are one box, with all their values.
+  const byName = new Map<string, Map<string, string>>();
+  for (const type of fields.activity_codes) {
+    if (type.name.trim() === "") continue;
+    const values = byName.get(type.name) ?? new Map<string, string>();
+    for (const v of type.values) if (!values.has(v.value)) values.set(v.value, v.description);
+    byName.set(type.name, values);
+  }
+  const types = [...byName].map(([name, values]) => ({ name, values: [...values].map(([value, description]) => ({ value, description })) }));
   const udfs = [...new Map(fields.activity_udfs.map((udf) => [udf.label, udf])).values()].filter((udf) => udf.label.trim() !== "");
   const heldCode = new Map(details.codes.map((code) => [code.type, code.value]));
   const heldUdf = new Map(details.udfs.map((udf) => [udf.label, udf.value]));
@@ -411,7 +426,7 @@ export function NotesEdit({ details, of, edit }: { details: Details; of: Edited;
     event.preventDefault();
     const name = topic.trim();
     if (!name || text.trim() === "") return;
-    if (held.has(name) || adding.includes(name)) {
+    if (holds([...held.keys(), ...adding], name)) {
       setProblem(`${of.code} has a note under ${name} already; edit that one`);
       return;
     }
@@ -461,6 +476,7 @@ export function NotesEdit({ details, of, edit }: { details: Details; of: Edited;
                           }
                         }}
                       />
+                      <span className="inspector-note-hint muted">Saved as plain text, a paragraph a line: lists, links and other formatting in the note are lost.</span>
                       <span className="inspector-note-actions">
                         <button type="submit" className="inspector-detail-button">
                           Save
@@ -473,7 +489,9 @@ export function NotesEdit({ details, of, edit }: { details: Details; of: Edited;
                   ) : (
                     <>
                       <span className="inspector-note-text">{shown}</span>
+                      {/* A note with no topic can't be named to the server. */}
                       {edit.enabled &&
+                        note.topic !== "" &&
                         (deleting ? (
                           <Removing what={`the note under ${note.topic}`} onKeep={() => edit.drop(key)} />
                         ) : (

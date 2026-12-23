@@ -9,6 +9,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Api, type Fields, type Links, type Rows, type Summary, failure } from "../api";
+import { typingIn } from "../commands";
 import type { DateFormat } from "../dates";
 import { dateText } from "../dates";
 import { CONSTRAINT_KINDS, type CellProblem, type Typed, calendarsOf, cellKey, indexOf, inputKind, inputText } from "../edit/cells";
@@ -289,8 +290,8 @@ export function Inspector({
   const logic = useMemo(() => (links && asked ? logicOf(links, asked.of.id) : null), [links, asked]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    // Escape from anywhere in it but an input goes back to the grid.
-    if (event.key !== "Escape" || event.defaultPrevented || event.target instanceof HTMLInputElement) return;
+    // Escape from anywhere in it but a field being typed in goes back to the grid.
+    if (event.key !== "Escape" || event.defaultPrevented || typingIn(event.target)) return;
     event.preventDefault();
     document.querySelector<HTMLElement>(".grid-body")?.focus();
   };

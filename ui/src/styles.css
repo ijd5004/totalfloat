@@ -2134,6 +2134,9 @@ button.inspector-value.refused {
   border-color: var(--accent);
   outline: none;
 }
+.inspector-note-hint {
+  font-size: 11.5px;
+}
 .inspector-note-actions {
   display: flex;
   align-items: center;

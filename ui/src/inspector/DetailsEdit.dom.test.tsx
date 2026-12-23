@@ -22,6 +22,8 @@ const FIELDS: Fields = {
   activity_codes: [
     { name: "Phase", values: [{ value: "DESIGN", description: "Design" }, { value: "BUILD", description: "Build" }] },
     { name: "Area", values: [{ value: "E1", description: "East" }] },
+    // Another project's Phase.
+    { name: "Phase", values: [{ value: "BUILD", description: "Build" }, { value: "CLOSE", description: "Close" }] },
   ],
   activity_udfs: [
     { label: "Owner", data_type: "text" },
@@ -34,7 +36,7 @@ const FIELDS: Fields = {
  * the edits each one sent. With `refuse`, an edit of that op is refused with
  * the server's message.
  */
-function server(refuse?: { op: string; message: string; hint: string }) {
+function server(refuse?: { op: string; message: string; hint: string }, notes = "Scope: First line\nsecond line\n\nRisk: Late steel") {
   const previews: { op: string }[][] = [];
   const api = new Api("token", (input, init) => {
     const url = new URL(String(input), "http://x");
@@ -54,7 +56,7 @@ function server(refuse?: { op: string; message: string; hint: string }) {
               id: 2,
               resources: "CREW, CRANE",
               roles: "PM",
-              notes: "Scope: First line\nsecond line\n\nRisk: Late steel",
+              notes,
               "code:Phase": "DESIGN",
               "code:Area": null,
               "udf:Owner": "Pat",
@@ -190,6 +192,35 @@ describe("the inspector's detail edits", () => {
     expect(previews.at(-1)?.[1]).toEqual({ op: "assign_role", activity: "A2", role: "ENG" });
   });
 
+  it("assigns a role already listed, which a resource may fill, as a role with no resource", async () => {
+    const { api, previews } = server();
+    inspect(api);
+    await settle();
+    const resources = within(section("Resources"));
+    fireEvent.change(resources.getByLabelText("Assign a"), { target: { value: "role" } });
+    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "PM" } });
+    fireEvent.click(resources.getByRole("button", { name: "Assign" }));
+    await settle(50);
+    expect(previews.at(-1)).toEqual([{ op: "assign_role", activity: "A2", role: "PM" }]);
+    expect(resources.getByRole("button", { name: "Don't add PM" })).toBeTruthy();
+    expect(resources.getByRole("button", { name: "Unassign PM" })).toBeTruthy();
+  });
+
+  it("keeps a resource's waiting units when its unassign is taken back", async () => {
+    const { api, previews } = server();
+    inspect(api);
+    await settle();
+    const resources = within(section("Resources"));
+    enter(resources.getByLabelText("Remaining units of CREW"), "24");
+    await settle(50);
+    fireEvent.click(resources.getByRole("button", { name: "Unassign CREW" }));
+    await settle(50);
+    fireEvent.click(resources.getByRole("button", { name: "Keep CREW" }));
+    await settle(50);
+    expect(previews.at(-1)).toEqual([{ op: "set_assignment_units", activity: "A2", resource: "CREW", remaining_units: 24 }]);
+    expect((resources.getByLabelText("Remaining units of CREW") as HTMLInputElement).value).toBe("24");
+  });
+
   it("refuses units that aren't a number, and a resource already on the activity, without sending them", async () => {
     const { api, previews } = server();
     inspect(api);
@@ -199,10 +230,11 @@ describe("the inspector's detail edits", () => {
     fireEvent.change(resources.getByLabelText("Units"), { target: { value: "lots" } });
     fireEvent.click(resources.getByRole("button", { name: "Assign" }));
     expect(resources.getByRole("alert").textContent).toContain(`"lots" isn't a number of units`);
-    fireEvent.change(resources.getByLabelText("Resource ID or name"), { target: { value: "CREW" } });
+    // Names match as the server matches them, ignoring case.
+    fireEvent.change(resources.getByLabelText("Resource ID or name"), { target: { value: "crew" } });
     fireEvent.change(resources.getByLabelText("Units"), { target: { value: "" } });
     fireEvent.click(resources.getByRole("button", { name: "Assign" }));
-    expect(resources.getByRole("alert").textContent).toBe("CREW is on A2 already");
+    expect(resources.getByRole("alert").textContent).toBe("crew is on A2 already");
     await settle(50);
     expect(previews).toEqual([]);
   });
@@ -216,6 +248,9 @@ describe("the inspector's detail edits", () => {
     // The type's values to pick from, searched as typed.
     const options = [...(document.getElementById(area.getAttribute("list") ?? "")?.querySelectorAll("option") ?? [])].map((o) => o.value);
     expect(options).toEqual(["E1"]);
+    // Projects' types of one name are one box, with all their values.
+    const phase = codes.getByLabelText("Phase of A2");
+    expect([...(document.getElementById(phase.getAttribute("list") ?? "")?.querySelectorAll("option") ?? [])].map((o) => o.value)).toEqual(["DESIGN", "BUILD", "CLOSE"]);
     enter(area, "E1");
     await settle(50);
     expect(previews.at(-1)).toEqual([{ op: "set_code", activity: "A2", code_type: "Area", value: "E1" }]);
@@ -284,12 +319,24 @@ describe("the inspector's detail edits", () => {
     inspect(api);
     await settle();
     const notes = within(section("Notes"));
-    fireEvent.change(notes.getByLabelText("Notebook topic"), { target: { value: "Risk" } });
+    fireEvent.change(notes.getByLabelText("Notebook topic"), { target: { value: "risk" } });
     fireEvent.change(notes.getByLabelText("New note"), { target: { value: "Again" } });
     fireEvent.click(notes.getByRole("button", { name: "Add note" }));
-    expect(notes.getByRole("alert").textContent).toBe("A2 has a note under Risk already; edit that one");
+    expect(notes.getByRole("alert").textContent).toBe("A2 has a note under risk already; edit that one");
     await settle(50);
     expect(previews).toEqual([]);
+  });
+
+  it("says an edited note is saved as plain text, and offers no edit of a note with no topic", async () => {
+    const { api } = server(undefined, "Scope: First line\n\nLoose words");
+    inspect(api);
+    await settle();
+    const notes = within(section("Notes"));
+    expect(notes.getByText("Loose words")).toBeTruthy();
+    expect(notes.getAllByRole("button", { name: /^Edit the note/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Edit the note under Scope"]);
+    expect(notes.getAllByRole("button", { name: /^Delete the note/ })).toHaveLength(1);
+    fireEvent.click(notes.getByRole("button", { name: "Edit the note under Scope" }));
+    expect(notes.getByText(/^Saved as plain text/).textContent).toBe("Saved as plain text, a paragraph a line: lists, links and other formatting in the note are lost.");
   });
 
   it("keeps the details read-only where the schedule can't be edited", async () => {

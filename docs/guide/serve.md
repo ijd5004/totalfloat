@@ -122,9 +122,9 @@ A link that would close a loop is refused, with the activities in the loop named
 
 The inspector's **Resources**, **Codes and fields** and **Notes** sections edit the selected activity where the schedule can be edited. Each change waits with the other edits, previewed, until you apply it, and is recorded as a changeset. The Changes panel names each one, such as `A1: R1 remaining units set to 16`.
 
-- **Resources.** **Assign** adds a resource or a role, chosen in the list, by its ID or name, with units if you give them. The file's resources and roles are suggested as you type. The box beside a resource sets its remaining units: type a number and press Enter. The × beside one unassigns it, and **Keep** takes that back while it waits.
+- **Resources.** **Assign** adds a resource or a role, chosen in the list, by its ID or name, with units if you give them. Up to 100 of the file's resources and roles are suggested as you type. The box beside a resource sets its remaining units: type a number and press Enter. The × beside one unassigns it, and **Keep** takes that back while it waits. The roles listed include those a resource fills. The × beside a role takes off that role where no resource fills it, and is refused when a resource fills every assignment of it.
 - **Codes and fields.** Each activity code type and user-defined field in the file has a box. Type a value and press Enter, or leave it empty to clear it; a code type's values are suggested as you type. A value of the wrong kind, such as text in a number field, is refused under its box, with what it takes.
-- **Notes.** Each note shows under its notebook topic. **Edit** changes its text and **Delete** removes it. **Add note** adds one under a topic you type, which must be a notebook topic the file has. An activity has one note per topic, so a topic that already has a note is refused here: edit that note instead.
+- **Notes.** Each note shows under its notebook topic. **Edit** changes its text and **Delete** removes it. An edited note is saved as plain text, a paragraph a line, so lists, links and other formatting in it are lost. **Add note** adds one under a topic you type, which must be a notebook topic the file has. An activity has one note per topic, so a topic that already has a note is refused here: edit that note instead.
 
 ## Why a date is what it is
 
