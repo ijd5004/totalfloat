@@ -144,7 +144,9 @@ struct Chain {
 struct Step {
     activity: u64,
     code: Option<String>,
-    /// Which of the activity's dates this step is, such as `early_finish`.
+    /// Which of the activity's dates this step is, such as `early_finish`;
+    /// `actual_start` or `actual_finish` for a date the activity's progress
+    /// records, and `other` for a date with no name here.
     field: &'static str,
     /// The working hours in a day of the activity's calendar, for putting
     /// spans and lags in days. Absent for an activity outside the schedule.
@@ -407,6 +409,8 @@ const fn field_label(field: DateField) -> &'static str {
         DateField::LeveledFinish => "leveled_finish",
         DateField::LeveledLateStart => "leveled_late_start",
         DateField::LeveledLateFinish => "leveled_late_finish",
+        DateField::ActualStart => "actual_start",
+        DateField::ActualFinish => "actual_finish",
         _ => "other",
     }
 }

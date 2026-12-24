@@ -98,8 +98,12 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
       const them = other(cause.from ?? -1);
       const lag = lagWords(cause);
       const negative = (cause.lag_hours ?? 0) < 0;
-      const gap = (event: string) =>
-        lag ? `${lag} ${negative ? "before" : "after"} ${them} ${event}` : `${them} ${event}`;
+      // A link from work that has started or finished reads the date it happened.
+      const happened = HAPPENED[cause.from_field ?? ""];
+      const gap = (event: string) => {
+        const when = happened ?? event;
+        return lag ? `${lag} ${negative ? "before" : "after"} ${them} ${when}` : `${them} ${when}`;
+      };
       if (!backward) {
         switch (cause.link) {
           case "SS":
@@ -109,7 +113,7 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
           case "SF":
             return `It can't finish until ${gap("starts")}${moved}.`;
           default:
-            return lag ? `It can't start until ${gap("finishes")}${moved}.` : `It can't start until ${them} finishes${moved}.`;
+            return `It can't start until ${gap("finishes")}${moved}.`;
         }
       }
       // Toward a successor: how late it can be without holding that one up.
@@ -187,6 +191,9 @@ export function because(step: ExplainStep, other: (id: number) => string, named:
   }
 }
 
+/** The dates a link can read from work that has happened, as the past tense of their event. */
+const HAPPENED: Record<string, string> = { actual_start: "started", actual_finish: "finished" };
+
 /** For each date: how a stop's date reads, and the question about it. */
 const PHRASES: Record<string, { label: string; noun: string; ask: (code: string, date: string) => string }> = {
   early_start: { label: "Starts", noun: "start", ask: (c, d) => `Why does ${c} start on ${d}?` },
@@ -197,6 +204,8 @@ const PHRASES: Record<string, { label: string; noun: string; ask: (code: string,
   leveled_finish: { label: "Leveled finish", noun: "leveled finish", ask: (c, d) => `Why does ${c} finish on ${d} after leveling?` },
   leveled_late_start: { label: "Must start by, leveled", noun: "leveled late start", ask: (c, d) => `Why must ${c} start by ${d} after leveling?` },
   leveled_late_finish: { label: "Must finish by, leveled", noun: "leveled late finish", ask: (c, d) => `Why must ${c} finish by ${d} after leveling?` },
+  actual_start: { label: "Started", noun: "actual start", ask: (c, d) => `Why did ${c} start on ${d}?` },
+  actual_finish: { label: "Finished", noun: "actual finish", ask: (c, d) => `Why did ${c} finish on ${d}?` },
 };
 
 /** A day leveling skipped because a resource's calendar doesn't work it, as the explain report gives it. */

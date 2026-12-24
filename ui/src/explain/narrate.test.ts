@@ -349,4 +349,28 @@ describe("a chain that ends in another project (TF-030, item 10)", () => {
     expect(told.stops[1]?.date).toBe("Finishes 08 Jan 27 17:00");
     expect(told.stops[1]?.why).toBe("It's in another project, so the explanation stops at the link to it.");
   });
+
+  // U10 has started, so the link read its actual start (#221).
+  const started = (field: "actual_start" | "actual_finish", link: string, lag: number): Explanation => {
+    const [first, last] = ACROSS.chains[0]?.steps ?? [];
+    const date = "2027-01-04 08:00";
+    const steps = [
+      { ...first, cause: { ...first?.cause, from_field: field, link, lag_hours: lag, lag_days: lag / 8 } },
+      { ...last, field, date, text: `SYN2: U10 ${field.replace("_", " ")} ${date}: as project SYN2 gives it; the trace ends at the link to another project` },
+    ];
+    return { ...ACROSS, chains: [{ ...ACROSS.chains[0], steps }] } as unknown as Explanation;
+  };
+
+  it("says when the other project's activity actually started", () => {
+    const told = narrate(started("actual_start", "SS", 40), 0, twoProjects, twoIndex);
+    expect(told.stops[0]?.why).toBe("It can't start until 5 days after U10 Bring in site power started.");
+    expect(told.stops[1]?.date).toBe("Started 04 Jan 27 08:00");
+    expect(told.stops[1]?.why).toBe("It's in another project, so the explanation stops at the link to it.");
+  });
+
+  it("says when the other project's activity actually finished", () => {
+    const told = narrate(started("actual_finish", "FS", 0), 0, twoProjects, twoIndex);
+    expect(told.stops[0]?.why).toBe("It can't start until U10 Bring in site power finished.");
+    expect(told.stops[1]?.date).toBe("Finished 04 Jan 27 08:00");
+  });
 });
