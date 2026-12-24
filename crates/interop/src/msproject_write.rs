@@ -843,20 +843,15 @@ mod tests {
 
     /// Each element's text as a file reader sees it, by element name.
     fn texts(text: &str) -> Vec<(String, String)> {
-        text.lines()
-            .filter_map(|line| {
-                let line = line.trim_start().strip_prefix('<')?;
-                let (name, rest) = line.split_once('>')?;
-                let value = rest.strip_suffix(&format!("</{name}>"))?;
-                let value = value
-                    .replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&quot;", "\"")
-                    .replace("&apos;", "'")
-                    .replace("&amp;", "&");
-                Some((name.to_owned(), value))
-            })
-            .collect()
+        fn walk(element: &crate::xml::Element, found: &mut Vec<(String, String)>) {
+            found.push((element.name.clone(), element.text.clone()));
+            for child in &element.children {
+                walk(child, found);
+            }
+        }
+        let mut found = Vec::new();
+        walk(&crate::xml::parse(text).unwrap(), &mut found);
+        found
     }
 
     fn long_text(exported: &Exported) -> Option<&Note> {
