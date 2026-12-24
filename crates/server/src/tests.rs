@@ -487,6 +487,15 @@ async fn without_assets_pages_show_how_to_build_the_ui() {
     }
 }
 
+/// What a stream sends as soon as it opens: an empty comment (#25).
+const OPENING: &str = ": \n\n";
+
+/// The next frame of an event stream, as text.
+async fn frame(body: &mut axum::body::BodyDataStream) -> String {
+    let frame = body.next().await.unwrap().unwrap();
+    String::from_utf8(frame.to_vec()).unwrap()
+}
+
 #[tokio::test]
 async fn events_stream_to_a_signed_in_page() {
     let events = Events::default();
@@ -510,19 +519,18 @@ async fn events_stream_to_a_signed_in_page() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[CONTENT_TYPE], "text/event-stream");
     let mut body = response.into_body().into_data_stream();
+    assert_eq!(frame(&mut body).await, OPENING);
     assert_eq!(
         events.send("changeset", "{\"id\":1}\nsecond line").unwrap(),
         1
     );
-    let frame = body.next().await.unwrap().unwrap();
     assert_eq!(
-        std::str::from_utf8(&frame).unwrap(),
+        frame(&mut body).await,
         "event: changeset\ndata: {\"id\":1}\ndata: second line\n\n"
     );
     events.send("changeset", "a\r\nb\rc").unwrap();
-    let frame = body.next().await.unwrap().unwrap();
     assert_eq!(
-        std::str::from_utf8(&frame).unwrap(),
+        frame(&mut body).await,
         "event: changeset\ndata: a\ndata: b\ndata: c\n\n"
     );
 }
@@ -565,16 +573,12 @@ async fn a_page_that_falls_behind_is_told_to_resync() {
     for n in 0..5 {
         events.send("changeset", n.to_string()).unwrap();
     }
-    let frame = body.next().await.unwrap().unwrap();
+    assert_eq!(frame(&mut body).await, OPENING);
     assert_eq!(
-        std::str::from_utf8(&frame).unwrap(),
+        frame(&mut body).await,
         "event: resync\ndata: {\"missed\":3}\n\n"
     );
-    let frame = body.next().await.unwrap().unwrap();
-    assert_eq!(
-        std::str::from_utf8(&frame).unwrap(),
-        "event: changeset\ndata: 3\n\n"
-    );
+    assert_eq!(frame(&mut body).await, "event: changeset\ndata: 3\n\n");
 }
 
 #[test]
@@ -656,6 +660,39 @@ async fn a_real_port_answers_and_shuts_down_with_a_page_listening() {
     let finished = tokio::time::timeout(Duration::from_secs(10), serving).await;
     finished
         .expect("serving stops though a page is still listening")
+        .unwrap()
+        .unwrap();
+}
+
+/// Firefox counts an event stream as open only when its first bytes arrive,
+/// so a stream that sent nothing until the first keep-alive left the page
+/// saying Connecting… for 15 s (#25). Over a real port, the opening comment
+/// comes right after the headers, well inside the keep-alive interval.
+#[tokio::test]
+async fn an_event_stream_s_first_bytes_arrive_at_once() {
+    const SOON: Duration = Duration::from_secs(2);
+    assert!(SOON < crate::events::KEEP_ALIVE);
+    let bound = bound();
+    let port = bound.port();
+    let cookie = cookie(&bound);
+    let token = token(&bound);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(bound.serve(async {
+        let _ = stopped.await;
+    }));
+
+    // HTTP/1.0, so the body comes unchunked, as its bytes.
+    let request = format!(
+        "GET {EVENTS_PATH}?session={token} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n\r\n"
+    );
+    let read = tokio::time::timeout(SOON, exchange(port, &request, "\r\n\r\n: \n\n")).await;
+    let (_listening, response) = read.expect("the stream's first bytes arrive within 2 s");
+    assert!(response.contains(" 200 OK\r\n"), "{response}");
+
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), serving)
+        .await
+        .unwrap()
         .unwrap()
         .unwrap();
 }
