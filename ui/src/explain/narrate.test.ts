@@ -355,7 +355,7 @@ describe("a chain that ends in another project (TF-030, item 10)", () => {
     const [first, last] = ACROSS.chains[0]?.steps ?? [];
     const date = "2027-01-04 08:00";
     const steps = [
-      { ...first, cause: { ...first?.cause, from_field: field, link, lag_hours: lag, lag_days: lag / 8 } },
+      { ...first, cause: { ...first?.cause, from_field: field, link, lag_hours: lag } },
       { ...last, field, date, text: `SYN2: U10 ${field.replace("_", " ")} ${date}: as project SYN2 gives it; the trace ends at the link to another project` },
     ];
     return { ...ACROSS, chains: [{ ...ACROSS.chains[0], steps }] } as unknown as Explanation;
@@ -363,7 +363,7 @@ describe("a chain that ends in another project (TF-030, item 10)", () => {
 
   it("says when the other project's activity actually started", () => {
     const told = narrate(started("actual_start", "SS", 40), 0, twoProjects, twoIndex);
-    expect(told.stops[0]?.why).toBe("It can't start until 5 days after U10 Bring in site power started.");
+    expect(told.stops[0]?.why).toBe("It can't start until 40 hours after U10 Bring in site power started.");
     expect(told.stops[1]?.date).toBe("Started 04 Jan 27 08:00");
     expect(told.stops[1]?.why).toBe("It's in another project, so the explanation stops at the link to it.");
   });
