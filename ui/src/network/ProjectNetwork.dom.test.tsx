@@ -135,6 +135,44 @@ describe("the whole-project network", () => {
     expect(scroller.scrollLeft).toBe(back);
   });
 
+  it("redraws once the view has scrolled half the margin it draws past the edge", () => {
+    // A chain of 40, one activity a column, so the network runs far across.
+    const n = 40;
+    const ids = Array.from({ length: n - 1 }, (_, k) => k + 1);
+    const chain = {
+      schema: "totalfloat.links/1",
+      count: n - 1,
+      id: ids.map((k) => 100 + k),
+      predecessor: ids,
+      successor: ids.map((k) => k + 1),
+      type: ids.map(() => "FS"),
+      lag_hours: ids.map(() => 0),
+      driving: ids.map(() => false),
+    } as unknown as Links;
+    // Frames run when the test says.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (step: FrameRequestCallback) => frames.push(step));
+    const { container } = render(<ProjectNetwork view={viewOf(n, Array.from({ length: n }, (_, k) => k), -1)} links={chain} onNeighbourhood={() => {}} />);
+    const scroller = container.querySelector(".project-network-scroll") as HTMLDivElement;
+    const scrollTo = (left: number) =>
+      act(() => {
+        scroller.scrollLeft = left;
+        fireEvent.scroll(scroller);
+        for (const step of frames.splice(0)) step(0);
+      });
+    const atStart = boxes();
+    expect(atStart.length).toBeGreaterThan(0);
+    expect(atStart.length).toBeLessThan(n);
+    const first = screen.getByRole("button", { name: /^A1 / });
+    scrollTo(299);
+    expect(boxes()).toEqual(atStart);
+    scrollTo(301);
+    expect(boxes()).not.toEqual(atStart);
+    expect(boxes().length).toBeLessThan(n);
+    // A box drawn before and after is the same element.
+    expect(screen.getByRole("button", { name: /^A1 / })).toBe(first);
+  });
+
   it("waits for the links", () => {
     render(<ProjectNetwork view={viewOf(3)} links={null} onNeighbourhood={() => {}} />);
     expect(screen.getByText(/still on their way/)).toBeTruthy();

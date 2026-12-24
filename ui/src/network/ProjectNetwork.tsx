@@ -17,6 +17,13 @@ import { PROJECT_LIMIT, projectNetworkOf } from "./project";
 /** How far past the visible area boxes and links are drawn, in CSS pixels. */
 const OVERDRAW = 600;
 
+/**
+ * How far the view scrolls before what's drawn follows it. Half the
+ * overdraw, so the drawn margin never runs out, and a scroll a frame at a
+ * time redraws every few frames rather than every one.
+ */
+const REDRAW = OVERDRAW / 2;
+
 interface Members {
   rows: Rows;
   arranged: Arranged;
@@ -79,7 +86,12 @@ export function ProjectNetwork({
     let frame = 0;
     const measure = () => {
       frame = 0;
-      setArea({ left: box.scrollLeft, top: box.scrollTop, width: box.clientWidth, height: box.clientHeight });
+      const now = { left: box.scrollLeft, top: box.scrollTop, width: box.clientWidth, height: box.clientHeight };
+      setArea((was) =>
+        Math.abs(now.left - was.left) < REDRAW && Math.abs(now.top - was.top) < REDRAW && now.width === was.width && now.height === was.height
+          ? was
+          : now,
+      );
     };
     const later = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -119,15 +131,83 @@ export function ProjectNetwork({
     const right = area.left + area.width + OVERDRAW;
     const top = area.top - OVERDRAW;
     const bottom = area.top + area.height + OVERDRAW;
-    const nodes = net.nodes.filter(
-      (n) => n.id === focused || (n.x + BOX.width >= left && n.x <= right && n.y + BOX.height >= top && n.y <= bottom),
-    );
-    const edges = net.edges.filter((_, k) => {
-      const b = shape.bounds[k];
-      return !!b && b.x1 >= left && b.x0 <= right && b.y1 >= top && b.y0 <= bottom;
+    const nodes: number[] = [];
+    net.nodes.forEach((n, k) => {
+      if (n.id === focused || (n.x + BOX.width >= left && n.x <= right && n.y + BOX.height >= top && n.y <= bottom)) nodes.push(k);
+    });
+    const edges: number[] = [];
+    shape.bounds.forEach((b, k) => {
+      if (b.x1 >= left && b.x0 <= right && b.y1 >= top && b.y0 <= bottom) edges.push(k);
     });
     return { nodes, edges };
   }, [net, shape, area, focused]);
+
+  // Every box and link, made once per layout and selection, so a scroll
+  // that brings some into view leaves React the same elements for those
+  // already drawn, which it skips (#26).
+  const boxes = useMemo(() => {
+    if (!net || !shown) return [];
+    const open = (id: number) => view.reveal(id);
+    const onKey = (event: KeyboardEvent<SVGGElement>, id: number) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(id);
+      }
+    };
+    return net.nodes.map((node) => {
+      const text = box(shown.rows, node);
+      const classes = ["network-box", node.id === selected ? "centre" : "", text.critical ? "critical" : ""].filter(Boolean).join(" ");
+      return (
+        <g
+          key={node.id}
+          className={classes}
+          transform={`translate(${node.x},${node.y})`}
+          role="button"
+          tabIndex={0}
+          aria-label={`${text.code} ${text.name}${text.critical ? ", critical" : ""}: select it in the grid`}
+          onClick={() => open(node.id)}
+          onKeyDown={(event) => onKey(event, node.id)}
+          onFocus={() => setFocused(node.id)}
+          onBlur={() => setFocused((was) => (was === node.id ? null : was))}
+        >
+          <rect width={BOX.width} height={BOX.height} rx={4} />
+          <text x={8} y={18} className="network-code">
+            {text.code}
+          </text>
+          <text x={BOX.width - 8} y={18} textAnchor="end" className="network-dates">
+            {text.float}
+          </text>
+          <text x={8} y={35}>
+            {text.name.length > 24 ? `${text.name.slice(0, 23)}…` : text.name}
+          </text>
+          <text x={8} y={53} className="network-dates">
+            {text.dates}
+          </text>
+        </g>
+      );
+    });
+  }, [net, shown, selected, view]);
+  const arrows = useMemo(() => {
+    if (!net || !shown) return [];
+    return net.edges.map((edge) => {
+      // In days of the link's lag calendar, as the inspector shows it, or in hours.
+      const lag = edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${spanLabel(edge.lagHours, lagDay(shown.rows, edge.from, edge.to, summary))}`;
+      // Labels of several links into one box would print over each other: those say it on hover.
+      const alone = (shape?.incoming.get(edge.to) ?? 0) <= 1;
+      return (
+        <g key={edge.link} className={edge.driving ? "network-link driving" : "network-link"}>
+          <title>{`${edge.type}${lag}`}</title>
+          <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} markerEnd={edge.driving ? "url(#project-arrow-driving)" : "url(#project-arrow)"} />
+          {alone && (
+            <text x={edge.label.x} y={edge.label.y} textAnchor="middle">
+              {edge.type}
+              {lag}
+            </text>
+          )}
+        </g>
+      );
+    });
+  }, [net, shown, shape, summary]);
 
   // A new selection, made in the grid or here, scrolls its box into view;
   // a rebuilt network (new rows, a filter) leaves the scroll where it is.
@@ -150,13 +230,6 @@ export function ProjectNetwork({
     }
   }, [net, selected]);
 
-  const open = (id: number) => view.reveal(id);
-  const onKey = (event: KeyboardEvent<SVGGElement>, id: number) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      open(id);
-    }
-  };
   const count = shown?.members.length ?? 0;
   return (
     <div className="project-network">
@@ -189,60 +262,8 @@ export function ProjectNetwork({
                   <path d="M0,0 L8,4 L0,8 z" className="network-arrowhead driving" />
                 </marker>
               </defs>
-              {near.edges.map((edge) => {
-                // In days of the link's lag calendar, as the inspector shows it, or in hours.
-                const lag =
-                  edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${spanLabel(edge.lagHours, lagDay(shown.rows, edge.from, edge.to, summary))}`;
-                // Labels of several links into one box would print over each other: those say it on hover.
-                const alone = (shape?.incoming.get(edge.to) ?? 0) <= 1;
-                return (
-                  <g key={edge.link} className={edge.driving ? "network-link driving" : "network-link"}>
-                    <title>{`${edge.type}${lag}`}</title>
-                    <polyline
-                      points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")}
-                      markerEnd={edge.driving ? "url(#project-arrow-driving)" : "url(#project-arrow)"}
-                    />
-                    {alone && (
-                      <text x={edge.label.x} y={edge.label.y} textAnchor="middle">
-                        {edge.type}
-                        {lag}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-              {near.nodes.map((node) => {
-                const text = box(shown.rows, node);
-                const classes = ["network-box", node.id === selected ? "centre" : "", text.critical ? "critical" : ""].filter(Boolean).join(" ");
-                return (
-                  <g
-                    key={node.id}
-                    className={classes}
-                    transform={`translate(${node.x},${node.y})`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${text.code} ${text.name}${text.critical ? ", critical" : ""}: select it in the grid`}
-                    onClick={() => open(node.id)}
-                    onKeyDown={(event) => onKey(event, node.id)}
-                    onFocus={() => setFocused(node.id)}
-                    onBlur={() => setFocused((was) => (was === node.id ? null : was))}
-                  >
-                    <rect width={BOX.width} height={BOX.height} rx={4} />
-                    <text x={8} y={18} className="network-code">
-                      {text.code}
-                    </text>
-                    <text x={BOX.width - 8} y={18} textAnchor="end" className="network-dates">
-                      {text.float}
-                    </text>
-                    <text x={8} y={35}>
-                      {text.name.length > 24 ? `${text.name.slice(0, 23)}…` : text.name}
-                    </text>
-                    <text x={8} y={53} className="network-dates">
-                      {text.dates}
-                    </text>
-                  </g>
-                );
-              })}
+              {near.edges.map((k) => arrows[k])}
+              {near.nodes.map((k) => boxes[k])}
             </svg>
           </div>
         </>
