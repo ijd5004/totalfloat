@@ -4,6 +4,7 @@
 //! P6 holds things Project doesn't, so what's lost goes in the notes, as for an
 //! import (ARCHITECTURE.md, File interop).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -45,6 +46,32 @@ fn stamp(date: m::DateTime) -> String {
 fn span(minutes: m::Minutes) -> String {
     let total = minutes.get().max(0);
     format!("PT{}H{}M0S", total / 60, total % 60)
+}
+
+/// The most characters Microsoft's Project schema allows in each element the
+/// writer fills from free text: the project's `Title`, a calendar's, task's
+/// or resource's `Name`, and a resource's `Initials` (`maxLength` 512).
+const MAX_TEXT: usize = 512;
+
+/// How much of a shortened text a note quotes.
+const QUOTED: usize = 40;
+
+/// `text` within [`MAX_TEXT`] characters. A longer one keeps its first
+/// characters and ends in an ellipsis, and a `long-text` note names it by
+/// `what` it is and its start.
+fn fit<'t>(text: &'t str, what: &str, notes: &mut Notes) -> Cow<'t, str> {
+    if text.chars().count() <= MAX_TEXT {
+        return Cow::Borrowed(text);
+    }
+    let quoted: String = text.chars().take(QUOTED).collect();
+    notes.add(
+        "long-text",
+        "text longer than the 512 characters MS Project XML allows was shortened to 512",
+        &format!("{what} \"{quoted}…\""),
+    );
+    let mut kept: String = text.chars().take(MAX_TEXT - 1).collect();
+    kept.push('…');
+    Cow::Owned(kept)
 }
 
 /// One XML element per line, indented, so the file can be read and diffed.
@@ -100,10 +127,10 @@ fn shifts(out: &mut Out, intervals: &[m::WorkInterval]) {
     out.close("WorkingTimes");
 }
 
-fn calendar(out: &mut Out, uid: usize, calendar: &m::Calendar) {
+fn calendar(out: &mut Out, uid: usize, calendar: &m::Calendar, notes: &mut Notes) {
     out.open("Calendar");
     out.field("UID", uid);
-    out.field("Name", &calendar.name);
+    out.field("Name", fit(&calendar.name, "calendar name", notes));
     out.field("IsBaseCalendar", 1);
     out.field("BaseCalendarUID", -1);
     out.open("WeekDays");
@@ -328,7 +355,7 @@ fn task(
     out.open("Task");
     out.field("UID", uid);
     out.field("ID", uid);
-    out.field("Name", &activity.name);
+    out.field("Name", fit(&activity.name, "task name", notes));
     out.field("OutlineNumber", number);
     out.field("OutlineLevel", level);
     // P6 stores the data date as the early dates of work that's underway.
@@ -384,7 +411,7 @@ fn resources(out: &mut Out, schedule: &m::Schedule, numbers: &Numbers, notes: &m
         out.open("Resource");
         out.field("UID", uids[id]);
         out.field("ID", uids[id]);
-        out.field("Name", &resource.name);
+        out.field("Name", fit(&resource.name, "resource name", notes));
         let kind = match resource.kind {
             m::ResourceType::Material => 0,
             m::ResourceType::Labor | m::ResourceType::Nonlabor => 1,
@@ -397,7 +424,10 @@ fn resources(out: &mut Out, schedule: &m::Schedule, numbers: &Numbers, notes: &m
             );
         }
         out.field("Type", kind);
-        out.field("Initials", &resource.short_name);
+        out.field(
+            "Initials",
+            fit(&resource.short_name, "resource initials", notes),
+        );
         let runs = limit(resource, notes);
         if let [(_, only)] = runs.as_slice() {
             out.field("MaxUnits", only);
@@ -656,7 +686,7 @@ fn tasks(
                 out.open("Task");
                 out.field("UID", index + 1);
                 out.field("ID", index + 1);
-                out.field("Name", &node.name);
+                out.field("Name", fit(&node.name, "summary task name", notes));
                 out.field("OutlineNumber", number);
                 out.field("OutlineLevel", level);
                 out.field("Summary", 1);
@@ -694,7 +724,7 @@ pub fn write(schedule: &m::Schedule) -> Exported {
     out.depth = 1;
     // The schema needs it first: the Project 2010 format, which this follows.
     out.field("SaveVersion", 14);
-    out.field("Title", name);
+    out.field("Title", fit(name, "project title", &mut notes));
     out.field("ScheduleFromStart", 1);
     out.date("StartDate", project.planned_start.or(project.data_date));
     out.date("FinishDate", project.stored.scheduled_finish);
@@ -731,7 +761,7 @@ pub fn write(schedule: &m::Schedule) -> Exported {
     out.date("StatusDate", project.data_date);
     out.open("Calendars");
     for (id, held) in &schedule.calendars {
-        calendar(&mut out, calendars[id], held);
+        calendar(&mut out, calendars[id], held, &mut notes);
     }
     out.close("Calendars");
     let numbers = tasks(&mut out, schedule, calendars, &mut notes);
@@ -809,6 +839,111 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(days(&first), days(&second));
+    }
+
+    /// Each element's text as a file reader sees it, by element name.
+    fn texts(text: &str) -> Vec<(String, String)> {
+        text.lines()
+            .filter_map(|line| {
+                let line = line.trim_start().strip_prefix('<')?;
+                let (name, rest) = line.split_once('>')?;
+                let value = rest.strip_suffix(&format!("</{name}>"))?;
+                let value = value
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&quot;", "\"")
+                    .replace("&apos;", "'")
+                    .replace("&amp;", "&");
+                Some((name.to_owned(), value))
+            })
+            .collect()
+    }
+
+    fn long_text(exported: &Exported) -> Option<&Note> {
+        exported.notes.iter().find(|n| n.kind == "long-text")
+    }
+
+    /// The schema caps `Title` at 512 characters, counted as characters
+    /// rather than bytes (#1).
+    #[test]
+    fn a_title_at_the_limit_is_kept_and_one_over_it_is_shortened() {
+        let mut schedule = read(PLANT).unwrap().schedule;
+        schedule.project.name = Some("é".repeat(512));
+        let written = write(&schedule);
+        assert!(
+            written
+                .text
+                .contains(&format!("<Title>{}</Title>", "é".repeat(512)))
+        );
+        assert!(long_text(&written).is_none(), "{:?}", written.notes);
+
+        schedule.project.name = Some("é".repeat(513));
+        let written = write(&schedule);
+        let shortened = format!("{}…", "é".repeat(511));
+        assert_eq!(shortened.chars().count(), 512);
+        assert!(
+            written
+                .text
+                .contains(&format!("<Title>{shortened}</Title>"))
+        );
+        let note = long_text(&written).expect("a long-text note");
+        assert_eq!(note.count, 1);
+        assert!(note.message.contains("512"), "{}", note.message);
+        assert_eq!(
+            note.examples,
+            [format!("project title \"{}…\"", "é".repeat(40))]
+        );
+    }
+
+    /// Every element the writer fills from free text stays within the
+    /// schema's 512 characters, escaping aside, and each shortened one is
+    /// noted.
+    #[test]
+    fn every_free_text_element_stays_within_the_limit() {
+        let mut schedule = read(PLANT).unwrap().schedule;
+        let long = |what: &str| format!("{what} & {}", "x".repeat(600));
+        schedule.project.name = Some(long("project"));
+        schedule.calendars.values_mut().next().unwrap().name = long("calendar");
+        let activity = schedule.activities.values_mut().next().unwrap();
+        activity.name = long("activity");
+        let wbs = activity.wbs;
+        schedule.wbs.get_mut(&wbs).unwrap().name = long("wbs");
+        let resource = schedule.resources.values_mut().next().unwrap();
+        resource.name = long("resource");
+        resource.short_name = long("initials");
+        let written = write(&schedule);
+        let mut seen = 0;
+        for (name, value) in texts(&written.text) {
+            assert!(
+                value.chars().count() <= MAX_TEXT,
+                "{name} has {} characters",
+                value.chars().count()
+            );
+            if value.ends_with('…') {
+                assert!(value.contains(" & x"), "{value}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 6, "{}", written.text);
+        let note = long_text(&written).expect("a long-text note");
+        assert_eq!(note.count, 6);
+        let mut whats: Vec<_> = note
+            .examples
+            .iter()
+            .map(|e| e.split(" \"").next().unwrap())
+            .collect();
+        whats.sort_unstable();
+        assert_eq!(
+            whats,
+            [
+                "calendar name",
+                "project title",
+                "resource initials",
+                "resource name",
+                "summary task name",
+                "task name"
+            ]
+        );
     }
 
     #[test]
