@@ -688,6 +688,7 @@ async fn an_event_stream_s_first_bytes_arrive_at_once() {
     let read = tokio::time::timeout(SOON, exchange(port, &request, "\r\n\r\n: \n\n")).await;
     let (_listening, response) = read.expect("the stream's first bytes arrive within 2 s");
     assert!(response.contains(" 200 OK\r\n"), "{response}");
+    assert!(response.ends_with("\r\n\r\n: \n\n"), "{response}");
 
     stop.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(10), serving)
