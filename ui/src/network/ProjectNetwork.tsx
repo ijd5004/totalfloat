@@ -9,6 +9,8 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { Links, Rows, Summary } from "../api";
 import { selectedIn } from "../inspector/selected";
 import { lagDay, spanLabel } from "../inspector/spans";
+import { datesShown } from "../dates";
+import { unitsShown } from "../grid/columns";
 import type { Arranged } from "../grid/model";
 import type { View } from "../view";
 import { BOX, box } from "./layout";
@@ -142,9 +144,11 @@ export function ProjectNetwork({
     return { nodes, edges };
   }, [net, shape, area, focused]);
 
-  // Every box and link, made once per layout and selection, so a scroll
-  // that brings some into view leaves React the same elements for those
-  // already drawn, which it skips (#26).
+  // Every box and link, made once per layout, selection and display
+  // settings, so a scroll that brings some into view leaves React the same
+  // elements for those already drawn, which it skips (#26).
+  const units = unitsShown();
+  const dateStyle = datesShown().style;
   const boxes = useMemo(() => {
     if (!net || !shown) return [];
     const open = (id: number) => view.reveal(id);
@@ -186,7 +190,9 @@ export function ProjectNetwork({
         </g>
       );
     });
-  }, [net, shown, selected, view]);
+    // The text follows the units and date style shown, which `box` reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net, shown, selected, view, units, dateStyle]);
   const arrows = useMemo(() => {
     if (!net || !shown) return [];
     return net.edges.map((edge) => {
@@ -207,7 +213,9 @@ export function ProjectNetwork({
         </g>
       );
     });
-  }, [net, shown, shape, summary]);
+    // A lag's text follows the units shown, which `spanLabel` reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net, shown, shape, summary, units]);
 
   // A new selection, made in the grid or here, scrolls its box into view;
   // a rebuilt network (new rows, a filter) leaves the scroll where it is.

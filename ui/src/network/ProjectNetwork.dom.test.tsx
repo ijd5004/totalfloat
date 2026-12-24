@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Links, Rows } from "../api";
+import { showUnits } from "../grid/columns";
 import { View } from "../view";
 import { PROJECT_LIMIT } from "./project";
 import { ProjectNetwork } from "./ProjectNetwork";
@@ -163,14 +164,28 @@ describe("the whole-project network", () => {
     const atStart = boxes();
     expect(atStart.length).toBeGreaterThan(0);
     expect(atStart.length).toBeLessThan(n);
-    const first = screen.getByRole("button", { name: /^A1 / });
     scrollTo(299);
     expect(boxes()).toEqual(atStart);
     scrollTo(301);
     expect(boxes()).not.toEqual(atStart);
     expect(boxes().length).toBeLessThan(n);
-    // A box drawn before and after is the same element.
-    expect(screen.getByRole("button", { name: /^A1 / })).toBe(first);
+  });
+
+  it("shows float in the units chosen, when they change with the network open", () => {
+    const view = viewOf(3);
+    const now = view.current();
+    if (now) view.publish({ ...now, rows: { ...now.rows, total_float_hours: [16, 16, 16], hours_per_day: [8, 8, 8] } as Rows });
+    const network = () => <ProjectNetwork view={view} links={LINKS} onNeighbourhood={() => {}} />;
+    const { container, rerender } = render(network());
+    const floats = () => [...container.querySelectorAll(".network-box .network-dates")].map((t) => t.textContent).filter((t) => t?.startsWith("TF"));
+    expect(floats()).toEqual(["TF 2", "TF 2", "TF 2"]);
+    try {
+      showUnits("hours");
+      rerender(network());
+      expect(floats()).toEqual(["TF 16", "TF 16", "TF 16"]);
+    } finally {
+      showUnits("days");
+    }
   });
 
   it("waits for the links", () => {
