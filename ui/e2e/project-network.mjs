@@ -7,7 +7,9 @@
 //   cargo xtask ui && cargo build --release -p totalfloat-cli
 //   node ui/e2e/project-network.mjs [--bin target/release/totalfloat] [--screenshot network.png]
 //
-// Exits non-zero if a check fails, or a frame takes more than 50 ms.
+// Exits non-zero if a check fails, or a frame takes more than 50 ms. The
+// limit holds in Chromium and in Playwright's Firefox. Chromium keeps the
+// 95th percentile at one frame; Firefox keeps it at one or two (#26).
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
