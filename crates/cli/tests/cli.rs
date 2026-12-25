@@ -4142,6 +4142,12 @@ fn explain_stops_at_another_project() {
     assert_eq!(end["code"], "A1");
     assert_eq!(end["date"], "2026-03-02 08:00");
     assert!(!stdout.contains("no date"), "{stdout}");
+    // A1 has started, so the link read its actual start, and both the step
+    // and the cause before it say so (#221).
+    assert_eq!(end["field"], "actual_start", "{end}");
+    let first = &doc["chains"][0]["steps"][0];
+    assert_eq!(first["cause"]["from"], 101, "{first}");
+    assert_eq!(first["cause"]["from_field"], "actual_start", "{first}");
 }
 
 #[test]

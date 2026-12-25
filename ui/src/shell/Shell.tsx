@@ -22,6 +22,7 @@ import { DATE_STYLES, type DateFormat, DEFAULT_DATES, dateText, isDateStyle, sho
 import { download } from "../history/download";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { Inspector, type InspectorEditing } from "../inspector/Inspector";
+import { isDetailKey } from "../inspector/detailEdits";
 import { addKey, addLink, isLinkKey, linkKey } from "../inspector/linkEdits";
 import { NetworkPanel } from "../network/NetworkPanel";
 import { RiskPanel, riskMemory, scheduleIdentity } from "../risk/RiskPanel";
@@ -1081,6 +1082,13 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
         enabled: shown.summary?.writable ?? false,
         // Those queued behind a request too, so a second change to a link builds on the first.
         waiting: changesWaiting(edit).filter((change) => isLinkKey(change.key)),
+        marks: edit.marks,
+        change: (change) => void editing.change([change]),
+        drop: (key) => void editing.drop(key),
+      },
+      details: {
+        enabled: shown.summary?.writable ?? false,
+        waiting: changesWaiting(edit).filter((change) => isDetailKey(change.key)),
         marks: edit.marks,
         change: (change) => void editing.change([change]),
         drop: (key) => void editing.drop(key),

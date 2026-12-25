@@ -102,11 +102,11 @@ Click a column's header to sort by it, again to sort the other way, and a third 
 
 The inspector, in the schedule's right column, shows everything about the selected activity, and follows whatever you select in the grid, the Gantt or the inspector itself. Ctrl+\ shows or hides it, and Alt+I moves into it and back to the grid.
 
-- **The header**: the Activity ID, the name, the status, and a Critical marker on critical work.
+- **The header**: the Activity ID, the name, the status, a Critical marker on critical work, and a hi-vis **Drives the finish** tag on an activity on the driving path to its project's finish. That path is the longest path: it runs back through driving links from the activities that finish at the project's calculated finish ([TF-026](../rules/TF-026-longest-path-and-critical-activities.md)).
 - **Dates and duration**: original and remaining duration, start, finish, total and free float, calendar, and the constraint with its date; actual start and finish once work has started. The values the grid edits (the name, durations, calendar, constraint and its date, actual dates) are edited here too: click one, type, and press Enter, or Escape to put it back. The edit goes through the same preview and Apply as an edit typed in the grid, and waits in both places.
 - **Predecessors and successors**: each link's other activity, its type and lag, and a hi-vis dot on the links that drive. Lags are in days of the calendar the project counts lags on. Click one to select that activity. See [Building logic](#building-logic) to add, change and remove them.
 - **Why it starts**: see below.
-- **Resources**, **Codes and fields** and **Notes**, closed, each with a count; click one to open it.
+- **Resources**, **Codes and fields** and **Notes**, closed, each with a count; click one to open it. See [Resources, codes and notes](#resources-codes-and-notes) to edit them.
 
 ## Building logic
 
@@ -117,6 +117,14 @@ Relationships are added, changed and removed in the inspector, or drawn on the G
 - **Draw one on the Gantt.** Drag from a bar's start or finish to another bar's start or finish. The ends set the type: finish to start is FS, start to start SS, finish to finish FF, and start to finish SF. The tooltip names the link before you let go, and Escape cancels.
 
 A link that would close a loop is refused, with the activities in the loop named.
+
+## Resources, codes and notes
+
+The inspector's **Resources**, **Codes and fields** and **Notes** sections edit the selected activity where the schedule can be edited. Each change waits with the other edits, previewed, until you apply it, and is recorded as a changeset. The Changes panel names each one, such as `A1: R1 remaining units set to 16`.
+
+- **Resources.** **Assign** adds a resource or a role, chosen in the list, by its ID or name, with units if you give them. Up to 100 of the file's resources and roles are suggested as you type. The box beside a resource sets its remaining units: type a number and press Enter. The × beside one unassigns it, and **Keep** takes that back while it waits. The roles listed include those a resource fills. The × beside a role takes off that role where no resource fills it, and is refused when a resource fills every assignment of it.
+- **Codes and fields.** Each activity code type and user-defined field in the file has a box. Type a value and press Enter, or leave it empty to clear it; a code type's values are suggested as you type. A value of the wrong kind, such as text in a number field, is refused under its box, with what it takes.
+- **Notes.** Each note shows under its notebook topic. **Edit** changes its text and **Delete** removes it. An edited note is saved as plain text, a paragraph a line, so lists, links and other formatting in it are lost. **Add note** adds one under a topic you type, which must be a notebook topic the file has. An activity has one note per topic, so a topic that already has a note is refused here: edit that note instead.
 
 ## Why a date is what it is
 
@@ -295,7 +303,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | Endpoint | Answer |
 |---|---|
 | `GET /api/1/summary` | `inspect`'s report, plus the branch, head changeset, and whether it's writable (`totalfloat.summary/1`, [schema](../schemas/summary-1.schema.json)) |
-| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish`, `level_float_hours`, `leveled_late_start`, `leveled_late_finish`, `resource_aware_float_hours`, `on_resource_critical_path`, `leveled_critical` and `resource_links` |
+| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). `drives_finish` says whether each is on the driving path to its project's finish. With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish`, `level_float_hours`, `leveled_late_start`, `leveled_late_finish`, `resource_aware_float_hours`, `on_resource_critical_path`, `leveled_critical` and `resource_links` |
 | `GET /api/1/links` | every relationship: predecessor, successor, type, lag and whether it drives, one array per field (`totalfloat.links/1`, [schema](../schemas/links-1.schema.json)) |
 | `GET /api/1/wbs` | each project's WBS tree, under `projects` (`totalfloat.wbs/1`, [schema](../schemas/wbs-1.schema.json)) |
 | `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)). With `level`, `field` may also be `leveled_start`, `leveled_finish`, `leveled_late_start`, `leveled_late_finish` or `leveled`, all four together, which is the default |

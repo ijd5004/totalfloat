@@ -28,6 +28,10 @@
     true,
     true
   ],
+  "drives_finish": [
+    true,
+    true
+  ],
   "early_finish": [
     "2026-01-12 17:00",
     "2026-01-15 09:00"

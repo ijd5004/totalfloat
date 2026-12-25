@@ -21,7 +21,7 @@ Read from the top: the finish comes from the start, the start from a link to A1,
 totalfloat explain plant.xer A1 --field total_float
 ```
 
-A chain stops at a link to another project ([TF-030](../rules/TF-030-links-to-other-projects.md), item 10). When that project is in the file, the last step names the activity at the other end as `PROJECT: CODE` and gives the date the link read from it, such as `SYN2: U10 early finish 2027-01-08 17:00: as project SYN2 gives it; the trace ends at the link to another project`. With `--json`, that step's `code` and `date` give the same. A link to a project that isn't in the file reads the external date stored on the activity, and `explain` gives that date.
+A chain stops at a link to another project ([TF-030](../rules/TF-030-links-to-other-projects.md), item 10). When that project is in the file, the last step names the activity at the other end as `PROJECT: CODE` and gives the date the link read from it, such as `SYN2: U10 early finish 2027-01-08 17:00: as project SYN2 gives it; the trace ends at the link to another project`. With `--json`, that step's `code` and `date` give the same, and its `field` names the date the link read: `actual_start` or `actual_finish` when the start or finish the link reads has happened, as in `SYN1: A1 actual start 2026-03-02 08:00`. A link to a project that isn't in the file reads the external date stored on the activity, and `explain` gives that date.
 
 Where a calendar gap leaves time that total float doesn't count ([TF-032](../rules/TF-032-float-across-calendar-gaps.md)), `total_float` gives the true value as well, and `check` lists those activities.
 
