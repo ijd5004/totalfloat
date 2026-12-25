@@ -315,6 +315,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "lowest_float": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LowestFloat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The lowest total float among the project's unfinished activities\nafter the edits; `null` when none has a total float."
+        },
         "milestones_moved": {
           "items": {
             "$ref": "#/$defs/DateMove"
@@ -338,6 +349,17 @@
             "null"
           ]
         },
+        "previous_lowest_float": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LowestFloat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same before the edits."
+        },
         "scheduled_finish": {
           "type": [
             "string",
@@ -358,6 +380,8 @@
         "changed_dates_or_float",
         "changes",
         "previous_critical",
+        "lowest_float",
+        "previous_lowest_float",
         "added",
         "deleted",
         "milestones_moved_total",
@@ -368,6 +392,34 @@
         "left_critical",
         "findings_total",
         "findings"
+      ],
+      "type": "object"
+    },
+    "LowestFloat": {
+      "description": "The lowest total float among a project's unfinished activities, as the\nschedule's results give it.",
+      "properties": {
+        "activity": {
+          "description": "The activity with it (`task_code`), the first by `task_id` where\nseveral share it.",
+          "type": "string"
+        },
+        "hours": {
+          "description": "The float, in hours (XER `TASK.total_float_hr_cnt`).",
+          "format": "double",
+          "type": "number"
+        },
+        "hours_per_day": {
+          "description": "Working hours in that activity's day for spans given in days, as\n`totalfloat.rows/1` gives them; `null` where days can't be used.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "hours",
+        "activity",
+        "hours_per_day"
       ],
       "type": "object"
     },

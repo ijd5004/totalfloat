@@ -151,15 +151,17 @@ export function TitleBlock<Id extends string>({
           }
         />
       )}
-      {outlook.float !== null && (
+      {(outlook.float !== null || pending?.float != null) && (
         <Fact
           label="Float"
           title={
             !pending
               ? "The lowest total float of unfinished work"
               : pending.float === null
-                ? `${outlook.float} now; with the edits waiting, it shows once they're applied`
-                : `With the edits waiting; ${outlook.float} now`
+                ? `${outlook.float} now; the edits waiting leave no unfinished work with a float`
+                : outlook.float === null
+                  ? "With the edits waiting; no unfinished work has a float now"
+                  : `With the edits waiting; ${outlook.float} now`
           }
           value={
             pending?.float != null && pending.float !== outlook.float ? (

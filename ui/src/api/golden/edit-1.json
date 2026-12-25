@@ -53,10 +53,20 @@
       "id": 1,
       "left_critical": [],
       "left_critical_total": 0,
+      "lowest_float": {
+        "activity": "A1",
+        "hours": 0.0,
+        "hours_per_day": 8.0
+      },
       "milestones_moved": [],
       "milestones_moved_total": 0,
       "previous_critical": 2,
       "previous_finish": "2026-01-13 17:00",
+      "previous_lowest_float": {
+        "activity": "A1",
+        "hours": 0.0,
+        "hours_per_day": 8.0
+      },
       "scheduled_finish": "2026-01-15 09:00"
     }
   ],

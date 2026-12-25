@@ -107,6 +107,7 @@ function addedValue(field: string, change: Change, k: number, rows: Rows, bare: 
     case "status":
       return "not-started";
     case "critical":
+    case "drives_finish":
       return false;
     case "original_duration_hours":
     case "remaining_duration_hours":

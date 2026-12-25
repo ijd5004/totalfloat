@@ -227,6 +227,66 @@ fn a_link_from_another_project_that_sets_a_date_is_driving() {
     assert_eq!(links["driving"][at], true, "{links}");
 }
 
+/// `drives_finish` marks the activities on the chains `explain` gives back
+/// from each activity finishing at the project's finish, and no others.
+#[test]
+fn drives_finish_marks_the_chains_explain_gives_back_from_the_finish() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("leveling.xer");
+    std::fs::copy(root().join("fixtures/xer/leveling.xer"), &file).unwrap();
+    let init = crate::history::Action::Init {
+        file,
+        store: None,
+        message: Some("Start".to_owned()),
+        author: Some("Pat".to_owned()),
+        json: true,
+    };
+    let (done, _) = crate::output::captured(|| crate::history::run(&init));
+    done.unwrap();
+    let view = super::view::View::open(&directory.path().join("leveling.tfdb")).unwrap();
+    let rows: Value = serde_json::from_slice(&view.rows().unwrap()).unwrap();
+    let codes = rows["code"].as_array().unwrap();
+    let finish = rows["early_finish"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .max()
+        .unwrap()
+        .to_owned();
+    let mut on_chain = std::collections::BTreeSet::new();
+    for (n, code) in codes.iter().enumerate() {
+        if rows["early_finish"][n] != finish.as_str() {
+            continue;
+        }
+        let (explained, _) = crate::explain::report(
+            "leveling.xer",
+            &view.loaded,
+            code.as_str().unwrap(),
+            (Some(crate::explain::Field::EarlyFinish), None),
+            totalfloat_model::Leveling::Off,
+        )
+        .unwrap();
+        let explained = serde_json::to_value(&explained).unwrap();
+        for step in explained["chains"][0]["steps"].as_array().unwrap() {
+            on_chain.insert(step["activity"].as_u64().unwrap());
+        }
+    }
+    let marked: std::collections::BTreeSet<u64> = rows["id"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| rows["drives_finish"][*n] == true)
+        .map(|(_, id)| id.as_u64().unwrap())
+        .collect();
+    assert_eq!(marked, on_chain);
+    // A1 has float and drives nothing to the finish.
+    let a1 = codes.iter().position(|c| c == "A1").unwrap();
+    assert_eq!(rows["drives_finish"][a1], false);
+    assert!(marked.len() > 1 && marked.len() < codes.len(), "{marked:?}");
+}
+
 #[test]
 fn completed_work_is_never_critical_on_float() {
     let directory = tempfile::tempdir().unwrap();
