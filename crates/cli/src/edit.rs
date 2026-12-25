@@ -3967,21 +3967,13 @@ fn evaluate<T>(
         return Err(refused_error(skipped, all.len()));
     }
     after_applying(&mut warnings, &schedules, (project, scope, data_date));
-    let changed: Vec<Schedule> = touched.iter().map(|i| schedules[*i].clone()).collect();
-    let edited = (schedules, touched.as_slice(), changed.as_slice());
-    let how = (written, as_planned, edits);
-    let (reports, after, raw, found, kept) =
-        calculated_edits((base, calculations), edited, (scope, data_date), how)?;
-    warnings.extend(unstated_defaults(&base.raw, &base.schedules, &changed));
-    warnings.extend(ignored_estimates(edits, &after));
-    // A recorded edit's calculation goes on to the view after it.
-    let kept = found.as_ref().map_or(&kept, |found| &found.kept);
-    let projects = impacts_of(
-        (reports, after.as_slice(), kept),
-        &base.schedules,
-        &critical_before,
+    let (projects, after, raw, found) = calculated_impacts(
+        (base, calculations, &critical_before),
+        (schedules, &touched, &mut warnings),
+        (scope, data_date),
+        (written, as_planned, edits),
         (check, assessed),
-    );
+    )?;
     let edited = Edited {
         report: Report {
             schema: "totalfloat.edit/1",
@@ -3998,6 +3990,44 @@ fn evaluate<T>(
         calculation: found,
     };
     Ok(collect(edited, &base.schedules, after, scope, links))
+}
+
+/// Each calculated project's impact, the calculated schedules, the file, and
+/// a recorded edit's calculation.
+type Impacts = (Vec<Impact>, Vec<Schedule>, RawXer, Option<Calculation>);
+
+/// The `touched` projects of the edited schedules calculated, each with its
+/// impact against `base`, with what writing them warns of added to
+/// `warnings`: the calculated schedules, the file, and a recorded edit's
+/// calculation.
+fn calculated_impacts(
+    (base, calculations, critical_before): (
+        &Loaded,
+        Option<&schedule::Kept>,
+        &BTreeMap<u64, usize>,
+    ),
+    (schedules, touched, warnings): (Vec<Schedule>, &[usize], &mut Vec<String>),
+    reach: (Option<u64>, Option<DateTime>),
+    how: (bool, bool, &[Edit]),
+    checking: (bool, Option<&Assessed>),
+) -> Result<Impacts, CliError> {
+    let changed: Vec<Schedule> = touched.iter().map(|i| schedules[*i].clone()).collect();
+    let edited = (schedules, touched, changed.as_slice());
+    let (reports, after, raw, found, calculated) =
+        calculated_edits((base, calculations), edited, reach, how)?;
+    warnings.extend(unstated_defaults(&base.raw, &base.schedules, &changed));
+    warnings.extend(ignored_estimates(how.2, &after));
+    // A recorded edit's calculation goes on to the view after it.
+    let kept = found.as_ref().map_or(&calculated, |found| &found.kept);
+    let projects = impacts_of(
+        (reports, after.as_slice(), kept),
+        &base.schedules,
+        critical_before,
+        checking,
+    );
+    // Freeing them waits until the answer has gone.
+    aside::drop_later((changed, calculated));
+    Ok((projects, after, raw, found))
 }
 
 /// The skipped edits, each with why: its refusal, or the edit it needed.
