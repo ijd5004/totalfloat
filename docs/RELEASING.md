@@ -50,7 +50,7 @@ On Windows, see [the install guide](guide/install.md#windows).
 
 Choose an unused pre-release tag that matches the workspace version. For example, use `v0.5.1-pr.41` when the root `Cargo.toml` says `0.5.1`. Pushing the tag publishes a pre-release.
 
-Download the artifacts from that pre-release and verify both names of each archive with the commands above. After checking the results, delete the practice release and its remote tag. Substitute the tag you used.
+Download the artifacts from that pre-release and verify both names of each archive and of the extension with the commands above. Copies with the same bytes share a digest, so check that the verified subject list names each file. After checking the results, delete the practice release and its remote tag. Substitute the tag you used.
 
 ```sh
 gh release delete v0.5.1-pr.41 --yes --cleanup-tag
