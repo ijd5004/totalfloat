@@ -287,36 +287,11 @@ fn drives_finish_marks_the_chains_explain_gives_back_from_the_finish() {
     assert!(marked.len() > 1 && marked.len() < codes.len(), "{marked:?}");
 }
 
-/// `text` with the column `field` taken out of `table`.
-fn without_column(text: &str, table: &str, field: &str) -> String {
-    let mut out = String::new();
-    let (mut in_table, mut at) = (false, None);
-    for line in text.split_inclusive('\n') {
-        let content = line.trim_end_matches(['\r', '\n']);
-        let cells: Vec<&str> = content.split('\t').collect();
-        match cells[0] {
-            "%T" => {
-                in_table = cells.get(1) == Some(&table);
-                at = None;
-            }
-            "%F" if in_table => at = cells.iter().position(|cell| *cell == field),
-            _ => {}
-        }
-        match at.filter(|_| in_table && matches!(cells[0], "%F" | "%R")) {
-            Some(n) => {
-                let kept: Vec<&str> = cells
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| *i != n)
-                    .map(|(_, cell)| *cell)
-                    .collect();
-                out.push_str(&kept.join("\t"));
-                out.push_str(&line[content.len()..]);
-            }
-            None => out.push_str(line),
-        }
-    }
-    out
+/// `text`, a file with `TASK.driving_path_flag`, with that column renamed to
+/// one the reader doesn't know, as if the file had been exported without it.
+fn without_driving_path_flag(text: &str) -> String {
+    assert_eq!(text.matches("driving_path_flag").count(), 1);
+    text.replace("driving_path_flag", "unknown_flag")
 }
 
 /// A file without `TASK.driving_path_flag` marks the same activities as
@@ -326,7 +301,7 @@ fn without_column(text: &str, table: &str, field: &str) -> String {
 fn drives_finish_is_the_engine_s_without_the_file_s_column() {
     let directory = tempfile::tempdir().unwrap();
     let text = std::fs::read_to_string(root().join("fixtures/xer/leveling.xer")).unwrap();
-    let without = without_column(&text, "TASK", "driving_path_flag");
+    let without = without_driving_path_flag(&text);
     assert!(text.contains("driving_path_flag"));
     assert!(!without.contains("driving_path_flag"));
     let mut marked = Vec::new();
@@ -2241,7 +2216,7 @@ mod after_an_edit {
     async fn after_an_edit_a_file_without_the_flag_s_column_drives_the_finish() {
         let directory = tempfile::tempdir().unwrap();
         let text = fixture("leveling.xer");
-        let without = super::without_column(&text, "TASK", "driving_path_flag");
+        let without = super::without_driving_path_flag(&text);
         let edit = json!({"edits": [{"op": "set_duration", "activity": "A1", "original": "40h"}]});
         let mut marked = Vec::new();
         for (name, text) in [("with", &text), ("without", &without)] {
