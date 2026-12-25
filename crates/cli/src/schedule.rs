@@ -822,10 +822,22 @@ type Parts<'a> = (&'a RawXer, &'a [Schedule], &'a Diagnostics);
 /// projects are ignored when `ignore_external` is set (TF-030): each project is calculated on its own logic
 /// only. Each calculation takes what it can from `previous`.
 fn calculate_with(
+    file: Parts<'_>,
+    reach: (Option<u64>, Option<DateTime>),
+    overrides: &Overrides,
+    previous: Option<&Kept>,
+) -> Result<Run, CliError> {
+    calculate(file, reach, overrides, previous, true)
+}
+
+/// [`calculate_with`], leaving out the reports and what the engine found
+/// unless `reported`.
+fn calculate(
     (raw, before, diagnostics): Parts<'_>,
     (project, data_date): (Option<u64>, Option<DateTime>),
     overrides: &Overrides,
     previous: Option<&Kept>,
+    reported: bool,
 ) -> Result<Run, CliError> {
     let ignore_external = overrides.ignore_external;
     let mut schedules = before.to_vec();
@@ -889,13 +901,17 @@ fn calculate_with(
             &results,
         )?
     };
-    let reports = before
-        .iter()
-        .zip(&schedules)
-        .filter(|(b, _)| selected(b))
-        .filter_map(|(b, a)| Some(describe(b, a, results.get(&b.project.id.0)?.result())))
-        .collect();
-    let (driving, critical) = findings(&results, &schedules);
+    let (reports, (driving, critical)) = if reported {
+        let reports = before
+            .iter()
+            .zip(&schedules)
+            .filter(|(b, _)| selected(b))
+            .filter_map(|(b, a)| Some(describe(b, a, results.get(&b.project.id.0)?.result())))
+            .collect();
+        (reports, findings(&results, &schedules))
+    } else {
+        (Vec::new(), (BTreeSet::new(), BTreeSet::new()))
+    };
     let edited = schedules.into_iter().filter(selected).collect();
     let skipped = diagnostics
         .omitted
@@ -1310,6 +1326,8 @@ pub fn calculated(loaded: &Loaded) -> Result<(Vec<Schedule>, BTreeSet<ActivityId
 /// [`fresh_unwritten`] for schedules that stand for the file mapped: a dry
 /// run's edited schedules, which the patched file would map back to. `None`
 /// where the file can't take every result, so writing them must be tried.
+/// The schedules come without their reports, which [`reports_of`] gives,
+/// so a caller can work them out beside other work.
 ///
 /// # Errors
 ///
@@ -1318,14 +1336,29 @@ pub fn unwritten_from(
     file: Parts<'_>,
     (project, data_date): (Option<u64>, Option<DateTime>),
     previous: Option<&Kept>,
-) -> Option<Result<Unwritten, CliError>> {
+) -> Option<Result<(Vec<Schedule>, Kept), CliError>> {
     if !totalfloat_xer::patch::holds_every_project_and_activity_column(file.0) {
         return None;
     }
+    let reach = (project, data_date);
     Some(
-        calculate_with(file, (project, data_date), &Overrides::default(), previous)
-            .map(|run| (run.reports, run.edited, run.kept)),
+        calculate(file, reach, &Overrides::default(), previous, false)
+            .map(|run| (run.edited, run.kept)),
     )
+}
+
+/// The reports [`calculate_with`] gives for `after`, the schedules
+/// [`unwritten_from`] calculated from `before`: one for each schedule in
+/// `after`, in its order, against the schedule of the same project in
+/// `before`.
+pub fn reports_of(before: &[Schedule], after: &[Schedule], kept: &Kept) -> Vec<ProjectReport> {
+    after
+        .iter()
+        .filter_map(|a| {
+            let b = before.iter().find(|b| b.project.id == a.project.id)?;
+            Some(describe(b, a, kept.get(&b.project.id.0)?.result()))
+        })
+        .collect()
 }
 
 /// Projects calculated and leveled together: each project's schedule with

@@ -11,6 +11,7 @@
 
 mod anonymize;
 mod apply;
+mod aside;
 mod attribute;
 mod brief;
 mod build;

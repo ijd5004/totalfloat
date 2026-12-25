@@ -925,29 +925,46 @@ fn assessed(
         },
     };
     let no_baseline = "the file holds no baseline";
-    let checks = vec![
-        facts.logic(),
-        facts.leads(),
-        facts.lags(),
-        facts.relationship_types(),
-        facts.hard_constraints(),
-        facts.high_float(),
-        facts.negative_float(),
-        facts.high_duration(),
-        facts.invalid_dates(),
-        facts.resources(),
-        not_applicable(("dcma-11-missed-tasks", "Missed tasks"), no_baseline),
-        facts.critical_path_test(projects),
-        facts.critical_path_length_index(),
-        not_applicable(("dcma-14-bei", "Baseline execution index"), no_baseline),
-        facts.open_ends(),
-        facts.out_of_sequence(),
-        facts.constraints_overriding_logic(),
-        facts.long_lags(),
-        facts.start_to_finish(),
-        facts.calendar_gap_float(),
-        facts.resource_calendar_days(projects),
-    ];
+    let checks = std::thread::scope(|scope| {
+        // The critical path test calculates the schedule again, which takes
+        // longer than the other checks together, so they run beside it. Each
+        // check reads only the facts, so the order they run in changes nothing.
+        let delayed = || facts.critical_path_test(projects);
+        let test = std::thread::Builder::new().spawn_scoped(scope, delayed);
+        let mut checks = vec![
+            facts.logic(),
+            facts.leads(),
+            facts.lags(),
+            facts.relationship_types(),
+            facts.hard_constraints(),
+            facts.high_float(),
+            facts.negative_float(),
+            facts.high_duration(),
+            facts.invalid_dates(),
+            facts.resources(),
+            not_applicable(("dcma-11-missed-tasks", "Missed tasks"), no_baseline),
+        ];
+        let rest = [
+            facts.critical_path_length_index(),
+            not_applicable(("dcma-14-bei", "Baseline execution index"), no_baseline),
+            facts.open_ends(),
+            facts.out_of_sequence(),
+            facts.constraints_overriding_logic(),
+            facts.long_lags(),
+            facts.start_to_finish(),
+            facts.calendar_gap_float(),
+            facts.resource_calendar_days(projects),
+        ];
+        checks.push(match test {
+            Ok(test) => test
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            // No thread to be had: the test runs here instead.
+            Err(_) => delayed(),
+        });
+        checks.extend(rest);
+        checks
+    });
     Assessment {
         project: schedule.project.id.0,
         code: schedule.project.short_name.clone(),
