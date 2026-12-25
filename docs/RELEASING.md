@@ -28,12 +28,15 @@ To verify build provenance for a download, run
 gh attestation verify totalfloat-x86_64-unknown-linux-gnu.tar.gz --repo ijd5004/totalfloat
 ```
 
-To verify the SBOM attestations for both archives, run
+To verify the SBOM attestations for both archives and the Claude Desktop extension, run
 
 ```sh
 gh attestation verify totalfloat-x86_64-unknown-linux-gnu.tar.gz --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
 gh attestation verify totalfloat-x86_64-pc-windows-msvc.zip --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
+gh attestation verify totalfloat-x86_64-pc-windows-msvc.mcpb --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
 ```
+
+The extension bundles the same `totalfloat.exe` as the zip, so both carry the Windows SBOM.
 
 ## Checking a download
 

@@ -179,7 +179,8 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
-      # Each pattern covers the versioned archive and its version-free copy.
+      # Each pattern covers the versioned file and its version-free copy. The
+      # Claude Desktop extension bundles the same totalfloat.exe as the zip.
       - name: Attest the Linux SBOM
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-sbom@v4
@@ -190,7 +191,9 @@ jobs:
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-sbom@v4
         with:
-          subject-path: dist/*-x86_64-pc-windows-msvc.zip
+          subject-path: |
+            dist/*-x86_64-pc-windows-msvc.zip
+            dist/*-x86_64-pc-windows-msvc.mcpb
           sbom-path: dist/totalfloat-${{ github.ref_name }}-x86_64-pc-windows-msvc.cdx.json
       - name: Note skipped attestations
         if: ${{ github.event.repository.private }}
