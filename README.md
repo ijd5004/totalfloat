@@ -59,6 +59,7 @@ To build from source on any of the three, install [Rust](https://rustup.rs) and 
 | [Agents](docs/agents.md) | Connecting an agent over MCP |
 | [Checks](docs/CHECKS.md) | Schedule quality checks |
 | [Releasing](docs/RELEASING.md) | How releases are built and checked |
+| [Code signing policy](docs/code-signing-policy.md) | Who builds and approves releases, where Windows code signing stands, and how to check a download |
 | [Contributing](CONTRIBUTING.md) | Development setup and workflow |
 
 ## License
