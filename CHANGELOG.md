@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- The app's **Drives the finish** tag, and `drives_finish` in `/api/1/rows`, show the longest path TotalFloat calculated for an XER exported without `TASK.driving_path_flag`. Before, no activity of such a file had the tag.
 - The app's **Trend** view ends an achieved milestone's line at the update where it was achieved, with a filled dot, as `trend --html` does. Before, the line ran on across every later update.
 
 ## v0.5.1
