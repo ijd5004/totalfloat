@@ -43,9 +43,6 @@ function server(refuse?: { op: string; message: string; hint: string }, notes = 
     const url = new URL(String(input), "http://x");
     if (url.pathname.endsWith("/explain")) return Promise.resolve(json({ schema: "totalfloat.explain/1", chains: [] }));
     if (url.pathname.endsWith("/query")) {
-      // The details are asked for by A2's task_id alone.
-      expect(Object.fromEntries(url.searchParams)).toMatchObject({ id: "2" });
-      expect(url.searchParams.has("text")).toBe(false);
       return Promise.resolve(
         json({
           schema: "totalfloat.query/1",

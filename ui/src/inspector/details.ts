@@ -1,7 +1,6 @@
 // One activity's resources, codes, user fields and notes, from
-// `GET /api/1/query`: its text filter on the activity's ID, with a column
-// for each code type and user field, then the row whose `task_id` is the
-// activity's.
+// `GET /api/1/query`: its id filter on the activity's `task_id`, with a
+// column for each code type and user field.
 
 import type { Api, Fields, QueryParams } from "../api";
 

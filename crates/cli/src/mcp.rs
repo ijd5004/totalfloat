@@ -1545,9 +1545,9 @@ impl Server {
 
     #[tool(
         description = "Find activities without reading the schedule. Filters combine: project, \
-        wbs, code (\"TYPE=VALUE\", from `inspect`), resource, status, type, float_min, float_max (hours), critical, \
+        id (one activity's task_id), wbs, code (\"TYPE=VALUE\", from `inspect`), resource, status, type, float_min, float_max (hours), critical, \
         constrained, start_from, start_to, finish_from, finish_to, text. any takes groups of \
-        those filters, each an object such as {\"critical\": true}: an activity has to meet at \
+        those filters but project and id, each an object such as {\"critical\": true}: an activity has to meet at \
         least one whole group, besides the rest. Date filters leave out \
         finished work unless status asks for it. Or follow logic with preds, succs or \
         driving_path_to, which take a task_code or task_id. To compare with a baseline, give \

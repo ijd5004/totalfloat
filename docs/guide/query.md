@@ -49,7 +49,7 @@ totalfloat query plant-scheduled.xer --start-from "2026-01-13 00:00" --text acti
 
 ### Any of several groups
 
-`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
+`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project` and `--id`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
 
 ```sh
 # Not started, and either critical or with no more than 8 hours of float
