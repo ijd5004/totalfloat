@@ -6,7 +6,7 @@ TotalFloat is applying to [SignPath Foundation](https://signpath.org) for free c
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
-## What signing will cover
+## What TotalFloat is asking to have signed
 
 - `totalfloat.exe` in the Windows download, `totalfloat-x86_64-pc-windows-msvc.zip`.
 - `totalfloat.exe` inside the Claude Desktop extension, `totalfloat-x86_64-pc-windows-msvc.mcpb`. The `.mcpb` file itself stays unsigned.
@@ -19,7 +19,7 @@ Each release is built by the release workflow in the [TotalFloat repository](htt
 |---|---|---|
 | Authors | Trusted to change the source code without further review | `@ijd5004` |
 | Reviewers | Review every change from anyone else before it's merged | `@ijd5004` |
-| Approvers | Approve each request to sign a release | `@ijd5004` |
+| Approvers | Once signing is in place, approve each request to sign a release | `@ijd5004` |
 
 ## Privacy
 
@@ -29,23 +29,23 @@ This program will not transfer any information to other networked systems unless
 - The MCP server talks to the agent that started it over standard input and output.
 - The install commands download TotalFloat from GitHub when you run them. Downloads from GitHub are covered by [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
-When an AI agent such as Claude uses TotalFloat, the schedule details TotalFloat gives the agent go to that agent's provider, under the provider's privacy policy.
+When an AI agent such as Claude uses TotalFloat, the schedule details TotalFloat gives the agent go to the model the agent runs on. If that model is hosted, its provider receives them under the provider's privacy policy, such as [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy) for Claude.
 
 ## Check a download today
 
-Each release lists the SHA-256 of its other files in `SHA256SUMS`. In the folder holding your download and `SHA256SUMS`, run:
+`SHA256SUMS` in each release lists the SHA-256 of each archive, extension and SBOM the release workflow built. On Linux, in the folder holding your download and `SHA256SUMS`, run:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Each release file also has a build provenance attestation. With the [GitHub CLI](https://cli.github.com), run, for example:
+On Windows, [Install by hand](guide/install.md#windows) has the PowerShell line.
+
+Each of those files also has a build provenance attestation. With the [GitHub CLI](https://cli.github.com), run, for example:
 
 ```sh
 gh attestation verify totalfloat-x86_64-pc-windows-msvc.zip --repo ijd5004/totalfloat
 ```
-
-[Releasing](RELEASING.md#attestations) lists the SBOM attestations too.
 
 ## Uninstall
 
