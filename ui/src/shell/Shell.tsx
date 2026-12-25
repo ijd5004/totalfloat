@@ -22,6 +22,7 @@ import { DATE_STYLES, type DateFormat, DEFAULT_DATES, dateText, isDateStyle, sho
 import { download } from "../history/download";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { Inspector, type InspectorEditing } from "../inspector/Inspector";
+import { isDetailKey } from "../inspector/detailEdits";
 import { addKey, addLink, isLinkKey, linkKey } from "../inspector/linkEdits";
 import { NetworkPanel } from "../network/NetworkPanel";
 import { RiskPanel, riskMemory, scheduleIdentity } from "../risk/RiskPanel";
@@ -1085,6 +1086,13 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
         change: (change) => void editing.change([change]),
         drop: (key) => void editing.drop(key),
       },
+      details: {
+        enabled: shown.summary?.writable ?? false,
+        waiting: changesWaiting(edit).filter((change) => isDetailKey(change.key)),
+        marks: edit.marks,
+        change: (change) => void editing.change([change]),
+        drop: (key) => void editing.drop(key),
+      },
     }),
     [editing, edit, shown.summary],
   );
@@ -1536,7 +1544,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   // Why the proposals couldn't be listed, so the badge doesn't say none wait.
   const unlisted = proposals && !Array.isArray(proposals) ? proposals.message : null;
   const outlook: Outlook = useMemo(
-    () => outlookOf(shown.rows, shown.summary, edit.pending?.preview ?? null, edit.pending?.batch.edits),
+    () => outlookOf(shown.rows, shown.summary, edit.pending?.preview ?? null),
     // Floats are written in the units shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shown.rows, shown.summary, edit.pending, units],

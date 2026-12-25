@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
+- The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
+- Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
+
+### Fixed
+
+- The app's **Trend** view ends an achieved milestone's line at the update where it was achieved, with a filled dot, as `trend --html` does. Before, the line ran on across every later update.
+
 ## v0.5.1
 
 ### Added

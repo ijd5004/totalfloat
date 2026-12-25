@@ -130,6 +130,25 @@ describe("the inspector", () => {
     await settle();
   });
 
+  it("tags an activity on the driving path to its project's finish, and no other", async () => {
+    const { api } = server();
+    const rows = sample({ critical: [true, true, false], drives_finish: [false, true, false] });
+    const { view } = viewOn(2, rows);
+    render(<Inspector api={api} view={view} links={LINKS} fields={FIELDS} edit={READ_ONLY} onClose={() => {}} />);
+    const on = screen.getByRole("region", { name: "Activity A2" });
+    expect(on.querySelector(".inspector-tags")?.textContent).toBe("Not startedCriticalDrives the finish");
+    expect(within(on).getByText("Drives the finish").className).toBe("inspector-tag drives");
+    await settle();
+    cleanup();
+    // A1 is critical, and off the path.
+    const off = viewOn(1, rows);
+    render(<Inspector api={api} view={off.view} links={LINKS} fields={FIELDS} edit={READ_ONLY} onClose={() => {}} />);
+    const a1 = screen.getByRole("region", { name: "Activity A1" });
+    expect(a1.querySelector(".inspector-tags")?.textContent).toBe("Not startedCritical");
+    expect(within(a1).queryByText("Drives the finish")).toBeNull();
+    await settle();
+  });
+
   it("shows dates, durations, float, calendar and constraint in two columns", async () => {
     const { api } = server();
     const { view } = viewOn(2, sample({ total_float_hours: [0, 16, 0], hours_per_day: [8, 8, 8] }));

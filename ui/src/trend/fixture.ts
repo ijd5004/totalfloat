@@ -23,7 +23,7 @@ export function point(index: number, dataDate: string, finish: string | null, m1
     negative_float: index,
     near_critical_hours: null,
     near_critical: null,
-    milestones: [{ code: "M1", date: m1, total_float_hours: 0 }],
+    milestones: [{ code: "M1", date: m1, total_float_hours: 0, achieved: false }],
   };
 }
 

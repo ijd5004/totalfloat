@@ -78,8 +78,8 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 ## Views and reports
 
-- The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart.
-- Building a schedule in the app: activities, WBS nodes and links. Delete on an empty WBS band deletes the node. Editing an activity's codes, notes and resources in the inspector isn't there yet.
+- The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; an inspector that tags work driving its project's finish; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart.
+- Building a schedule in the app: activities, WBS nodes and links. Delete on an empty WBS band deletes the node. The inspector assigns and unassigns resources and roles, sets an assignment's remaining units, sets and clears activity codes and user-defined fields, and adds, edits and deletes notes ([Resources, codes and notes](serve.md#resources-codes-and-notes)).
 - [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with seven more checks, and [reports](report.md) from templates as Markdown, CSV or HTML.
 - [Replayable edits between updates](diff.md#export-replayable-edits) for calendars including inherited base exceptions, activities, progress, constraints, code assignments and logic.
 - [Schedule trends](trend.md) for stored finishes, milestones, progress and float across files or a history branch, with standalone HTML forecast charts.
@@ -90,6 +90,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 - [Any agent that speaks MCP](../agents.md), such as Claude Desktop or Claude Code, through `totalfloat mcp`.
 - An extension for Claude Desktop on Windows, from v0.5.1: one file to open and install, with TotalFloat inside it.
+- An agent can open the local app in the person's browser on a file or a history store, with the MCP `open_app` tool ([Showing the schedule](../agents.md#showing-the-schedule)). With the extension, that needs no other install.
 
 ## History and teams
 
