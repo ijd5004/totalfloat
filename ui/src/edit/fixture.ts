@@ -16,6 +16,7 @@ export function sample(change: Partial<Record<keyof Rows, unknown[]>> = {}): Row
     type: each("task"),
     status: each("not-started"),
     critical: each(false),
+    drives_finish: each(false),
     calendar: ["Five day", "Five day", "Seven day"],
     wbs_path: each("P"),
     original_duration_hours: each(40),

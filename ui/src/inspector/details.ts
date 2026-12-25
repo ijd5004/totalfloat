@@ -29,7 +29,7 @@ export function listItem(name: string): string {
  * list, so one with a space at either end, or none at all, would be refused,
  * and the whole query with it.
  */
-function askable(name: string): boolean {
+export function askable(name: string): boolean {
   return name !== "" && name === name.trim();
 }
 

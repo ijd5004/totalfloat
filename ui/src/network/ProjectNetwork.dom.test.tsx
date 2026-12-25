@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Links, Rows } from "../api";
+import { showUnits } from "../grid/columns";
 import { View } from "../view";
 import { PROJECT_LIMIT } from "./project";
 import { ProjectNetwork } from "./ProjectNetwork";
@@ -133,6 +134,58 @@ describe("the whole-project network", () => {
       if (now) view.publish({ ...now, active: 1 });
     });
     expect(scroller.scrollLeft).toBe(back);
+  });
+
+  it("redraws once the view has scrolled half the margin it draws past the edge", () => {
+    // A chain of 40, one activity a column, so the network runs far across.
+    const n = 40;
+    const ids = Array.from({ length: n - 1 }, (_, k) => k + 1);
+    const chain = {
+      schema: "totalfloat.links/1",
+      count: n - 1,
+      id: ids.map((k) => 100 + k),
+      predecessor: ids,
+      successor: ids.map((k) => k + 1),
+      type: ids.map(() => "FS"),
+      lag_hours: ids.map(() => 0),
+      driving: ids.map(() => false),
+    } as unknown as Links;
+    // Frames run when the test says.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (step: FrameRequestCallback) => frames.push(step));
+    const { container } = render(<ProjectNetwork view={viewOf(n, Array.from({ length: n }, (_, k) => k), -1)} links={chain} onNeighbourhood={() => {}} />);
+    const scroller = container.querySelector(".project-network-scroll") as HTMLDivElement;
+    const scrollTo = (left: number) =>
+      act(() => {
+        scroller.scrollLeft = left;
+        fireEvent.scroll(scroller);
+        for (const step of frames.splice(0)) step(0);
+      });
+    const atStart = boxes();
+    expect(atStart.length).toBeGreaterThan(0);
+    expect(atStart.length).toBeLessThan(n);
+    scrollTo(299);
+    expect(boxes()).toEqual(atStart);
+    scrollTo(301);
+    expect(boxes()).not.toEqual(atStart);
+    expect(boxes().length).toBeLessThan(n);
+  });
+
+  it("shows float in the units chosen, when they change with the network open", () => {
+    const view = viewOf(3);
+    const now = view.current();
+    if (now) view.publish({ ...now, rows: { ...now.rows, total_float_hours: [16, 16, 16], hours_per_day: [8, 8, 8] } as Rows });
+    const network = () => <ProjectNetwork view={view} links={LINKS} onNeighbourhood={() => {}} />;
+    const { container, rerender } = render(network());
+    const floats = () => [...container.querySelectorAll(".network-box .network-dates")].map((t) => t.textContent).filter((t) => t?.startsWith("TF"));
+    expect(floats()).toEqual(["TF 2", "TF 2", "TF 2"]);
+    try {
+      showUnits("hours");
+      rerender(network());
+      expect(floats()).toEqual(["TF 16", "TF 16", "TF 16"]);
+    } finally {
+      showUnits("days");
+    }
   });
 
   it("waits for the links", () => {

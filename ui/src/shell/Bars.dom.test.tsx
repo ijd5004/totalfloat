@@ -87,3 +87,37 @@ describe("the title block's connection state", () => {
     expect(state.textContent).toBe(words);
   });
 });
+
+describe("the title block's float", () => {
+  const block = (outlook: Parameters<typeof TitleBlock>[0]["outlook"]) =>
+    render(
+      <TitleBlock
+        summary={null}
+        connection="live"
+        mac={false}
+        onSearch={() => {}}
+        project={null}
+        views={[{ id: "schedule", label: "Schedule" }]}
+        view="schedule"
+        onView={() => {}}
+        outlook={outlook}
+        menu={null}
+      />,
+    );
+  const fact = () => screen.queryByText("Float")?.closest(".fact") ?? null;
+
+  it("shows the float edits waiting give where no unfinished work has one now", () => {
+    block({ float: null, pending: { finish: null, moved: null, float: "−2d", lower: false } });
+    expect(fact()?.querySelector(".fact-value")?.textContent).toBe("−2d");
+    expect(fact()?.getAttribute("title")).toBe("With the edits waiting; no unfinished work has a float now");
+  });
+
+  it("says so where edits waiting leave no unfinished work with a float", () => {
+    block({ float: "0d", pending: { finish: null, moved: null, float: null, lower: false } });
+    expect(fact()?.querySelector(".fact-value")?.textContent).toBe("0d");
+    expect(fact()?.getAttribute("title")).toBe("0d now; the edits waiting leave no unfinished work with a float");
+    cleanup();
+    block({ float: null });
+    expect(fact()).toBeNull();
+  });
+});

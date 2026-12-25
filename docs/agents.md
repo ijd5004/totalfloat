@@ -41,7 +41,7 @@ On Windows, if Claude Desktop can't start `totalfloat`, give the full path to `t
 
 ### Other clients
 
-Point the client at the command `totalfloat mcp` with the stdio transport. It takes no arguments or environment variables.
+Point the client at the command `totalfloat mcp` with the stdio transport. It takes no arguments. On a computer with no browser, set the environment variable `TOTALFLOAT_NO_BROWSER` to any value, and `open_app` gives the sign-in link in its answer instead of opening a browser.
 
 ## Tools
 
@@ -68,6 +68,7 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | `variance` | Measures a handle against a baseline handle: the finish and milestone variance, the largest slips and float losses, and critical path changes. `format` `markdown` or `html` returns the report as a document instead of JSON |
 | `export` | Writes the handle's file to a new path. An existing file is never replaced |
 | `close` | Ends a handle. Results that weren't exported are lost |
+| `open_app` | Opens [the local app](guide/serve.md) in the person's browser on an XER file or a history store, for the person to see the schedule's table and Gantt chart. See [Showing the schedule](#showing-the-schedule) |
 
 `query` always reports the `total` and returns a page: 50 rows by default, at most 200. Use `offset` for more, and `columns` to keep rows small. An unknown argument is an error, so a misspelled filter can't return everything.
 
@@ -78,6 +79,20 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 Values come from the file until you call `schedule`, then from the calculation. The source file never changes.
 
 A call that fails returns a result marked as an error, holding a `totalfloat.error/1` document with a `code`, a `message` and a `hint` on what to try next. Arguments that don't fit a tool's schema, such as a status that doesn't exist, are also errors, but carry a plain message from the MCP library instead.
+
+## Showing the schedule
+
+`open_app` with `{"path": "C:\\Schedules\\plant.tfdb"}` starts the [local app](guide/serve.md) inside the running `totalfloat mcp` and opens the default browser on it. It takes the same paths as `open`, and refuses one it can't read with the same error code.
+
+- An XER file is shown read-only. To edit it in the app, call `history_init` on it to make a history store, then `open_app` on the store.
+- A store's branch can be edited in the app, and each edit is recorded in its history. An edit an agent records on the store through MCP appears in the open page within a second or so, without a reload.
+- The app reads the file or store from disk. Edits kept only on a handle aren't in it: `export` them first, or record them on a store.
+- Calling `open_app` on the same path again opens the browser on the app already running. A file that changed on disk since is read again, in a new app.
+- The app stops when the client disconnects, such as when Claude Desktop closes.
+
+The app has the same protections as `serve`: it listens on `127.0.0.1` only, at any free port, with a new sign-in secret each time it starts. The sign-in link works like a password, and an agent's chat goes to its provider, so the answer leaves the link out. If the browser can't be opened, the answer gives the link and says why, because the person needs it then.
+
+The answer gives `opened`, `read_only`, `already_open`, `browser_opened`, `link` when the browser couldn't be opened, and `message`, a sentence to pass on to the person.
 
 ## Example: what drives the project finish?
 

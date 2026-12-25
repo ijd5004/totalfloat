@@ -223,7 +223,7 @@
           ]
         },
         "field": {
-          "description": "Which of the activity's dates this step is, such as `early_finish`.",
+          "description": "Which of the activity's dates this step is, such as `early_finish`;\n`actual_start` or `actual_finish` for a date the activity's progress\nrecords, and `other` for a date with no name here.",
           "type": "string"
         },
         "hours_per_day": {
