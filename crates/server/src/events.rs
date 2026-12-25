@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt as _};
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use crate::{ServerError, Shell};
@@ -19,7 +19,7 @@ pub const EVENTS_PATH: &str = "/api/1/events";
 pub const RESYNC: &str = "resync";
 
 /// How often an idle stream sends a comment, so proxies and browsers keep it.
-const KEEP_ALIVE: Duration = Duration::from_secs(15);
+pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 /// One event: a kind, which becomes the SSE event name, and its data.
 #[derive(Clone, Debug)]
@@ -81,7 +81,9 @@ impl Events {
 }
 
 /// `GET /api/1/events`: the channel as server-sent events, until the page goes
-/// or the server stops.
+/// or the server stops. It opens with an empty comment, because some
+/// browsers count a stream as open only when its first bytes arrive, and the
+/// first event or keep-alive could be [`KEEP_ALIVE`] away.
 pub(crate) async fn stream(
     State(shell): State<Arc<Shell>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
@@ -104,5 +106,6 @@ pub(crate) async fn stream(
             };
             Some((Ok(event), (receiver, stop)))
         });
-    Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
+    let opened = futures_util::stream::once(async { Ok(Event::default().comment("")) });
+    Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
 }
