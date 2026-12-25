@@ -3258,6 +3258,30 @@ fn an_edit_settles_on_every_corpus_file_that_schedules() {
             continue;
         }
         edited += 1;
+        // A dry run with the checks, calculated directly with its reports
+        // and checks worked out side by side, reports what writing the
+        // edit reports, field for field.
+        let checked = |more: &[&str]| -> serde_json::Value {
+            let mut args = vec![
+                "edit",
+                name,
+                "--project",
+                &project,
+                "--duration",
+                &duration,
+                "--check",
+                "--json",
+            ];
+            args.extend(more);
+            let (_, stdout, stderr) = run(&args);
+            let doc: serde_json::Value = serde_json::from_str(&stdout)
+                .unwrap_or_else(|_| panic!("{name}: {stdout}{stderr}"));
+            doc["projects"].clone()
+        };
+        let checked_output = directory.path().join(format!("{index}-checked.xer"));
+        let written = checked(&["-o", checked_output.to_str().unwrap()]);
+        assert_eq!(checked(&["--dry-run"]), written, "{name}");
+        let _ = std::fs::remove_file(&checked_output);
         let (status, stdout, _) = run(&[
             "schedule",
             output.to_str().unwrap(),

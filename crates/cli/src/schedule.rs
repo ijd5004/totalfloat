@@ -1447,6 +1447,41 @@ mod tests {
 
     use super::*;
 
+    /// A dry run's reports, worked out apart from its calculation, are the
+    /// ones the calculation gives with them, field for field, for each
+    /// project alone and for both together; and leaving them out changes
+    /// none of the calculated schedules.
+    #[test]
+    fn reports_worked_out_apart_are_the_calculation_s_own() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/xer/two-projects.xer");
+        let loaded = Loaded::new(crate::error::read_xer(&path).unwrap());
+        let mut edited = loaded.schedules.clone();
+        // Every project's first activity a day longer, so each one changes.
+        for schedule in &mut edited {
+            let a = schedule.activities.values_mut().next().unwrap();
+            a.remaining_duration = Minutes(a.remaining_duration.get() + 480);
+            a.original_duration = Minutes(a.original_duration.get() + 480);
+        }
+        let file = (&loaded.raw, edited.as_slice(), &loaded.diagnostics);
+        let ids: Vec<u64> = edited.iter().map(|s| s.project.id.0).collect();
+        assert_eq!(ids.len(), 2);
+        let overrides = Overrides::default();
+        for scope in [None, Some(ids[0]), Some(ids[1])] {
+            let full = calculate_with(file, (scope, None), &overrides, None).unwrap();
+            let bare = calculate(file, (scope, None), &overrides, None, false).unwrap();
+            assert!(bare.reports.is_empty());
+            assert_eq!(bare.edited, full.edited, "{scope:?}");
+            let apart = reports_of(&edited, &bare.edited, &bare.kept);
+            assert!(!apart.is_empty(), "{scope:?}");
+            assert_eq!(
+                serde_json::to_value(&apart).unwrap(),
+                serde_json::to_value(&full.reports).unwrap(),
+                "{scope:?}"
+            );
+        }
+    }
+
     /// Float reads in hundredths of an hour, so every whole minute reads
     /// differently, and a changed result can be counted without writing it
     /// out.
