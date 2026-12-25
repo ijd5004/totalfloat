@@ -28,12 +28,15 @@ To verify build provenance for a download, run
 gh attestation verify totalfloat-x86_64-unknown-linux-gnu.tar.gz --repo ijd5004/totalfloat
 ```
 
-To verify the SBOM attestations for both archives, run
+To verify the SBOM attestations for both archives and the Claude Desktop extension, run
 
 ```sh
 gh attestation verify totalfloat-x86_64-unknown-linux-gnu.tar.gz --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
 gh attestation verify totalfloat-x86_64-pc-windows-msvc.zip --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
+gh attestation verify totalfloat-x86_64-pc-windows-msvc.mcpb --repo ijd5004/totalfloat --predicate-type https://cyclonedx.org/bom
 ```
+
+The extension bundles the same `totalfloat.exe` as the zip, so both carry the Windows SBOM.
 
 ## Checking a download
 
@@ -47,7 +50,7 @@ On Windows, see [the install guide](guide/install.md#windows).
 
 Choose an unused pre-release tag that matches the workspace version. For example, use `v0.5.1-pr.41` when the root `Cargo.toml` says `0.5.1`. Pushing the tag publishes a pre-release.
 
-Download the artifacts from that pre-release and verify both names of each archive with the commands above. After checking the results, delete the practice release and its remote tag. Substitute the tag you used.
+Download the artifacts from that pre-release and verify both names of each archive and of the extension with the commands above. Copies with the same bytes share a digest, so check that the verified subject list names each file. After checking the results, delete the practice release and its remote tag. Substitute the tag you used.
 
 ```sh
 gh release delete v0.5.1-pr.41 --yes --cleanup-tag
