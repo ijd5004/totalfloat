@@ -1,5 +1,5 @@
 //! Work done on another thread so an answer comes sooner: two independent
-//! parts of it at once, and large values dropped after it has gone.
+//! parts of it at once, and large values freed beside it.
 
 /// `aside()` on a thread of its own while `here()` runs on this one, or
 /// after it when no thread can be had. The two must not depend on each

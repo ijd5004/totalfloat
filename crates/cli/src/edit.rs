@@ -3119,10 +3119,12 @@ fn measured(
         .iter()
         .map(|now| {
             let was = before.iter().find(|s| s.project.id == now.project.id)?;
-            let (checks, comparison) = aside::beside(
-                || check.then(|| checks_moved((was, before, assessed), (now, after, kept))),
-                || compare(was, now),
-            );
+            let (checks, comparison) = if check {
+                let checks = || Some(checks_moved((was, before, assessed), (now, after, kept)));
+                aside::beside(checks, || compare(was, now))
+            } else {
+                (None, compare(was, now))
+            };
             Some(Measured { checks, comparison })
         })
         .collect()
@@ -4025,7 +4027,7 @@ fn calculated_impacts(
         critical_before,
         checking,
     );
-    // Freeing them waits until the answer has gone.
+    // Freed on another thread, so freeing them doesn't hold up the answer.
     aside::drop_later((changed, calculated));
     Ok((projects, after, raw, found))
 }

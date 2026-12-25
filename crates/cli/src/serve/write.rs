@@ -399,7 +399,7 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
             (asked, body.dry_run),
         )
     })?;
-    // The edited file isn't needed here: freeing it waits until the answer has gone.
+    // The edited file isn't needed here; it's freed on another thread.
     crate::aside::drop_later(raw);
     let after = calculation
         .zip(report.recorded())
