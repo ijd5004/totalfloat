@@ -702,11 +702,7 @@ fn new_row_defaults_are_what_corpus_rows_hold() {
             files.push(path);
         }
     }
-    assert_ne!(
-        files.len(),
-        0,
-        "no real XER exports in the corpus manifest"
-    );
+    assert_ne!(files.len(), 0, "no real XER exports in the corpus manifest");
     let tables = ["TASK", "TASKRSRC", "PROJWBS", "RSRC", "ROLES"];
     let mut held: BTreeMap<(&str, &str), BTreeMap<String, usize>> = BTreeMap::new();
     for file in files {
