@@ -23,6 +23,9 @@ impl totalfloat_server::Assets for Ui {
     }
 }
 
+/// Whether this binary has the built app.
+pub const BUILT: bool = cfg!(totalfloat_ui);
+
 /// `server` with the built app, if this binary has one.
 pub fn with_ui(server: Server) -> Server {
     #[cfg(totalfloat_ui)]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
+
 ## v0.5.1
 
 ### Added

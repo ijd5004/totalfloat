@@ -2199,3 +2199,43 @@ mod after_an_edit {
         recorded(&store, moved, true).await;
     }
 }
+
+#[test]
+fn a_background_app_stops_while_a_request_stalls() {
+    use std::io::{Read, Write};
+    let fixture = root().join("fixtures/xer/batches/001/rel-fs-positive.xer");
+    let mut app = super::Background::start(&fixture).unwrap();
+    let url = app.url().to_owned();
+    let rest = url.strip_prefix("http://").unwrap();
+    let (authority, token) = rest.split_once("/?token=").unwrap();
+    let mut sign_in = std::net::TcpStream::connect(authority).unwrap();
+    write!(
+        sign_in,
+        "GET /?token={token} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    sign_in.read_to_string(&mut answer).unwrap();
+    let cookie = answer
+        .lines()
+        .find_map(|line| line.strip_prefix("set-cookie: "))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    // A request whose body never comes keeps its handler waiting.
+    let mut stalled = std::net::TcpStream::connect(authority).unwrap();
+    write!(
+        stalled,
+        "POST /api/1/edit HTTP/1.1\r\nHost: {authority}\r\nCookie: {cookie}\r\nx-totalfloat-session: {token}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{"
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        app.stop(std::time::Duration::from_secs(10)),
+        "the app kept running"
+    );
+    assert!(std::net::TcpStream::connect(authority).is_err());
+    drop(stalled);
+}
