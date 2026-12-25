@@ -29,7 +29,7 @@ This program will not transfer any information to other networked systems unless
 - The MCP server talks to the agent that started it over standard input and output.
 - The install commands download TotalFloat from GitHub when you run them. Downloads from GitHub are covered by [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
-When an AI agent such as Claude uses TotalFloat, the schedule details TotalFloat gives the agent go to the model the agent runs on. If that model is hosted, its provider receives them under the provider's privacy policy, such as [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy) for Claude.
+When an AI agent such as Claude uses TotalFloat, the agent may send the schedule details TotalFloat gives it to the model it runs on. If that model is hosted, its provider receives them under the provider's privacy policy, or under your organization's agreement with the provider. For Claude, [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy) covers individual accounts, and a business account's agreement with Anthropic covers that account.
 
 ## Check a download today
 
