@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "totalfloat",
   "display_name": "TotalFloat",
-  "description": "Ask about a project schedule: open Primavera P6 files, calculate dates, float and the critical path, and find out why any date is what it is.",
-  "long_description": "TotalFloat opens a Primavera P6 `.xer` file, or imports a Microsoft Project `.xml` file, and calculates its dates, float and critical path with its own engine and written rules. Give Claude the file's full path, such as `C:\\Schedules\\plant.xer`, and ask in plain words.\n\nTotalFloat runs on your computer and makes no network calls. What it tells Claude about a schedule, such as activity names and dates, becomes part of your chat. Your original file never changes: edits go to a new file.\n\nTotalFloat's dates can differ from P6's. Read the [limitations](https://ijd5004.github.io/totalfloat/guide/limitations.html) before you rely on them.",
+  "description": "Ask about a project schedule: open Primavera P6 files, calculate dates, float and the critical path, find out why any date is what it is, and see the schedule in your browser.",
+  "long_description": "TotalFloat opens a Primavera P6 `.xer` file, or imports a Microsoft Project `.xml` file, and calculates its dates, float and critical path with its own engine and written rules. Give Claude the file's full path, such as `C:\\Schedules\\plant.xer`, and ask in plain words. Ask Claude to show you the schedule, and TotalFloat opens it in your browser, with a table of activities and a Gantt chart. The app closes when Claude Desktop closes.\n\nTotalFloat runs on your computer and makes no network calls. What it tells Claude about a schedule, such as activity names and dates, becomes part of your chat. Your original file never changes: edits go to a new file.\n\nTotalFloat's dates can differ from P6's. Read the [limitations](https://ijd5004.github.io/totalfloat/guide/limitations.html) before you rely on them.",
   "author": {
     "name": "TotalFloat contributors",
     "url": "https://github.com/ijd5004/totalfloat"

@@ -125,7 +125,9 @@ pub(crate) struct Milestone {
     pub(crate) total_float_hours: Option<f64>,
     #[serde(skip)]
     name: Option<String>,
-    #[serde(skip)]
+    /// The milestone is completed or has an actual finish, or it is a start
+    /// milestone with an actual start. False when the point has no
+    /// milestone with this Activity ID.
     achieved: bool,
 }
 

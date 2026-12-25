@@ -40,6 +40,10 @@ toml.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
 
+# build.rs runs on the host, including when cross-compiling for Windows.
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [dev-dependencies]
 proptest.workspace = true
 tower.workspace = true

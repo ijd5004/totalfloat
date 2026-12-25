@@ -8,6 +8,7 @@ use totalfloat_model::{
     ResourceId, Schedule,
 };
 
+use crate::cpm::other_date;
 use crate::{CalendarWarning, DateField, DateProvenance, ScheduleResult};
 
 /// Steps shown at each end of a rendered chain before the middle is summarized.
@@ -18,11 +19,13 @@ pub const RENDERED_ENDS: usize = 4;
 pub struct ExplainStep {
     /// The activity.
     pub activity: ActivityId,
-    /// Its code, if it's in this project.
+    /// Its code, in this project or in another project calculated with
+    /// it. `None` for an activity in a project that wasn't given.
     pub code: Option<String>,
     /// Which of its dates.
     pub field: DateField,
-    /// The date's value.
+    /// The date's value. For another project's activity, the date a link
+    /// read from it (TF-030), where the stored file gives it.
     pub date: Option<DateTime>,
     /// What controlled it. `None` for a date outside this project.
     pub provenance: Option<DateProvenance>,
@@ -47,6 +50,9 @@ struct Names {
     activities: BTreeMap<ActivityId, String>,
     resources: BTreeMap<ResourceId, String>,
     calendars: BTreeMap<CalendarId, String>,
+    /// The project of each step's activity that's in another project, by
+    /// its short name.
+    projects: BTreeMap<ActivityId, String>,
 }
 
 impl Names {
@@ -99,6 +105,18 @@ impl Names {
             }
         };
         for step in steps {
+            // A chain ends at a link to another project's activity (TF-030,
+            // item 10), which is named by its project and code.
+            if !schedule.activities.contains_key(&step.activity)
+                && let Some(p) = projects
+                    .iter()
+                    .find(|p| p.activities.contains_key(&step.activity))
+            {
+                activity(&mut names, step.activity);
+                names
+                    .projects
+                    .insert(step.activity, p.project.short_name.clone());
+            }
             match step.provenance.as_ref().map(DateProvenance::driver) {
                 Some(
                     DateProvenance::ResourceLimit {
@@ -203,15 +221,31 @@ pub fn explain_with_projects(
     let steps = result
         .driving_chain(activity, field)
         .into_iter()
-        .map(|link| ExplainStep {
-            activity: link.activity,
-            code: schedule
-                .activities
-                .get(&link.activity)
-                .map(|a| a.code.clone()),
-            field: link.field,
-            date: link.date,
-            provenance: link.provenance.cloned(),
+        .map(|link| {
+            // Another project's activity is outside the result: its code and
+            // the date the link read come from that project.
+            let other = || {
+                projects
+                    .iter()
+                    .filter(|p| p.project.id != schedule.project.id)
+                    .find_map(|p| p.activities.get(&link.activity))
+            };
+            let (code, date) = match schedule.activities.get(&link.activity) {
+                Some(a) => (Some(a.code.clone()), link.date),
+                None => other().map_or((None, link.date), |a| {
+                    (
+                        Some(a.code.clone()),
+                        link.date.or_else(|| other_date(a, link.field)),
+                    )
+                }),
+            };
+            ExplainStep {
+                activity: link.activity,
+                code,
+                field: link.field,
+                date,
+                provenance: link.provenance.cloned(),
+            }
         })
         .collect::<Vec<_>>();
     let warnings: Vec<CalendarWarning> =
@@ -282,12 +316,15 @@ impl Explanation {
     }
 }
 
-/// An activity's code, or a plain statement that it isn't in this project.
-fn name(step: &ExplainStep) -> String {
-    step.code.as_deref().map_or_else(
-        || format!("activity {} (outside this project)", step.activity.0),
-        str::to_owned,
-    )
+/// An activity's code, `PROJECT: CODE` for another project's, or a plain
+/// statement that it's in a project that wasn't given.
+fn name(step: &ExplainStep, names: &Names) -> String {
+    names
+        .activities
+        .get(&step.activity)
+        .or(step.code.as_ref())
+        .cloned()
+        .unwrap_or_else(|| format!("activity {} in another project", step.activity.0))
 }
 
 /// A calendar warning in plain words (TF-043, item 16).
@@ -313,15 +350,29 @@ fn listed(names: &[String]) -> String {
 }
 
 fn line(step: &ExplainStep, next: Option<&ExplainStep>, names: &Names) -> String {
-    let who = name(step);
+    let who = name(step, names);
+    let field = field_name(step.field);
+    let Some(why) = &step.provenance else {
+        // The end of a link to another project, where the trace stops
+        // (TF-030, item 10).
+        let at = names.projects.get(&step.activity).map_or_else(
+            || "in a project that wasn't opened with this one".to_owned(),
+            |project| format!("as project {project} gives it"),
+        );
+        return match step.date {
+            Some(date) => {
+                format!("{who} {field} {date}: {at}; the trace ends at the link to another project")
+            }
+            None => format!(
+                "{who} {field}: {at}, which doesn't record this date; the trace ends at the \
+                 link to another project"
+            ),
+        };
+    };
     let when = step
         .date
         .map_or_else(|| "no date".to_owned(), |date| date.to_string());
-    let why = step.provenance.as_ref().map_or_else(
-        || "not recorded here".to_owned(),
-        |why| reason(why, next, names),
-    );
-    format!("{who} {} {when}: {why}", field_name(step.field))
+    format!("{who} {field} {when}: {}", reason(why, next, names))
 }
 
 fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names) -> String {
@@ -343,7 +394,7 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
                     calendar_name(*lag_calendar)
                 )
             };
-            let from = next.map_or_else(|| format!("activity {}", from.0), name);
+            let from = next.map_or_else(|| format!("activity {}", from.0), |n| name(n, names));
             format!(
                 "{}{lag} from {from} {}",
                 kind_name(*kind),
@@ -457,7 +508,7 @@ fn link_reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &
     } else {
         format!(" with {} lag", hours(*lag))
     };
-    let from = next.map_or_else(|| names.activity(*from), name);
+    let from = next.map_or_else(|| names.activity(*from), |n| name(n, names));
     format!(
         "resource link{lag}: it hands resource {} on to {from}, by its {}",
         names.resource(*resource),

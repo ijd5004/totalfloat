@@ -2128,6 +2128,141 @@ fn a_built_schedule_calculates_settles_and_is_checked() {
     assert_eq!(outcome("dcma-12-critical-path-test"), "pass");
 }
 
+/// A new schedule of M1, thirty one-day activities A01 to A30 and M2, in a
+/// chain, written to `out.xer` in `directory`.
+fn a_chain_of_thirty(directory: &std::path::Path) -> String {
+    let mut edits = vec![
+        serde_json::json!({"op": "add_activity", "code": "M1", "name": "Start",
+        "wbs": "PLANT", "activity_type": "start-milestone"}),
+    ];
+    let codes: Vec<String> = (1..=30).map(|n| format!("A{n:02}")).collect();
+    for code in &codes {
+        edits.push(
+            serde_json::json!({"op": "add_activity", "code": code, "name": "Work",
+            "wbs": "PLANT", "duration": "1d"}),
+        );
+    }
+    edits.push(
+        serde_json::json!({"op": "add_activity", "code": "M2", "name": "Finish",
+        "wbs": "PLANT", "activity_type": "finish-milestone"}),
+    );
+    let chain: Vec<&str> = std::iter::once("M1")
+        .chain(codes.iter().map(String::as_str))
+        .chain(std::iter::once("M2"))
+        .collect();
+    for pair in chain.windows(2) {
+        edits.push(
+            serde_json::json!({"op": "add_link", "predecessor": pair[0], "successor": pair[1]}),
+        );
+    }
+    let file = directory.join("edits.json");
+    std::fs::write(&file, serde_json::Value::from(edits).to_string()).unwrap();
+    let output = directory.join("out.xer");
+    let saved = output.to_str().unwrap().to_owned();
+    let mut args = new_args(&saved);
+    args.extend(["--edits", file.to_str().unwrap()]);
+    let (code, stdout, stderr) = run(&args);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    saved
+}
+
+/// The lowest total float `query` gives an unfinished activity of `file`.
+fn lowest_queried(file: &str) -> f64 {
+    let (code, stdout, stderr) = run(&[
+        "query",
+        file,
+        "--columns",
+        "code,status,total_float_hours",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    doc["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["status"] != "completed")
+        .filter_map(|row| row["total_float_hours"].as_f64())
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn an_edit_gives_the_lowest_float_it_leaves_when_more_floats_change_than_it_lists() {
+    let directory = tempfile::tempdir().unwrap();
+    let saved = a_chain_of_thirty(directory.path());
+    // Five working days before the calculated finish: every float in the
+    // chain goes to -5 days.
+    let edit = |output: Option<&str>| {
+        let mut args = vec![
+            "edit",
+            saved.as_str(),
+            "--constraint",
+            "M2=finish-on-or-before@2026-04-03 17:00",
+            "--json",
+        ];
+        if let Some(output) = output {
+            args.extend(["-o", output]);
+        }
+        let (code, stdout, stderr) = run(&args);
+        assert_eq!(code, Some(0), "{stdout}{stderr}");
+        serde_json::from_str::<serde_json::Value>(&stdout).unwrap()
+    };
+    let doc = edit(None);
+    let project = &doc["projects"][0];
+    assert!(
+        project["changed_dates_or_float"].as_u64().unwrap() > 25,
+        "{project}"
+    );
+    assert_eq!(
+        project["changes"]["activities"].as_array().unwrap().len(),
+        25
+    );
+    assert_eq!(project["previous_lowest_float"]["hours"], 0.0, "{project}");
+    assert_eq!(project["lowest_float"]["hours"], -40.0, "{project}");
+    // The first by task_id of those that share it.
+    assert_eq!(project["lowest_float"]["activity"], "M1", "{project}");
+    assert_eq!(project["lowest_float"]["hours_per_day"], 8.0, "{project}");
+    // As the file written with the edit gives it.
+    let written = directory.path().join("constrained.xer");
+    edit(Some(written.to_str().unwrap()));
+    assert_eq!(lowest_queried(written.to_str().unwrap()), -40.0);
+}
+
+#[test]
+fn an_edit_that_adds_an_activity_gives_the_lowest_float_with_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let saved = a_chain_of_thirty(directory.path());
+    let edits = directory.path().join("add.json");
+    std::fs::write(
+        &edits,
+        r#"[
+            {"op": "add_activity", "code": "X1", "name": "Long lead", "wbs": "PLANT", "duration": "10d"},
+            {"op": "add_link", "predecessor": "X1", "successor": "M2"}
+        ]"#,
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run(&[
+        "edit",
+        &saved,
+        "--edits",
+        edits.to_str().unwrap(),
+        "--constraint",
+        "X1=finish-on-or-before@2026-03-06 17:00",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let project = &doc["projects"][0];
+    assert_eq!(project["added"], serde_json::json!(["X1"]), "{project}");
+    assert_eq!(project["previous_lowest_float"]["hours"], 0.0, "{project}");
+    // Ten days of work to finish in five.
+    assert_eq!(
+        project["lowest_float"],
+        serde_json::json!({"hours": -40.0, "activity": "X1", "hours_per_day": 8.0}),
+        "{project}"
+    );
+}
+
 #[test]
 fn the_same_inputs_make_the_same_file() {
     let directory = tempfile::tempdir().unwrap();
@@ -4001,6 +4136,18 @@ fn explain_stops_at_another_project() {
     let (_, json, _) = run(&["explain", &file, "B1", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(doc["chains"][0]["origin"], serde_json::Value::Null);
+    // The activity at the other end, by its code, and the date the link read.
+    let end = &doc["chains"][0]["steps"][1];
+    assert_eq!(end["activity"], 101);
+    assert_eq!(end["code"], "A1");
+    assert_eq!(end["date"], "2026-03-02 08:00");
+    assert!(!stdout.contains("no date"), "{stdout}");
+    // A1 has started, so the link read its actual start, and both the step
+    // and the cause before it say so (#221).
+    assert_eq!(end["field"], "actual_start", "{end}");
+    let first = &doc["chains"][0]["steps"][0];
+    assert_eq!(first["cause"]["from"], 101, "{first}");
+    assert_eq!(first["cause"]["from_field"], "actual_start", "{first}");
 }
 
 #[test]
@@ -6214,6 +6361,9 @@ fn trend_orders_files_and_reads_actual_milestones_and_stored_float() {
     assert_eq!(points[2]["source"], third);
     assert_eq!(points[1]["milestones"][0]["date"], "2026-01-14 17:00");
     assert_eq!(points[2]["milestones"][0]["date"], "2026-01-14 17:00");
+    assert_eq!(points[0]["milestones"][0]["achieved"], false);
+    assert_eq!(points[1]["milestones"][0]["achieved"], true);
+    assert_eq!(points[2]["milestones"][0]["achieved"], true);
     let date = |p: &serde_json::Value| {
         p["finish"]
             .as_str()

@@ -61,6 +61,23 @@ fn check(
     Ok(())
 }
 
+/// The date a link reads from `activity` in another project, for the date
+/// `field` it names (TF-030): its actual dates, and its stored early and late
+/// dates. Started work keeps what's left of it in its remaining late dates.
+/// `None` for a date the stored file doesn't give, such as a leveled one.
+pub(crate) fn other_date(activity: &Activity, field: DateField) -> Option<DateTime> {
+    let stored = &activity.stored;
+    match field {
+        DateField::ActualStart => activity.actual_start,
+        DateField::ActualFinish => activity.actual_finish,
+        DateField::EarlyStart => stored.early_start,
+        DateField::EarlyFinish => stored.early_finish,
+        DateField::LateStart => stored.remaining_late_start.or(stored.late_start),
+        DateField::LateFinish => stored.remaining_late_finish.or(stored.late_finish),
+        _ => None,
+    }
+}
+
 /// Finds the other end of each link. A link whose other end isn't loaded is
 /// dropped if an external date stands in for it, and refused otherwise.
 pub(super) fn other_ends<'a>(
@@ -150,16 +167,16 @@ impl Context<'_> {
     /// The date on the other end of a link into this project, and which date it
     /// is. Work that has happened counts from its actual date.
     fn other_early(pred: &Activity, finish: bool) -> Result<(DateTime, DateField), EngineError> {
-        let (date, field) = if let Some(actual) = pred.actual_finish.filter(|_| finish) {
-            (Some(actual), DateField::ActualFinish)
+        let field = if finish && pred.actual_finish.is_some() {
+            DateField::ActualFinish
         } else if finish {
-            (pred.stored.early_finish, DateField::EarlyFinish)
-        } else if let Some(actual) = pred.actual_start {
-            (Some(actual), DateField::ActualStart)
+            DateField::EarlyFinish
+        } else if pred.actual_start.is_some() {
+            DateField::ActualStart
         } else {
-            (pred.stored.early_start, DateField::EarlyStart)
+            DateField::EarlyStart
         };
-        let date = date.ok_or(EngineError::Unsupported(
+        let date = other_date(pred, field).ok_or(EngineError::Unsupported(
             "linked activity in another project has no stored dates",
         ))?;
         Ok((date, field))
@@ -198,19 +215,12 @@ impl Context<'_> {
     /// The date on the other end of a link out of this project. Started work
     /// stores what's left of it in its remaining late dates.
     fn other_late(succ: &Activity, finish: bool) -> Result<(DateTime, DateField), EngineError> {
-        let stored = &succ.stored;
-        let (date, field) = if finish {
-            (
-                stored.remaining_late_finish.or(stored.late_finish),
-                DateField::LateFinish,
-            )
+        let field = if finish {
+            DateField::LateFinish
         } else {
-            (
-                stored.remaining_late_start.or(stored.late_start),
-                DateField::LateStart,
-            )
+            DateField::LateStart
         };
-        let date = date.ok_or(EngineError::Unsupported(
+        let date = other_date(succ, field).ok_or(EngineError::Unsupported(
             "linked activity in another project has no stored dates",
         ))?;
         Ok((date, field))

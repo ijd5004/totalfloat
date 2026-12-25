@@ -22,6 +22,8 @@ totalfloat edit plant.xer --duration A1=15d -o plant-longer.xer
 
 The report compares against your file calculated as it stands, so old results in the file don't count as the edit's effect. If a critical date moves, it says which milestones moved, what became critical or stopped being critical, and anything `diff` would flag.
 
+With `--json`, each project in the report (`totalfloat.edit/1`) also gives `previous_lowest_float` and `lowest_float`. Each is the lowest total float among the project's unfinished activities, before and after the edits, in hours, with the activity that has it and that activity's hours per day. They cover every unfinished activity, including any the edits add. The list of changed activities stops at 25.
+
 Every edit applies or none do. A refused edit says why and what to try, and every refused edit in the run is listed at once, each with the flag it came from (or `edits.json item 3`, or a status table's `line 4`), so one correction fixes them all. An edit that needed one refused earlier says so, rather than giving a second, unrelated reason. When a name is close to one the file holds, the hint asks `did you mean A1010?`. With `--json`, the error document (`totalfloat.error/1`, in `docs/schemas/`) lists them under `problems`; one refusal keeps its own code, and several have the code `edits-refused`. If the engine refuses the file as it stands, an edit that repairs it still runs, and a warning says the comparison is with the file's stored dates.
 
 ## Apply what can be applied

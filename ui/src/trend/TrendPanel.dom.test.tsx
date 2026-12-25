@@ -115,6 +115,27 @@ describe("the Trend view", () => {
     expect(memory.milestones).toEqual(["M1", "M2"]);
   });
 
+  it("ends an achieved milestone's line at an achieved mark and keeps its dates in the table", async () => {
+    const report = threeUpdates();
+    for (const point of report.projects[0]?.points.slice(1) ?? []) {
+      const m1 = point.milestones[0];
+      if (m1) m1.achieved = true;
+    }
+    await trend(report, { location: null, milestones: ["M1"] });
+    const chart = screen.getByRole("img", { name: "Forecast finish and milestones at each data date" });
+    // Three finish dots, and M1's two: the second is the achieved mark.
+    expect(chart.querySelectorAll("circle")).toHaveLength(5);
+    const marks = chart.querySelectorAll("circle.trend-dot-achieved");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.getAttribute("r")).toBe("5");
+    expect(marks[0]?.textContent).toBe("M1: achieved 2026-01-21 17:00 at data date 2026-01-12 08:00");
+    expect(rows().map((row) => row.querySelectorAll("td")[6]?.textContent)).toEqual([
+      "2026-01-20 17:00",
+      "2026-01-21 17:00",
+      "2026-01-21 17:00",
+    ]);
+  });
+
   it("starts with the milestones in its memory, as a layout sets them", async () => {
     const { asked } = await trend(threeUpdates(), { location: null, milestones: ["M1"] });
     expect(asked).toEqual(["/api/1/trend?milestone=M1"]);

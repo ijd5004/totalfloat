@@ -2,6 +2,10 @@
   "$defs": {
     "Milestone": {
       "properties": {
+        "achieved": {
+          "description": "The milestone is completed or has an actual finish, or it is a start\nmilestone with an actual start. False when the point has no\nmilestone with this Activity ID.",
+          "type": "boolean"
+        },
         "code": {
           "type": "string"
         },
@@ -20,7 +24,8 @@
         }
       },
       "required": [
-        "code"
+        "code",
+        "achieved"
       ],
       "type": "object"
     },

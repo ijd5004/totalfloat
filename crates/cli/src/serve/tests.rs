@@ -211,14 +211,80 @@ fn a_link_from_another_project_that_sets_a_date_is_driving() {
         .as_str()
         .unwrap()
         .to_owned();
+    // The link from A1, task_id 101 in project SYN1, named by its project and
+    // code, and the date it read from A1 (#202).
     assert!(
-        first.contains("SS with 80h lag") && first.contains("101"),
+        first.contains("SS with 80h lag") && first.contains("from SYN1: A1"),
         "{first}"
     );
+    let end = &explained["chains"][0]["steps"][1];
+    assert_eq!(end["activity"], 101, "{end}");
+    assert_eq!(end["code"], "A1", "{end}");
+    assert!(end["date"].is_string(), "{end}");
     let links: Value = serde_json::from_slice(&view.links().unwrap()).unwrap();
     let ids = links["id"].as_array().unwrap();
     let at = ids.iter().position(|id| id == 1002).unwrap();
     assert_eq!(links["driving"][at], true, "{links}");
+}
+
+/// `drives_finish` marks the activities on the chains `explain` gives back
+/// from each activity finishing at the project's finish, and no others.
+#[test]
+fn drives_finish_marks_the_chains_explain_gives_back_from_the_finish() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("leveling.xer");
+    std::fs::copy(root().join("fixtures/xer/leveling.xer"), &file).unwrap();
+    let init = crate::history::Action::Init {
+        file,
+        store: None,
+        message: Some("Start".to_owned()),
+        author: Some("Pat".to_owned()),
+        json: true,
+    };
+    let (done, _) = crate::output::captured(|| crate::history::run(&init));
+    done.unwrap();
+    let view = super::view::View::open(&directory.path().join("leveling.tfdb")).unwrap();
+    let rows: Value = serde_json::from_slice(&view.rows().unwrap()).unwrap();
+    let codes = rows["code"].as_array().unwrap();
+    let finish = rows["early_finish"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .max()
+        .unwrap()
+        .to_owned();
+    let mut on_chain = std::collections::BTreeSet::new();
+    for (n, code) in codes.iter().enumerate() {
+        if rows["early_finish"][n] != finish.as_str() {
+            continue;
+        }
+        let (explained, _) = crate::explain::report(
+            "leveling.xer",
+            &view.loaded,
+            code.as_str().unwrap(),
+            (Some(crate::explain::Field::EarlyFinish), None),
+            totalfloat_model::Leveling::Off,
+        )
+        .unwrap();
+        let explained = serde_json::to_value(&explained).unwrap();
+        for step in explained["chains"][0]["steps"].as_array().unwrap() {
+            on_chain.insert(step["activity"].as_u64().unwrap());
+        }
+    }
+    let marked: std::collections::BTreeSet<u64> = rows["id"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| rows["drives_finish"][*n] == true)
+        .map(|(_, id)| id.as_u64().unwrap())
+        .collect();
+    assert_eq!(marked, on_chain);
+    // A1 has float and drives nothing to the finish.
+    let a1 = codes.iter().position(|c| c == "A1").unwrap();
+    assert_eq!(rows["drives_finish"][a1], false);
+    assert!(marked.len() > 1 && marked.len() < codes.len(), "{marked:?}");
 }
 
 #[test]
@@ -2132,4 +2198,44 @@ mod after_an_edit {
         let moved = json!({"edits": [], "data_date": "2026-01-07 08:00"});
         recorded(&store, moved, true).await;
     }
+}
+
+#[test]
+fn a_background_app_stops_while_a_request_stalls() {
+    use std::io::{Read, Write};
+    let fixture = root().join("fixtures/xer/batches/001/rel-fs-positive.xer");
+    let mut app = super::Background::start(&fixture).unwrap();
+    let url = app.url().to_owned();
+    let rest = url.strip_prefix("http://").unwrap();
+    let (authority, token) = rest.split_once("/?token=").unwrap();
+    let mut sign_in = std::net::TcpStream::connect(authority).unwrap();
+    write!(
+        sign_in,
+        "GET /?token={token} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    sign_in.read_to_string(&mut answer).unwrap();
+    let cookie = answer
+        .lines()
+        .find_map(|line| line.strip_prefix("set-cookie: "))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    // A request whose body never comes keeps its handler waiting.
+    let mut stalled = std::net::TcpStream::connect(authority).unwrap();
+    write!(
+        stalled,
+        "POST /api/1/edit HTTP/1.1\r\nHost: {authority}\r\nCookie: {cookie}\r\nx-totalfloat-session: {token}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{"
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        app.stop(std::time::Duration::from_secs(10)),
+        "the app kept running"
+    );
+    assert!(std::net::TcpStream::connect(authority).is_err());
+    drop(stalled);
 }

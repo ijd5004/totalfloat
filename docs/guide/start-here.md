@@ -76,6 +76,7 @@ Give the file's full path, such as `C:\Schedules\plant.xer` on Windows or `/home
 - "Why does activity A2 finish when it does? Walk me back through the logic."
 - "Run the schedule quality checks and list the three problems most worth fixing."
 - "Compare C:\Schedules\update-1.xer with C:\Schedules\update-2.xer. What moved, and what's worth a look?"
+- "Show me C:\Schedules\plant.xer." Claude opens the local app in your browser, with the schedule's table of activities and its Gantt chart. A `.xer` file is shown read-only. To make changes in the app, ask Claude to start a history for the file first, then to show you the history. The app closes when Claude Desktop closes.
 
 [Using TotalFloat from an agent](../agents.md) lists everything an agent can ask TotalFloat to do, and other agents it works with.
 
@@ -83,7 +84,7 @@ Give the file's full path, such as `C:\Schedules\plant.xer` on Windows or `/home
 
 The local app shows a schedule in your web browser, with a table of activities and a Gantt chart. It runs on your own computer, and nothing leaves it.
 
-In a terminal, go to the folder that holds your schedule with `cd`, such as `cd Downloads`, then run:
+With Claude Desktop, ask Claude to show you the schedule, as above. To start it yourself, in a terminal, go to the folder that holds your schedule with `cd`, such as `cd Downloads`, then run:
 
 ```sh
 totalfloat serve plant.xer

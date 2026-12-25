@@ -244,16 +244,21 @@ function Trend({
                 {line.path && <path d={line.path} fill="none" />}
                 {line.dots.map((dot) => {
                   const open = comparable(dot.index);
+                  const classes = ["trend-dot", dot.achieved && "trend-dot-achieved", open && "trend-dot-open"];
                   return (
                     <circle
                       key={dot.index}
                       cx={dot.x}
                       cy={dot.y}
-                      r={4}
-                      className={open ? "trend-dot trend-dot-open" : "trend-dot"}
+                      r={dot.achieved ? 5 : 4}
+                      className={classes.filter(Boolean).join(" ")}
                       onClick={open ?? undefined}
                     >
-                      <title>{`${line.label}: ${dot.forecast} at data date ${dot.dataDate}`}</title>
+                      <title>
+                        {dot.achieved
+                          ? `${line.label}: achieved ${dot.forecast} at data date ${dot.dataDate}`
+                          : `${line.label}: ${dot.forecast} at data date ${dot.dataDate}`}
+                      </title>
                     </circle>
                   );
                 })}

@@ -110,6 +110,18 @@ jobs:
           curl -fsSL -c jar -b jar "$link" > page.html
           kill "$server" || true
           grep -q '<div id="root">' page.html
+      - name: Check the unpacked exe's version details
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: smoke
+        run: |
+          $exe = "totalfloat-$env:GITHUB_REF_NAME-${{ matrix.target }}/totalfloat.exe"
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription, LegalCopyright
+          $version = Get-Content -LiteralPath version.txt
+          if ($info.ProductName -cne 'TotalFloat' -or "totalfloat $($info.ProductVersion)" -cne $version -or "totalfloat $($info.FileVersion)" -cne $version) {
+            throw "Expected TotalFloat and versions matching '$version'"
+          }
       # Unpack the extension and start the command its manifest names, as Claude
       # Desktop does.
       - name: Test the Claude Desktop extension
