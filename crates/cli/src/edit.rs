@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use serde::Serialize;
 use serde_json::Value;
 use totalfloat_check::{Check, Outcome, Thresholds, assess, assess_calculated};
-use totalfloat_diff::compare;
+use totalfloat_diff::{Comparison, compare};
 use totalfloat_edit::{
     COMMAND_SCHEMAS_READ, CommandOptions, Commands, ConstraintKind, Edit, EditError,
     ExpenseAccrual, LinkType, Name, NextIds, ResourceKind, Scope, Span, SpreadPeriod, UdfFor,
@@ -24,6 +24,7 @@ use totalfloat_model::{
 };
 use totalfloat_xer::{PatchError, RawXer, patch_all};
 
+use crate::aside;
 use crate::error::{CliError, Problem, exit, parse_date, read_xer};
 use crate::history::{Asked, Head, Recorded, head_of, read_head, read_snapshot, record_edit};
 use crate::loaded::Loaded;
@@ -1632,9 +1633,11 @@ fn impact(
     calculated: ProjectReport,
     previous_critical: usize,
     (was, now): (&Schedule, &Schedule),
-    checks: Option<CheckChanges>,
+    Measured {
+        checks,
+        mut comparison,
+    }: Measured,
 ) -> Impact {
-    let mut comparison = compare(was, now);
     // `compare` looks at activities on both sides, so new and removed ones are
     // counted here.
     let critical_in = |schedule: &Schedule, code: &str| {
@@ -2904,7 +2907,7 @@ fn edited_calculated(
         let mut fresh = schedule::fresh_reusing(&patched, reach, kept)?;
         let calculation = Calculation::of_whole(&patched.schedules, &mut fresh);
         return Ok((
-            fresh.projects,
+            Reports::Made(fresh.projects),
             fresh.schedules,
             fresh.raw,
             calculation,
@@ -2912,18 +2915,28 @@ fn edited_calculated(
         ));
     }
     let (reports, after, kept) = schedule::fresh_unwritten(&patched, reach, kept)?;
-    Ok((reports, after, patched.raw, None, kept))
+    Ok((Reports::Made(reports), after, patched.raw, None, kept))
 }
 
 /// The edited file calculated: its projects' reports and schedules, the
 /// file, and the calculation kept for the view after it, if any.
 type EditCalculated = (
-    Vec<ProjectReport>,
+    Reports,
     Vec<Schedule>,
     RawXer,
     Option<Calculation>,
     schedule::Kept,
 );
+
+/// An edited file's reports, or what to work them out from.
+enum Reports {
+    /// One for each project calculated.
+    Made(Vec<ProjectReport>),
+    /// The edited schedules before they were calculated, for
+    /// [`schedule::reports_of`] to report the calculated ones against. The
+    /// reports are then worked out beside the checks and the comparison.
+    Due(Vec<Schedule>),
+}
 
 /// What calculating an edited file found about every project in it, kept so
 /// the view of the new head needn't calculate it again. Calculating a
@@ -3009,8 +3022,8 @@ fn unwritten_directly(
         .map_err(|(_, e)| not_written(&e))?;
         match calculated {
             Some(calculated) => {
-                let (reports, after, kept) = calculated?;
-                Ok((reports, after, patched, None, kept))
+                let (after, kept) = calculated?;
+                Ok((Reports::Due(mapped), after, patched, None, kept))
             }
             // The file can't hold every result, so writing them is tried.
             None => edited_calculated(patched, reach, false, kept),
@@ -3088,18 +3101,75 @@ fn progress_as_planned(
     Ok(lines)
 }
 
-/// Each calculated project's impact, measured against `before`, with its
-/// checks when asked to `check`, the before side kept in `assessed` if given.
-fn impacts(
-    (projects, after, kept): (Vec<schedule::ProjectReport>, &[Schedule], &schedule::Kept),
+/// What an impact measures of a project after the edits, besides its
+/// report: how its checks moved, when they were asked for, and how it
+/// compares with before.
+struct Measured {
+    checks: Option<CheckChanges>,
+    comparison: Comparison,
+}
+
+/// Each schedule in `after` measured against the one of the same project in
+/// `before`, with its checks when asked to `check`, the before side kept in
+/// `assessed` if given. `None` for a project `before` doesn't hold. The
+/// checks run beside the comparison.
+fn measured(
+    (after, kept): (&[Schedule], &schedule::Kept),
+    before: &[Schedule],
+    (check, assessed): (bool, Option<&Assessed>),
+) -> Vec<Option<Measured>> {
+    after
+        .iter()
+        .map(|now| {
+            let was = before.iter().find(|s| s.project.id == now.project.id)?;
+            let (checks, comparison) = if check {
+                let checks = || Some(checks_moved((was, before, assessed), (now, after, kept)));
+                aside::beside(checks, || compare(was, now))
+            } else {
+                (None, compare(was, now))
+            };
+            Some(Measured { checks, comparison })
+        })
+        .collect()
+}
+
+/// Each calculated project's impact against `before`: its report, worked out
+/// here when it's due, beside what [`measured`] finds.
+fn impacts_of(
+    (reports, after, kept): (Reports, &[Schedule], &schedule::Kept),
     before: &[Schedule],
     critical_before: &BTreeMap<u64, usize>,
-    (check, assessed): (bool, Option<&Assessed>),
+    checking: (bool, Option<&Assessed>),
+) -> Vec<Impact> {
+    let measure = || measured((after, kept), before, checking);
+    let (measured, reports) = match reports {
+        Reports::Made(reports) => (measure(), reports),
+        Reports::Due(edited) => {
+            let report = || schedule::reports_of(&edited, after, kept);
+            let reported = aside::beside(measure, report);
+            aside::drop_later(edited);
+            reported
+        }
+    };
+    impacts((reports, after, measured), before, critical_before)
+}
+
+/// Each calculated project's impact, from its report and what [`measured`]
+/// found of it, against `before`.
+fn impacts(
+    (projects, after, measured): (
+        Vec<schedule::ProjectReport>,
+        &[Schedule],
+        Vec<Option<Measured>>,
+    ),
+    before: &[Schedule],
+    critical_before: &BTreeMap<u64, usize>,
 ) -> Vec<Impact> {
     projects
         .into_iter()
         .zip(after.iter())
-        .filter_map(|(calculated, now)| {
+        .zip(measured)
+        .filter_map(|((calculated, now), measured)| {
             let was = before.iter().find(|s| s.project.id == now.project.id)?;
             let previous = critical_before
                 .get(&calculated.id())
@@ -3108,8 +3178,7 @@ fn impacts(
                     let stored = was.activities.values();
                     stored.filter(|a| critical(was, a)).count()
                 });
-            let moved = check.then(|| checks_moved((was, before, assessed), (now, after, kept)));
-            Some(impact(calculated, previous, (was, now), moved))
+            Some(impact(calculated, previous, (was, now), measured?))
         })
         .collect()
 }
@@ -3762,7 +3831,10 @@ fn report_with(
         unread,
         options,
         (written, PreviewScope::Inferred, false),
-        |edited, _, _, _, _| edited,
+        |edited, _, after, _, _| {
+            aside::drop_later(after);
+            edited
+        },
     )
 }
 
@@ -3900,21 +3972,13 @@ fn evaluate<T>(
         return Err(refused_error(skipped, all.len()));
     }
     after_applying(&mut warnings, &schedules, (project, scope, data_date));
-    let changed: Vec<Schedule> = touched.iter().map(|i| schedules[*i].clone()).collect();
-    let edited = (schedules, touched.as_slice(), changed.as_slice());
-    let how = (written, as_planned, edits);
-    let (reports, after, raw, found, kept) =
-        calculated_edits((base, calculations), edited, (scope, data_date), how)?;
-    warnings.extend(unstated_defaults(&base.raw, &base.schedules, &changed));
-    warnings.extend(ignored_estimates(edits, &after));
-    // A recorded edit's calculation goes on to the view after it.
-    let kept = found.as_ref().map_or(&kept, |found| &found.kept);
-    let projects = impacts(
-        (reports, after.as_slice(), kept),
-        &base.schedules,
-        &critical_before,
+    let (projects, after, raw, found) = calculated_impacts(
+        (base, calculations, &critical_before),
+        (schedules, &touched, &mut warnings),
+        (scope, data_date),
+        (written, as_planned, edits),
         (check, assessed),
-    );
+    )?;
     let edited = Edited {
         report: Report {
             schema: "totalfloat.edit/1",
@@ -3931,6 +3995,44 @@ fn evaluate<T>(
         calculation: found,
     };
     Ok(collect(edited, &base.schedules, after, scope, links))
+}
+
+/// Each calculated project's impact, the calculated schedules, the file, and
+/// a recorded edit's calculation.
+type Impacts = (Vec<Impact>, Vec<Schedule>, RawXer, Option<Calculation>);
+
+/// The `touched` projects of the edited schedules calculated, each with its
+/// impact against `base`, with what writing them warns of added to
+/// `warnings`: the calculated schedules, the file, and a recorded edit's
+/// calculation.
+fn calculated_impacts(
+    (base, calculations, critical_before): (
+        &Loaded,
+        Option<&schedule::Kept>,
+        &BTreeMap<u64, usize>,
+    ),
+    (schedules, touched, warnings): (Vec<Schedule>, &[usize], &mut Vec<String>),
+    reach: (Option<u64>, Option<DateTime>),
+    how: (bool, bool, &[Edit]),
+    checking: (bool, Option<&Assessed>),
+) -> Result<Impacts, CliError> {
+    let changed: Vec<Schedule> = touched.iter().map(|i| schedules[*i].clone()).collect();
+    let edited = (schedules, touched, changed.as_slice());
+    let (reports, after, raw, found, calculated) =
+        calculated_edits((base, calculations), edited, reach, how)?;
+    warnings.extend(unstated_defaults(&base.raw, &base.schedules, &changed));
+    warnings.extend(ignored_estimates(how.2, &after));
+    // A recorded edit's calculation goes on to the view after it.
+    let kept = found.as_ref().map_or(&calculated, |found| &found.kept);
+    let projects = impacts_of(
+        (reports, after.as_slice(), kept),
+        &base.schedules,
+        critical_before,
+        checking,
+    );
+    // Freed on another thread, so freeing them doesn't hold up the answer.
+    aside::drop_later((changed, calculated));
+    Ok((projects, after, raw, found))
 }
 
 /// The skipped edits, each with why: its refusal, or the edit it needed.

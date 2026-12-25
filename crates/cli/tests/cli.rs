@@ -3258,6 +3258,12 @@ fn an_edit_settles_on_every_corpus_file_that_schedules() {
             continue;
         }
         edited += 1;
+        assert_a_checked_dry_run_reports_what_writing_does(
+            directory.path(),
+            name,
+            &project,
+            &duration,
+        );
         let (status, stdout, _) = run(&[
             "schedule",
             output.to_str().unwrap(),
@@ -3273,6 +3279,46 @@ fn an_edit_settles_on_every_corpus_file_that_schedules() {
     }
     eprintln!("{edited} files edited, {} refused", refused.len());
     assert!(edited >= 40, "{edited}");
+}
+
+/// A dry run with the checks, calculated directly with its reports and
+/// checks worked out side by side, reports what writing the edit reports,
+/// field for field.
+fn assert_a_checked_dry_run_reports_what_writing_does(
+    directory: &std::path::Path,
+    name: &str,
+    project: &str,
+    duration: &str,
+) {
+    let checked = |more: &[&str]| -> serde_json::Value {
+        let mut args = vec![
+            "edit",
+            name,
+            "--project",
+            project,
+            "--duration",
+            duration,
+            "--check",
+            "--json",
+        ];
+        args.extend(more);
+        let (_, stdout, stderr) = run(&args);
+        let doc: serde_json::Value =
+            serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{name}: {stdout}{stderr}"));
+        assert_eq!(
+            doc["schema"], "totalfloat.edit/1",
+            "{name}: {stdout}{stderr}"
+        );
+        assert!(
+            doc["projects"].as_array().is_some_and(|p| !p.is_empty()),
+            "{name}: {stdout}"
+        );
+        doc["projects"].clone()
+    };
+    let output = directory.join("checked.xer");
+    let written = checked(&["-o", output.to_str().unwrap()]);
+    assert_eq!(checked(&["--dry-run"]), written, "{name}");
+    let _ = std::fs::remove_file(&output);
 }
 
 /// Files whose stored results already match the engine come back unchanged.
