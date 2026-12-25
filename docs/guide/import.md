@@ -67,6 +67,7 @@ The list of what didn't translate works the same way. The main things are:
 - **Assignments.** Their work, units and costs come across, apart from a material resource's units. Nonlabor resources become work resources. Costs are written as US dollars, since TotalFloat doesn't record a currency yet.
 - **Resource limits.** A limit that holds throughout becomes Max Units, and one that changes over time becomes the resource's availability table. A material resource's limit, or one that is unset for part of the time, is left out. A resource with no limit gets the schema's default of 1.
 - **WBS nodes with no activities.** They're left out, because a summary task's dates come from the tasks under it.
+- **Text over 512 characters.** MS Project XML holds at most 512 characters in a project title, a task, calendar or resource name, and a resource's initials. A longer one keeps its first 511 characters and ends in `…`, and the list names it by its start.
 
 A project that lost tasks or links when its file was read is refused, and so is one with no calendars.
 
