@@ -1,7 +1,8 @@
 // Scales for the Trend view's milestone trend chart: the data date along the
 // bottom, the forecast date up the side, one line for the project finish and
 // one for each milestone chosen. Pure functions, so the drawing is a plain
-// map from these numbers; every date comes from the server's report.
+// map from these numbers; every date, and whether a milestone was achieved,
+// comes from the server's report.
 
 import type { TrendReport } from "../api";
 import { minutesOf } from "../history/waterfall";
@@ -17,6 +18,8 @@ export interface Dot {
   forecast: string;
   x: number;
   y: number;
+  /** The milestone was achieved at this point, which ends its line. */
+  achieved: boolean;
 }
 
 export interface Line {
@@ -46,30 +49,38 @@ const LABEL_GAP = 14;
 /**
  * The lines of `project`'s trend in a plot `width` by `height` pixels: data
  * dates from left to right, forecast dates from bottom to top. A single data
- * date sits in the middle, and so does a single forecast date.
+ * date sits in the middle, and so does a single forecast date. A milestone's
+ * line ends at the first point where it was achieved, as `trend --html` draws it.
  */
 export function chartOf(project: ProjectTrend, milestones: string[], width: number, height: number): Chart {
   const series = [
-    { key: "finish", label: "Project finish", at: (p: TrendPoint) => p.finish ?? null },
+    { key: "finish", label: "Project finish", at: (p: TrendPoint) => ({ date: p.finish ?? null, achieved: false }) },
     ...milestones.map((code) => ({
       key: code,
       label: code,
-      at: (p: TrendPoint) => p.milestones.find((m) => m.code === code)?.date ?? null,
+      at: (p: TrendPoint) => {
+        const reading = p.milestones.find((m) => m.code === code);
+        return { date: reading?.date ?? null, achieved: reading?.achieved ?? false };
+      },
     })),
   ];
   const xs: number[] = [];
   const ys: number[] = [];
-  const raw = series.map((s) =>
-    project.points.map((point, index) => {
+  const raw = series.map((s) => {
+    let ended = false;
+    return project.points.map((point, index) => {
+      if (ended) return null;
+      const reading = s.at(point);
+      ended = reading.achieved;
       const x = minutesOf(point.data_date);
-      const forecast = s.at(point);
+      const forecast = reading.date;
       const y = minutesOf(forecast);
       if (x === null || y === null || forecast === null) return null;
       xs.push(x);
       ys.push(y);
-      return { index, dataDate: point.data_date ?? "", forecast, x, y };
-    }),
-  );
+      return { index, dataDate: point.data_date ?? "", forecast, x, y, achieved: reading.achieved };
+    });
+  });
   const scale = (values: number[], length: number, flip: boolean) => {
     if (values.length === 0) return () => length / 2;
     const low = Math.min(...values);

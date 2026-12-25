@@ -51,8 +51,8 @@ describe("the milestone trend chart", () => {
     // The finish ends at the lowest forecast, with M1 and M2 there too.
     for (const point of must(low.projects[0]).points) {
       point.milestones = [
-        { code: "M1", date: "2026-01-01 08:00", total_float_hours: 0 },
-        { code: "M2", date: "2026-01-01 08:00", total_float_hours: 0 },
+        { code: "M1", date: "2026-01-01 08:00", total_float_hours: 0, achieved: false },
+        { code: "M2", date: "2026-01-01 08:00", total_float_hours: 0, achieved: false },
       ];
     }
     must(must(low.projects[0]).points[2]).finish = "2026-01-01 08:00";
@@ -68,8 +68,42 @@ describe("the milestone trend chart", () => {
   it("centres a single point", () => {
     const [finish] = chartOf(must(onePoint().projects[0]), [], 200, 160).lines;
     expect(must(finish).dots).toEqual([
-      { index: 0, dataDate: "2026-01-05 08:00", forecast: "2026-02-02 17:00", x: 100, y: 80 },
+      { index: 0, dataDate: "2026-01-05 08:00", forecast: "2026-02-02 17:00", x: 100, y: 80, achieved: false },
     ]);
+  });
+
+  it("ends an achieved milestone's line at the point it was achieved, with an achieved mark", () => {
+    const done = threeUpdates();
+    const points = must(done.projects[0]).points;
+    // M1 is achieved at the second update; the third still carries its date.
+    must(must(points[1]).milestones[0]).achieved = true;
+    must(must(points[2]).milestones[0]).achieved = true;
+    const [finish, m1] = chartOf(must(done.projects[0]), ["M1"], 200, 160).lines;
+    expect(must(m1).dots.map((d) => d.index)).toEqual([0, 1]);
+    expect(must(m1).dots.map((d) => d.achieved)).toEqual([false, true]);
+    expect(must(m1).path).toBe("M0 160 L100 150");
+    // Its label sits at the achieved mark, and the finish runs on as before.
+    expect(must(m1).labelY).toBe(154);
+    expect(must(finish).dots.map((d) => d.achieved)).toEqual([false, false, false]);
+    expect(must(finish).path).toBe("M0 30 L100 20 L200 0");
+  });
+
+  it("ends the line at the update where the milestone was achieved even when that update has no date", () => {
+    const done = threeUpdates();
+    const points = must(done.projects[0]).points;
+    must(must(points[1]).milestones[0]).date = null;
+    must(must(points[1]).milestones[0]).achieved = true;
+    must(must(points[2]).milestones[0]).achieved = true;
+    const [, m1] = chartOf(must(done.projects[0]), ["M1"], 200, 160).lines;
+    expect(must(m1).dots.map((d) => d.index)).toEqual([0]);
+    expect(must(m1).dots.map((d) => d.achieved)).toEqual([false]);
+  });
+
+  it("draws a milestone not yet achieved across every update", () => {
+    const [, m1] = chartOf(project, ["M1"], 200, 160).lines;
+    expect(must(m1).dots.map((d) => d.index)).toEqual([0, 1, 2]);
+    expect(must(m1).dots.every((d) => !d.achieved)).toBe(true);
+    expect(must(m1).path).toBe("M0 160 L100 150 L200 150");
   });
 
   it("draws no line for a milestone with no dates", () => {
