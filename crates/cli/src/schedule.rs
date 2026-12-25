@@ -688,30 +688,42 @@ struct Run {
     driving: BTreeSet<RelationshipId>,
     /// Activities the engine found critical.
     critical: BTreeSet<ActivityId>,
+    /// Activities on the engine's longest path.
+    longest: BTreeSet<ActivityId>,
     /// Each project's leveled result, by project ID, when leveling ran.
     leveled: BTreeMap<u64, ScheduleResult>,
 }
 
-/// What the engine found across the projects calculated: the links that drive,
-/// and the activities that are critical.
-fn findings(
-    results: &Kept,
-    schedules: &[Schedule],
-) -> (BTreeSet<RelationshipId>, BTreeSet<ActivityId>) {
-    let mut driving = BTreeSet::new();
-    let mut critical = BTreeSet::new();
+/// What the engine found across the projects calculated.
+#[derive(Default)]
+struct Findings {
+    /// The links that drive their successor.
+    driving: BTreeSet<RelationshipId>,
+    /// The activities that are critical.
+    critical: BTreeSet<ActivityId>,
+    /// The activities on the longest path, whether or not the file has a
+    /// column to keep the flag in.
+    longest: BTreeSet<ActivityId>,
+}
+
+/// What the engine found across the projects calculated.
+fn findings(results: &Kept, schedules: &[Schedule]) -> Findings {
+    let mut found = Findings::default();
     for schedule in schedules {
         let Some(result) = results.get(&schedule.project.id.0).map(Calculated::result) else {
             continue;
         };
         for (id, activity) in &result.activities {
-            driving.extend(driving_into(schedule, activity));
+            found.driving.extend(driving_into(schedule, activity));
             if activity.critical == Some(true) {
-                critical.insert(*id);
+                found.critical.insert(*id);
+            }
+            if activity.values.on_longest_path == Some(true) {
+                found.longest.insert(*id);
             }
         }
     }
-    (driving, critical)
+    found
 }
 
 /// The links that drive an activity's early dates: the engine's, which are its
@@ -895,7 +907,11 @@ fn calculate_with(
         .filter(|(b, _)| selected(b))
         .filter_map(|(b, a)| Some(describe(b, a, results.get(&b.project.id.0)?.result())))
         .collect();
-    let (driving, critical) = findings(&results, &schedules);
+    let Findings {
+        driving,
+        critical,
+        longest,
+    } = findings(&results, &schedules);
     let edited = schedules.into_iter().filter(selected).collect();
     let skipped = diagnostics
         .omitted
@@ -909,6 +925,7 @@ fn calculate_with(
         skipped,
         driving,
         critical,
+        longest,
         leveled,
     })
 }
@@ -1209,6 +1226,8 @@ pub struct Fresh {
     pub driving: BTreeSet<RelationshipId>,
     /// Activities the engine found critical, by the project's definition.
     pub critical: BTreeSet<ActivityId>,
+    /// Activities on the engine's longest path.
+    pub longest: BTreeSet<ActivityId>,
     /// Each project's calculation, for the next one to take from.
     pub kept: Kept,
 }
@@ -1247,6 +1266,7 @@ pub fn fresh_reusing(
         raw,
         driving: run.driving,
         critical: run.critical,
+        longest: run.longest,
         kept: run.kept,
     })
 }

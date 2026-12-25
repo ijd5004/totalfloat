@@ -2936,6 +2936,8 @@ pub struct Calculation {
     pub driving: BTreeSet<RelationshipId>,
     /// Activities the engine found critical.
     pub critical: BTreeSet<ActivityId>,
+    /// Activities on the engine's longest path.
+    pub longest: BTreeSet<ActivityId>,
     /// Critical activities by project.
     pub counts: BTreeMap<u64, usize>,
     /// Each project's calculation, for the next edit's to take from.
@@ -2950,6 +2952,7 @@ impl Calculation {
         whole.then(|| Self {
             driving: std::mem::take(&mut fresh.driving),
             critical: std::mem::take(&mut fresh.critical),
+            longest: std::mem::take(&mut fresh.longest),
             counts: fresh
                 .projects
                 .iter()
