@@ -828,7 +828,10 @@ pub fn rows(file: &str, schedules: &[Schedule], found: Option<&Found>) -> Rows {
                 .push(stored.total_float.map(hours_of));
             rows.free_float_hours.push(stored.free_float.map(hours_of));
             let (critical, drives_finish) = match found {
-                Some(found) => (found.critical.contains(&a.id), found.longest.contains(&a.id)),
+                Some(found) => (
+                    found.critical.contains(&a.id),
+                    found.longest.contains(&a.id),
+                ),
                 None => (
                     stored_critical(schedule, a),
                     stored.on_longest_path == Some(true),

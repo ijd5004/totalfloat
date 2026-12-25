@@ -338,7 +338,12 @@ fn drives_finish_is_the_engine_s_without_the_file_s_column() {
         marked.push(rows["drives_finish"].clone());
     }
     assert_eq!(marked[0], marked[1]);
-    let count = marked[0].as_array().unwrap().iter().filter(|m| **m == true).count();
+    let count = marked[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| **m == true)
+        .count();
     assert!(count > 0, "{}", marked[0]);
 }
 
@@ -2247,7 +2252,11 @@ mod after_an_edit {
             marked.push(rows["drives_finish"].clone());
         }
         assert_eq!(marked[0], marked[1]);
-        assert!(marked[0].as_array().unwrap().contains(&json!(true)), "{}", marked[0]);
+        assert!(
+            marked[0].as_array().unwrap().contains(&json!(true)),
+            "{}",
+            marked[0]
+        );
     }
 
     #[tokio::test]
