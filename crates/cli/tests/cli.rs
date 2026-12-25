@@ -54,6 +54,32 @@ fn inspect_human() {
     insta::assert_snapshot!(stdout);
 }
 
+/// `--id` finds the one activity with that `task_id`, in whichever project
+/// holds it, or none.
+#[test]
+fn query_by_id_finds_one_activity_across_projects() {
+    let file = "../../fixtures/xer/two-projects.xer";
+    let (code, stdout, stderr) = run(&["query", file, "--id", "201", "--columns", "id,code"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    insta::assert_snapshot!(stdout);
+    let (code, stdout, stderr) = run(&[
+        "query",
+        file,
+        "--id",
+        "999",
+        "--columns",
+        "id,code",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        (doc["total"].clone(), doc["rows"].clone()),
+        (serde_json::json!(0), serde_json::json!([])),
+        "{doc}"
+    );
+}
+
 #[test]
 fn inspect_json() {
     let (code, stdout, _) = run(&["inspect", FIXTURE, "--json"]);

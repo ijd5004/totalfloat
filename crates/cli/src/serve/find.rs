@@ -14,8 +14,9 @@ use crate::query;
 
 /// The parameters taken: `query`'s, less a baseline file, which would read
 /// any file the server can.
-pub(super) const PARAMETERS: [&str; 23] = [
+pub(super) const PARAMETERS: [&str; 24] = [
     "project",
+    "id",
     "wbs",
     "code",
     "resource",
@@ -46,7 +47,7 @@ const LISTS: [&str; 3] = ["status", "type", "columns"];
 /// Switches, `true` or `false`.
 const SWITCHES: [&str; 2] = ["critical", "constrained"];
 /// Numbers.
-const NUMBERS: [&str; 5] = ["project", "float_min", "float_max", "limit", "offset"];
+const NUMBERS: [&str; 6] = ["project", "id", "float_min", "float_max", "limit", "offset"];
 
 /// The query the parameters ask for, read as MCP's `query` reads its
 /// arguments.

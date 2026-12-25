@@ -24,6 +24,7 @@ Filters combine, so an activity has to pass all of them.
 | Filter | Finds |
 |---|---|
 | `--project 1` | One project |
+| `--id 1234` | One activity by its `task_id`, the `id` column, in whichever project holds it |
 | `--wbs CODE` | A WBS node and everything below it: its code, which takes every node with that code, or its path as the `wbs_path` column shows it, such as `PLANT.2`, which takes that node alone |
 | `--code "Phase=DESIGN"` | Activities holding an activity code value. `inspect` lists the file's codes |
 | `--resource CREW-1` | Activities assigned a resource, by short name or name |

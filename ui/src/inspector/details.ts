@@ -48,11 +48,12 @@ function udfs(fields: Fields | null): { label: string; date: boolean }[] {
 }
 
 /**
- * The query that finds activity `code` with every detail column. It isn't
- * narrowed to the activity's project: the fields' code types are the whole
- * file's, and a project without one of them refuses its column.
+ * The query that finds activity `id` (its `task_id`) with every detail
+ * column. It isn't narrowed to the activity's project: the fields' code
+ * types are the whole file's, and a project without one of them refuses its
+ * column.
  */
-export function detailsQuery(code: string, fields: Fields | null): QueryParams {
+export function detailsQuery(id: number, fields: Fields | null): QueryParams {
   const columns = [
     "id",
     "resources",
@@ -62,7 +63,7 @@ export function detailsQuery(code: string, fields: Fields | null): QueryParams {
     ...(fields ? codeTypes(fields).map((name) => `code:${name}`) : ["codes"]),
     ...udfs(fields).map((udf) => `udf:${udf.label}`),
   ];
-  return { text: code, columns: columns.map(listItem).join(",") };
+  return { id: String(id), columns: columns.map(listItem).join(",") };
 }
 
 /** The text of a cell, or empty for none. */
@@ -110,10 +111,10 @@ export function detailsOf(row: Record<string, unknown>, fields: Fields | null): 
 /** Activity `id`'s details, or null if the query doesn't find it. */
 export async function fetchDetails(
   api: Api,
-  of: { id: number; code: string },
+  of: { id: number },
   fields: Fields | null,
 ): Promise<Details | null> {
-  const answer = await api.query(detailsQuery(of.code, fields));
+  const answer = await api.query(detailsQuery(of.id, fields));
   const row = answer.rows.find((r) => (r as Record<string, unknown>).id === of.id) as Record<string, unknown> | undefined;
   return row ? detailsOf(row, fields) : null;
 }

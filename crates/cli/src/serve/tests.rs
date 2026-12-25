@@ -1245,6 +1245,12 @@ mod against_mcp {
                 "udf:Synthetic task number": 1.25
             }])
         );
+        // One activity by its task_id, in the second project.
+        let (status, one) = call(&file, "GET", "/api/1/query?id=201&columns=id", None).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert_eq!(one["rows"], json!([{"id": 201}]), "{one}");
+        let (_, none) = call(&file, "GET", "/api/1/query?id=999&columns=id", None).await;
+        assert_eq!(none["total"], 0, "{none}");
         let (_, paged) = call(
             &file,
             "GET",
@@ -1256,6 +1262,7 @@ mod against_mcp {
         for (path, code) in [
             ("/api/1/query?baseline=other.xer", "unknown-argument"),
             ("/api/1/query?critical=yes", "bad-query"),
+            ("/api/1/query?id=A1", "bad-query"),
             ("/api/1/query?status=late", "bad-query"),
             ("/api/1/query?columns=code:Phase", "no-such-code-type"),
             ("/api/1/query?code=Phase%3DX", "no-such-code"),
