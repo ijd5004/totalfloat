@@ -90,9 +90,9 @@ pub struct View {
     refused: Option<CliError>,
     /// Relationships that drive their successor's dates.
     driving: BTreeSet<RelationshipId>,
-    /// Activities the engine found critical; `None` when it couldn't
-    /// calculate, so the stored float decides.
-    critical: Option<BTreeSet<ActivityId>>,
+    /// What the engine found about each activity; `None` when it couldn't
+    /// calculate, so the file's stored values decide.
+    found: Option<Found>,
     /// Whether this is the view the server shows, which writes go to, rather
     /// than one read `?at=` another point.
     shown: bool,
@@ -126,6 +126,16 @@ impl Source {
             }
         )
     }
+}
+
+/// The activities the engine found critical and on the longest path, for
+/// [`rows`].
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Critical by the project's definition.
+    pub critical: BTreeSet<ActivityId>,
+    /// On the longest path.
+    pub longest: BTreeSet<ActivityId>,
 }
 
 /// What a branch's view holds for an edit measured against it: the
@@ -263,7 +273,7 @@ impl View {
         // they're measured against.
         let editable = source.is_branch();
         let read = Loaded::new(raw);
-        let (loaded, driving, critical, refused, held) = match schedule::fresh(&read, None, None) {
+        let (loaded, driving, found, refused, held) = match schedule::fresh(&read, None, None) {
             Ok(fresh) => {
                 let counts = fresh
                     .projects
@@ -273,7 +283,10 @@ impl View {
                 (
                     Loaded::new(fresh.raw),
                     fresh.driving,
-                    Some(fresh.critical),
+                    Some(Found {
+                        critical: fresh.critical,
+                        longest: fresh.longest,
+                    }),
                     None,
                     snapshot
                         .filter(|_| editable)
@@ -291,7 +304,7 @@ impl View {
             assessed: crate::edit::Assessed::new(),
             refused,
             driving,
-            critical,
+            found,
             shown: true,
             rows: OnceLock::new(),
             links: OnceLock::new(),
@@ -314,6 +327,7 @@ impl View {
         let Calculation {
             driving,
             critical,
+            longest,
             counts,
             kept,
         } = calculation;
@@ -327,7 +341,7 @@ impl View {
             assessed: crate::edit::Assessed::new(),
             refused: None,
             driving,
-            critical: Some(critical),
+            found: Some(Found { critical, longest }),
             shown: true,
             rows: OnceLock::new(),
             links: OnceLock::new(),
@@ -424,7 +438,7 @@ impl View {
                 encode(&rows(
                     &self.label,
                     &self.loaded.schedules,
-                    self.critical.as_ref(),
+                    self.found.as_ref(),
                 ))
             })
             .clone()
@@ -461,7 +475,7 @@ impl View {
         };
         Ok(self.leveled_rows[at]
             .get_or_init(|| {
-                let mut shown = rows(&self.label, &self.loaded.schedules, self.critical.as_ref());
+                let mut shown = rows(&self.label, &self.loaded.schedules, self.found.as_ref());
                 add_leveled(&mut shown, &self.loaded.schedules, (leveling, run));
                 encode(&shown)
             })
@@ -601,9 +615,9 @@ pub struct Rows {
     /// runs back through driving relationships from the activities that
     /// finish at the project's calculated finish
     /// (docs/rules/TF-026-longest-path-and-critical-activities.md, item 2).
-    /// The flag is kept in the file's `TASK.driving_path_flag`, so it is the
-    /// file's own where the file couldn't be calculated, and false for every
-    /// activity of a file without that column.
+    /// The engine's finding for a file it calculated, with or without a
+    /// `TASK.driving_path_flag` column; the file's own flag where the file
+    /// couldn't be calculated.
     pub drives_finish: Vec<bool>,
     /// Calendar name.
     pub calendar: Vec<Option<String>>,
@@ -777,9 +791,9 @@ struct LeveledRows {
     critical: Vec<bool>,
 }
 
-/// Every activity of `schedules` as columns. `critical` is the engine's
-/// finding; without one, the stored float decides.
-pub fn rows(file: &str, schedules: &[Schedule], critical: Option<&BTreeSet<ActivityId>>) -> Rows {
+/// Every activity of `schedules` as columns. `found` is the engine's
+/// finding; without one, the stored float and flags decide.
+pub fn rows(file: &str, schedules: &[Schedule], found: Option<&Found>) -> Rows {
     let count = schedules.iter().map(|s| s.activities.len()).sum();
     let mut rows = Rows {
         file: file.to_owned(),
@@ -813,12 +827,18 @@ pub fn rows(file: &str, schedules: &[Schedule], critical: Option<&BTreeSet<Activ
             rows.total_float_hours
                 .push(stored.total_float.map(hours_of));
             rows.free_float_hours.push(stored.free_float.map(hours_of));
-            rows.drives_finish
-                .push(stored.on_longest_path == Some(true));
-            rows.critical.push(match critical {
-                Some(found) => found.contains(&a.id),
-                None => stored_critical(schedule, a),
-            });
+            let (critical, drives_finish) = match found {
+                Some(found) => (
+                    found.critical.contains(&a.id),
+                    found.longest.contains(&a.id),
+                ),
+                None => (
+                    stored_critical(schedule, a),
+                    stored.on_longest_path == Some(true),
+                ),
+            };
+            rows.critical.push(critical);
+            rows.drives_finish.push(drives_finish);
             rows.calendar
                 .push(schedule.calendars.get(&a.calendar).map(|c| c.name.clone()));
             rows.hours_per_day

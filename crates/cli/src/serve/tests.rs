@@ -287,6 +287,41 @@ fn drives_finish_marks_the_chains_explain_gives_back_from_the_finish() {
     assert!(marked.len() > 1 && marked.len() < codes.len(), "{marked:?}");
 }
 
+/// `text`, a file with `TASK.driving_path_flag`, with that column renamed to
+/// one the reader doesn't know, as if the file had been exported without it.
+fn without_driving_path_flag(text: &str) -> String {
+    assert_eq!(text.matches("driving_path_flag").count(), 1);
+    text.replace("driving_path_flag", "unknown_flag")
+}
+
+/// A file without `TASK.driving_path_flag` marks the same activities as
+/// driving the finish as the same file with the column: the engine's
+/// longest path.
+#[test]
+fn drives_finish_is_the_engine_s_without_the_file_s_column() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(root().join("fixtures/xer/leveling.xer")).unwrap();
+    let without = without_driving_path_flag(&text);
+    assert!(text.contains("driving_path_flag"));
+    assert!(!without.contains("driving_path_flag"));
+    let mut marked = Vec::new();
+    for (name, text) in [("with.xer", &text), ("without.xer", &without)] {
+        let file = directory.path().join(name);
+        std::fs::write(&file, text).unwrap();
+        let view = super::view::View::open(&file).unwrap();
+        let rows: Value = serde_json::from_slice(&view.rows().unwrap()).unwrap();
+        marked.push(rows["drives_finish"].clone());
+    }
+    assert_eq!(marked[0], marked[1]);
+    let count = marked[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| **m == true)
+        .count();
+    assert!(count > 0, "{}", marked[0]);
+}
+
 #[test]
 fn completed_work_is_never_critical_on_float() {
     let directory = tempfile::tempdir().unwrap();
@@ -2172,6 +2207,31 @@ mod after_an_edit {
             "data_date": "2026-01-07 08:00",
         });
         recorded(&store, progress, true).await;
+    }
+
+    /// A recorded edit on a file without `TASK.driving_path_flag` shows the
+    /// engine's longest path, as the same edit on the file with the column
+    /// does.
+    #[tokio::test]
+    async fn after_an_edit_a_file_without_the_flag_s_column_drives_the_finish() {
+        let directory = tempfile::tempdir().unwrap();
+        let text = fixture("leveling.xer");
+        let without = super::without_driving_path_flag(&text);
+        let edit = json!({"edits": [{"op": "set_duration", "activity": "A1", "original": "40h"}]});
+        let mut marked = Vec::new();
+        for (name, text) in [("with", &text), ("without", &without)] {
+            let store = store_of(directory.path(), name, text);
+            recorded(&store, edit.clone(), true).await;
+            let view = View::open(&store).unwrap();
+            let rows: Value = serde_json::from_slice(&view.rows().unwrap()).unwrap();
+            marked.push(rows["drives_finish"].clone());
+        }
+        assert_eq!(marked[0], marked[1]);
+        assert!(
+            marked[0].as_array().unwrap().contains(&json!(true)),
+            "{}",
+            marked[0]
+        );
     }
 
     #[tokio::test]
