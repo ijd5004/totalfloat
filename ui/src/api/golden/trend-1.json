@@ -17,6 +17,7 @@
           "lowest_float_hours": 0.0,
           "milestones": [
             {
+              "achieved": false,
               "code": "A2",
               "date": null,
               "total_float_hours": null

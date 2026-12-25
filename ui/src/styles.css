@@ -3863,6 +3863,18 @@ tr.usage-over td,
   fill: var(--bg);
   stroke-width: 2;
 }
+.trend-line-1 .trend-dot-achieved {
+  fill: var(--steel);
+}
+.trend-line-2 .trend-dot-achieved {
+  fill: var(--accent);
+}
+.trend-line-3 .trend-dot-achieved {
+  fill: var(--warn);
+}
+.trend-line-4 .trend-dot-achieved {
+  fill: var(--live);
+}
 .trend-dot-open {
   cursor: pointer;
 }

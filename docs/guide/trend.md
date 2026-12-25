@@ -37,4 +37,4 @@ The page includes a chart above each project's table. Read the data date along t
 
 A chart needs two dated forecasts in at least one line. The table still shows the stored values when the chart has too few points. Open the standalone page in a browser or print it. Choose a new output path for each run.
 
-Use `--markdown` for a document, `--csv` for one table, or `--json` for [totalfloat.trend/1](../schemas/trend-1.schema.json). The MCP `trend` tool accepts `store` with optional `from` and `to`, or a list of `handles`. Use `milestones` and `near_critical` for the optional metrics. Set `format` to `"html"` to receive the standalone page.
+Use `--markdown` for a document, `--csv` for one table, or `--json` for [totalfloat.trend/1](../schemas/trend-1.schema.json). In the JSON, each milestone reading has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start. The MCP `trend` tool accepts `store` with optional `from` and `to`, or a list of `handles`. Use `milestones` and `near_critical` for the optional metrics. Set `format` to `"html"` to receive the standalone page.

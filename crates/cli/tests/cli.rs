@@ -6361,6 +6361,9 @@ fn trend_orders_files_and_reads_actual_milestones_and_stored_float() {
     assert_eq!(points[2]["source"], third);
     assert_eq!(points[1]["milestones"][0]["date"], "2026-01-14 17:00");
     assert_eq!(points[2]["milestones"][0]["date"], "2026-01-14 17:00");
+    assert_eq!(points[0]["milestones"][0]["achieved"], false);
+    assert_eq!(points[1]["milestones"][0]["achieved"], true);
+    assert_eq!(points[2]["milestones"][0]["achieved"], true);
     let date = |p: &serde_json::Value| {
         p["finish"]
             .as_str()
