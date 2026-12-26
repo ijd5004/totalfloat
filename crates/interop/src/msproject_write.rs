@@ -728,17 +728,19 @@ pub fn write(schedule: &m::Schedule) -> Exported {
     out.field("ScheduleFromStart", 1);
     out.date("StartDate", project.planned_start.or(project.data_date));
     out.date("FinishDate", project.stored.scheduled_finish);
-    // The schema needs a currency, and the model doesn't hold one yet.
-    out.field("CurrencyCode", "USD");
-    if schedule.assignments.values().any(|a| {
-        let a = &a.amounts;
-        [a.budgeted_cost, a.actual_cost, a.remaining_cost]
-            .iter()
-            .any(|c| c.is_some_and(|c| c != 0.0))
-    }) {
+    // The schema needs a currency: the schedule's own, or else US dollars
+    // (TF-003, item 7).
+    out.field(
+        "CurrencyCode",
+        project
+            .currency
+            .as_ref()
+            .map_or("USD", m::CurrencyCode::as_str),
+    );
+    if project.currency.is_none() && priced(schedule) {
         notes.add(
             "currency",
-            "costs are written as US dollars, since the file needs a currency and TotalFloat doesn't record one",
+            "costs are written as US dollars, since the file needs a currency and the schedule doesn't name one",
             &project.short_name,
         );
     }
@@ -773,6 +775,16 @@ pub fn write(schedule: &m::Schedule) -> Exported {
         text: out.text,
         notes: notes.finish(),
     }
+}
+
+/// Whether any assignment has a cost other than zero.
+pub(crate) fn priced(schedule: &m::Schedule) -> bool {
+    schedule.assignments.values().any(|a| {
+        let a = &a.amounts;
+        [a.budgeted_cost, a.actual_cost, a.remaining_cost]
+            .iter()
+            .any(|c| c.is_some_and(|c| c != 0.0))
+    })
 }
 
 #[cfg(test)]

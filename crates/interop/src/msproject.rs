@@ -1062,6 +1062,10 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     let date = data_date(&root, title, &mut notes)?;
     project.data_date = Some(date);
     project.planned_start = optional_date(&root, "StartDate")?.or(Some(date));
+    // The currency its costs are in (TF-003, item 7).
+    project.currency = root
+        .text_of("CurrencyCode")
+        .and_then(m::CurrencyCode::parse);
     if root.text_of("ScheduleFromStart") == Some("0") {
         notes.add(
             "schedule-from-finish",
@@ -1114,6 +1118,15 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     let table = tasks(&root, &mut schedule, default_calendar, &mut notes)?;
     links(&root, &mut schedule, &table, minutes_per_day, &mut notes);
     resources(&root, &mut schedule, &table, &mut notes);
+    // Costs with no currency are taken as US dollars, as the file TotalFloat
+    // writes needs one (TF-003, item 7).
+    if schedule.project.currency.is_none() && crate::msproject_write::priced(&schedule) {
+        notes.add(
+            "currency",
+            "the file names no currency, so its costs are taken as US dollars",
+            title,
+        );
+    }
     Ok(Imported {
         schedule,
         notes: notes.finish(),
@@ -1457,6 +1470,81 @@ mod tests {
                 (Some("2026-08-01 00:00".to_owned()), Some(0.0)),
             ]]
         );
+    }
+
+    /// A plan with one task and an assignment costing 1,200, with
+    /// `currency` as its `CurrencyCode` element, if any.
+    fn priced(currency: Option<&str>) -> String {
+        let code =
+            currency.map_or_else(String::new, |c| format!("<CurrencyCode>{c}</CurrencyCode>"));
+        plan("<Task><UID>1</UID><Name>A</Name></Task>")
+            .replacen("<CalendarUID>", &format!("{code}<CalendarUID>"), 1)
+            .replace(
+                "</Project>",
+                "<Resources><Resource><UID>1</UID><Name>Crew</Name><Initials>C</Initials></Resource></Resources>\
+                 <Assignments><Assignment><TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>\
+                 <Cost>120000</Cost><Work>PT24H0M0S</Work></Assignment></Assignments></Project>",
+            )
+    }
+
+    /// TF-003, item 7: a file's `CurrencyCode` is the schedule's currency,
+    /// read in capitals, and goes back out with no currency note.
+    #[test]
+    fn a_currency_code_comes_across_and_goes_back_out() {
+        for (code, read_as) in [("EUR", "EUR"), ("gbp", "GBP")] {
+            let imported = read(&priced(Some(code))).unwrap();
+            assert_eq!(
+                imported.schedule.project.currency,
+                m::CurrencyCode::parse(read_as)
+            );
+            let written = crate::msproject_write::write(&imported.schedule);
+            assert!(
+                written
+                    .text
+                    .contains(&format!("<CurrencyCode>{read_as}</CurrencyCode>")),
+                "{}",
+                written.text
+            );
+            assert!(!written.notes.iter().any(|n| n.kind == "currency"));
+            assert!(!imported.notes.iter().any(|n| n.kind == "currency"));
+        }
+    }
+
+    /// TF-003, item 7: with no currency, or one that isn't three letters,
+    /// costs go out as US dollars with a note.
+    #[test]
+    fn with_no_currency_usd_is_written_with_a_note() {
+        for code in [None, Some("EURO"), Some("")] {
+            let imported = read(&priced(code)).unwrap();
+            assert_eq!(imported.schedule.project.currency, None, "{code:?}");
+            let read_notes: Vec<&str> = imported
+                .notes
+                .iter()
+                .filter(|n| n.kind == "currency")
+                .map(|n| n.message)
+                .collect();
+            assert_eq!(
+                read_notes,
+                ["the file names no currency, so its costs are taken as US dollars"],
+                "{code:?}"
+            );
+            let written = crate::msproject_write::write(&imported.schedule);
+            assert!(written.text.contains("<CurrencyCode>USD</CurrencyCode>"));
+            let notes: Vec<&str> = written
+                .notes
+                .iter()
+                .filter(|n| n.kind == "currency")
+                .map(|n| n.message)
+                .collect();
+            assert_eq!(
+                notes,
+                [
+                    "costs are written as US dollars, since the file needs a currency and the \
+                  schedule doesn't name one"
+                ],
+                "{code:?}"
+            );
+        }
     }
 
     /// An assignment's work, units and costs come across; costs are in

@@ -33,7 +33,9 @@ const RESOURCES: u64 = 200;
 // here; the counts code is unchanged.
 // Schedule options gained `leveling` (TF-043), which no file sets, so every
 // project's options print `leveling: Off`.
-const OUTPUT_DIGEST: u64 = 0x0995_301b_c52a_f9ef;
+// Projects gained `currency` (TF-003 item 7). This file's header names no
+// currency, so every project prints `currency: None`.
+const OUTPUT_DIGEST: u64 = 0xc0af_761a_3110_1879;
 
 /// FNV-1a over everything written, so the output needn't be held in memory.
 struct Digest(u64);

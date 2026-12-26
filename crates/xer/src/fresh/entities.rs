@@ -4,31 +4,33 @@ use std::fmt::Write as _;
 
 use super::{Cells, FreshError, Writer, enums, fields, flag, hours, m, patch, scalar, text};
 
-fn strings(values: &[(&'static str, &str)]) -> Cells {
-    values
-        .iter()
-        .map(|(name, value)| (*name, (*value).to_owned()))
-        .collect()
+/// The file's one currency, the schedule's, which the header names
+/// (docs/rules/TF-003-msproject-xml-assignments.md, item 7). US dollars keep
+/// their symbol and name; another currency is shown by its code.
+fn currency_cells(code: Option<m::CurrencyCode>) -> Cells {
+    let code = code.as_ref().map_or("USD", m::CurrencyCode::as_str);
+    let (symbol, name) = if code == "USD" {
+        ("$", "US Dollar")
+    } else {
+        (code, code)
+    };
+    Cells::from([
+        ("curr_id", "1".to_owned()),
+        ("decimal_digit_cnt", "2".to_owned()),
+        ("curr_symbol", symbol.to_owned()),
+        ("decimal_symbol", ".".to_owned()),
+        ("digit_group_symbol", ",".to_owned()),
+        ("pos_curr_fmt_type", format!("{symbol}1.1")),
+        ("neg_curr_fmt_type", format!("({symbol}1.1)")),
+        ("curr_type", name.to_owned()),
+        ("curr_short_name", code.to_owned()),
+        ("group_digit_cnt", "3".to_owned()),
+        ("base_exch_rate", "1".to_owned()),
+    ])
 }
 
 pub(super) fn defaults(writer: &mut Writer, schedule: &m::Schedule) -> Result<(), FreshError> {
-    writer.row(
-        "CURRTYPE",
-        1,
-        strings(&[
-            ("curr_id", "1"),
-            ("decimal_digit_cnt", "2"),
-            ("curr_symbol", "$"),
-            ("decimal_symbol", "."),
-            ("digit_group_symbol", ","),
-            ("pos_curr_fmt_type", "$1.1"),
-            ("neg_curr_fmt_type", "($1.1)"),
-            ("curr_type", "US Dollar"),
-            ("curr_short_name", "USD"),
-            ("group_digit_cnt", "3"),
-            ("base_exch_rate", "1"),
-        ]),
-    )?;
+    writer.row("CURRTYPE", 1, currency_cells(schedule.project.currency))?;
     for node in schedule.obs.values() {
         writer.row("OBS", node.id.0, obs_cells(node))?;
     }

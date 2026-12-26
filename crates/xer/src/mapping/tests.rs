@@ -439,3 +439,50 @@ fn an_empty_date_and_an_unreadable_stored_date_keep_their_row() {
         assert!(to_model(&raw).1.omitted.is_empty(), "{field}");
     }
 }
+
+/// `fixtures/xer/usage.xer`, priced in US dollars, with its header naming
+/// `currency` and a second `CURRTYPE` row for euros, at 0.9 to the dollar.
+fn priced_in(currency: &str) -> Vec<m::Schedule> {
+    let text = std::str::from_utf8(include_bytes!("../../../../fixtures/xer/usage.xer"))
+        .unwrap()
+        .replacen(
+            "Project Management\tUSD\r\n",
+            &format!("Project Management\t{currency}\r\n"),
+            1,
+        )
+        .replacen(
+            "\tUSD\t3\t1\r\n",
+            "\tUSD\t3\t1\r\n%R\t2\t2\tE\t,\t.\t1.1E\t-1.1E\tEuro\teur\t3\t0.9\r\n",
+            1,
+        );
+    to_model(&raw::read(text.as_bytes()).unwrap()).0
+}
+
+/// TF-003, item 7: the header names the currency, which a `CURRTYPE` row
+/// has, matched in any case, and read in capitals. A name no row has, or
+/// one that isn't three letters, gives none.
+#[test]
+fn the_header_s_currency_is_the_schedule_s() {
+    let code = |text| m::CurrencyCode::parse(text);
+    for (named, expected) in [
+        ("EUR", code("EUR")),
+        ("Eur", code("EUR")),
+        ("USD", code("USD")),
+        ("GBP", None),
+        ("", None),
+    ] {
+        let schedules = priced_in(named);
+        assert_ne!(schedules.len(), 0);
+        for s in &schedules {
+            assert_eq!(s.project.currency, expected, "{named:?}");
+        }
+    }
+    // The fixture as it is names US dollars.
+    let (schedules, _) = to_model(
+        &raw::read(include_bytes!("../../../../fixtures/xer/usage.xer").as_slice()).unwrap(),
+    );
+    assert_eq!(schedules[0].project.currency, code("USD"));
+    // A file with no `CURRTYPE` table has none.
+    let (schedules, _) = to_model(&fixture());
+    assert_eq!(schedules[0].project.currency, None);
+}
