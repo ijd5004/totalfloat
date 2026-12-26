@@ -297,13 +297,18 @@ fn spread_on(
             ),
         };
         let shape = remaining_distribution(schedule, assignment);
-        // A task with no duration finishes at the working time before its
-        // start: no work between its dates, so its units go where it starts
-        // (TF-039, item 8).
+        // A task with no remaining duration finishes at the working time
+        // before its start: no work between its dates, so its units go where
+        // it starts (TF-039, item 8). Other dates out of order stay refused.
+        let finish = if activity.remaining_duration.get() == 0 {
+            finish.max(start)
+        } else {
+            finish
+        };
         add(
             totals,
             (remaining, 1),
-            (start, finish.max(start)),
+            (start, finish),
             shape,
             (calendar, by),
         )?;

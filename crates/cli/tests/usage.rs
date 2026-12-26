@@ -207,7 +207,6 @@ fn a_task_with_no_duration_puts_its_units_where_it_starts() {
             &path("plan.portfolio.toml"),
         ],
     ] {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (status, stdout, stderr) = run(&args);
         assert_eq!(status, Some(0), "{args:?}: {stdout}{stderr}");
     }
