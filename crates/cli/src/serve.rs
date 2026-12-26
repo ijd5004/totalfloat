@@ -52,6 +52,10 @@ pub struct App {
     /// For `serve` with no location, which opens schedules from its start
     /// screen. `None` when `serve` was given a location.
     start: Option<start::StartState>,
+    /// The server's events, once it's listening, for a start screen's open
+    /// to tell other pages the schedule shown has changed, and for a store
+    /// opened from it to announce changes.
+    events: std::sync::OnceLock<totalfloat_server::Events>,
 }
 
 impl App {
@@ -66,6 +70,7 @@ impl App {
             writing: tokio::sync::Mutex::new(()),
             risk_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             start: None,
+            events: std::sync::OnceLock::new(),
         }
     }
 
@@ -262,7 +267,7 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
         None => (Arc::new(start::app()?), None),
     };
     let events = totalfloat_server::Events::default();
-    start::hand_events(&app, &events);
+    let _ = app.events.set(events.clone());
     let bound = bind(&app, &events, port).map_err(|e| {
         failed(
             "check that nothing else is using the port, or leave --port out",

@@ -2510,7 +2510,7 @@ mod start_screen {
         let store = super::against_mcp::started(directory.path());
         crate::serve::recent::remember(&list, &store).unwrap();
         let app = app_listing(&list);
-        super::super::start::hand_events(&app, &totalfloat_server::Events::default());
+        let _ = app.events.set(totalfloat_server::Events::default());
         let location = store.display().to_string();
         let (status, summary) = send(
             &app,

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
@@ -63,8 +63,6 @@ pub struct StartState {
     showing: AtomicBool,
     /// The list of schedules opened lately, if there's a place for it.
     recent: Option<PathBuf>,
-    /// The server's events, for following a store opened from the screen.
-    events: OnceLock<totalfloat_server::Events>,
     /// Once a store is opened: what stops its feed, and the feed's thread.
     following: Mutex<Option<Following>>,
 }
@@ -77,14 +75,6 @@ type Following = (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>);
 pub fn remember(location: &Path) {
     if let Some(file) = recent::file() {
         let _ = recent::remember(&file, location);
-    }
-}
-
-/// Gives a start screen's app the server's events, so a store it opens can
-/// announce changes. Other apps have their feed already.
-pub fn hand_events(app: &App, events: &totalfloat_server::Events) {
-    if let Some(start) = &app.start {
-        let _ = start.events.set(events.clone());
     }
 }
 
@@ -120,7 +110,6 @@ pub fn app_with(recent: Option<PathBuf>) -> Result<App, CliError> {
     app.start = Some(StartState {
         showing: AtomicBool::new(true),
         recent,
-        events: OnceLock::new(),
         following: Mutex::new(None),
     });
     Ok(app)
@@ -203,10 +192,24 @@ impl App {
     }
 
     /// Shows `view`, opened from the start screen, which is then done.
+    /// Other open pages hear a `view` event, so a tab that opened something
+    /// earlier fetches what it shows again rather than mixing two schedules.
     fn show_opened(&self, view: View) -> Arc<View> {
         let shown = self.show(view);
         if let Some(start) = &self.start {
             start.showing.store(false, Ordering::SeqCst);
+        }
+        if let Some(events) = self.events.get() {
+            let point = shown.point();
+            let event = serde_json::json!({
+                "schema": "totalfloat.event/1",
+                "event": "view",
+                "label": shown.label(),
+                "branch": point.as_ref().map(|(branch, _)| branch),
+                "head": point.as_ref().map(|(_, head)| head),
+            });
+            // None listening is fine.
+            let _ = events.send("view", event.to_string());
         }
         shown
     }
@@ -239,7 +242,7 @@ fn follow(app: &Arc<App>, view: &View) -> Result<(), CliError> {
     let Some(feed) = super::feed::Feed::of(view)? else {
         return Ok(());
     };
-    let events = start.events.get().cloned().unwrap_or_default();
+    let events = app.events.get().cloned().unwrap_or_default();
     let (stop, stopping) = std::sync::mpsc::channel::<()>();
     let followed = Arc::clone(app);
     let thread = std::thread::Builder::new()
