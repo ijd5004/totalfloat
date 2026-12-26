@@ -405,6 +405,7 @@ impl<'a> Patcher<'a> {
                 }
                 let at = row_of(before.source, &entity)?;
                 self.update(at, "TASK", &entity, &TASK_FIELDS, before, activity)?;
+                self.clear_leftover_dates(at, before, activity)?;
             } else {
                 self.append("TASK", "task_id", id.0, &entity, &TASK_FIELDS, activity)?;
                 self.udf_values(
@@ -642,20 +643,31 @@ impl<'a> Patcher<'a> {
         deleted: &BTreeSet<m::ActivityId>,
     ) -> Result<(), PatchError> {
         type Totals = BTreeMap<(m::ActivityId, &'static str), f64>;
-        let sums = |s: &Schedule, sign: f64, totals: &mut Totals| {
+        // Counted units are labor or nonlabor, each with its own columns.
+        let labor = |s: &Schedule, a: &m::Assignment| {
+            a.resource
+                .and_then(|r| s.resources.get(&r))
+                .is_some_and(|r| r.kind == m::ResourceType::Labor)
+        };
+        // An assignment the same on both sides adds nothing, so adding and
+        // taking away its units leaves no rounding behind.
+        let unchanged = |a: &m::Assignment, s: &Schedule, other: &Schedule| {
+            other.assignments.get(&a.id).is_some_and(|b| {
+                b == a
+                    && s.counts_units(a) == other.counts_units(b)
+                    && labor(s, a) == labor(other, b)
+            })
+        };
+        let sums = |(s, other): (&Schedule, &Schedule), sign: f64, totals: &mut Totals| {
             for a in s
                 .assignments
                 .values()
-                .filter(|a| !deleted.contains(&a.activity))
+                .filter(|a| !deleted.contains(&a.activity) && !unchanged(a, s, other))
             {
                 if !s.counts_units(a) {
                     continue;
                 }
-                // Counted units are labor or nonlabor, each with its own columns.
-                let labor = a
-                    .resource
-                    .and_then(|r| s.resources.get(&r))
-                    .is_some_and(|r| r.kind == m::ResourceType::Labor);
+                let labor = labor(s, a);
                 let columns = if labor {
                     ["target_work_qty", "act_work_qty", "remain_work_qty"]
                 } else {
@@ -673,8 +685,8 @@ impl<'a> Patcher<'a> {
             }
         };
         let mut moved = Totals::new();
-        sums(edited, 1.0, &mut moved);
-        sums(base, -1.0, &mut moved);
+        sums((edited, base), 1.0, &mut moved);
+        sums((base, edited), -1.0, &mut moved);
         moved.retain(|_, delta| delta.abs() > 1e-9);
         if moved.is_empty() {
             return Ok(());
@@ -1500,6 +1512,44 @@ impl<'a> Patcher<'a> {
         let rows = self.remove.into_iter().map(|at| (at.table, at.row));
         self.out.remove_rows(rows)?;
         Ok(self.out)
+    }
+
+    /// Clears the date left in a row whose constraint type was empty, when a
+    /// constraint with no date is written into it: mapping would otherwise
+    /// give the new constraint that date. `cstr_date`, `cstr_date2`.
+    fn clear_leftover_dates(
+        &mut self,
+        at: RowRef,
+        before: &m::Activity,
+        after: &m::Activity,
+    ) -> Result<(), PatchError> {
+        let pairs = [
+            (
+                "cstr_date",
+                before.primary_constraint,
+                after.primary_constraint,
+            ),
+            (
+                "cstr_date2",
+                before.secondary_constraint,
+                after.secondary_constraint,
+            ),
+        ];
+        for (field, was, is) in pairs {
+            if was.is_some() || is.is_none_or(|c| c.date.is_some()) {
+                continue;
+            }
+            let table = &self.raw.tables()[at.table];
+            let Some(column) = table.field_index(field) else {
+                continue;
+            };
+            let left = table.rows.get(at.row).and_then(|row| row.get(column));
+            if left.is_some_and(|text| !text.is_empty()) {
+                self.out
+                    .set_cells(at.table, at.row, &[(column, String::new())])?;
+            }
+        }
+        Ok(())
     }
 
     /// Rewrites the cells whose formatted value differs between `before` and `after`.
@@ -2458,12 +2508,14 @@ pub fn hours(minutes: m::Minutes) -> Option<String> {
 }
 
 /// Percent complete as written: at most 4 decimal places, so binary-float
-/// noise like `0.30000000000000004` is refused rather than written.
+/// noise like `0.30000000000000004` is refused rather than written. A
+/// negative zero is written `0`.
 fn percent(value: Option<f64>) -> Option<String> {
     let Some(v) = value else {
         return Some(String::new());
     };
-    let text = v.to_string();
+    // Adding zero turns -0.0 into 0.0 and leaves every other value as it is.
+    let text = (v + 0.0).to_string();
     let decimals = text.split_once('.').map_or(0, |(_, frac)| frac.len());
     (v.is_finite() && decimals <= 4).then_some(text)
 }
@@ -2476,11 +2528,13 @@ fn opt_hours(value: Option<m::Minutes>) -> Option<String> {
     value.map_or(Some(String::new()), hours)
 }
 
-/// A stored number, as written: empty for none, and refused if it isn't finite.
+/// A stored number, as written: empty for none, `0` for a negative zero, and
+/// refused if it isn't finite.
 pub(crate) fn decimal(value: Option<f64>) -> Option<String> {
     match value {
         None => Some(String::new()),
-        Some(v) if v.is_finite() => Some(v.to_string()),
+        // Adding zero turns -0.0 into 0.0 and leaves every other value as it is.
+        Some(v) if v.is_finite() => Some((v + 0.0).to_string()),
         Some(_) => None,
     }
 }

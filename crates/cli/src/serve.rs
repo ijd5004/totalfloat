@@ -8,8 +8,8 @@ use std::sync::{Arc, RwLock};
 use axum::Router;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Serialize;
@@ -40,7 +40,8 @@ pub struct App {
     location: PathBuf,
     /// The portfolio file served, if `serve` was given one.
     portfolio: Option<PathBuf>,
-    view: RwLock<Arc<View>>,
+    /// The view shown, and its number: each view shown gets the next one.
+    view: RwLock<(u64, Arc<View>)>,
     writing: tokio::sync::Mutex<()>,
     /// Set while a risk analysis runs: each uses every core, so a second
     /// waits its turn rather than splitting them.
@@ -55,7 +56,7 @@ impl App {
         App {
             location,
             portfolio: None,
-            view: RwLock::new(view),
+            view: RwLock::new((1, view)),
             writing: tokio::sync::Mutex::new(()),
             risk_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -65,19 +66,27 @@ impl App {
     fn show(&self, view: View) -> Arc<View> {
         let view = Arc::new(view);
         assess_aside(&view);
-        match self.view.write() {
-            Ok(mut shown) => *shown = Arc::clone(&view),
-            Err(poisoned) => *poisoned.into_inner() = Arc::clone(&view),
-        }
+        encode_aside(&view);
+        let mut shown = match self.view.write() {
+            Ok(shown) => shown,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *shown = (shown.0 + 1, Arc::clone(&view));
         view
     }
 
     /// The view now. A request keeps the one it started with.
     fn current(&self) -> Arc<View> {
-        match self.view.read() {
-            Ok(view) => Arc::clone(&view),
-            Err(poisoned) => Arc::clone(&poisoned.into_inner()),
-        }
+        self.numbered().1
+    }
+
+    /// The view now, with its number, which [`VIEW_HEADER`] gives.
+    fn numbered(&self) -> (u64, Arc<View>) {
+        let shown = match self.view.read() {
+            Ok(shown) => shown,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        (shown.0, Arc::clone(&shown.1))
     }
 }
 
@@ -94,6 +103,24 @@ fn assess_aside(view: &Arc<View>) {
         .name("assess-held".to_owned())
         .spawn(move || view.assess_held());
     // Without the thread, the first preview assesses it instead.
+    drop(spawned);
+}
+
+/// Encodes a newly shown view's rows, links and WBS on a thread of their own,
+/// while the answer to the change that showed it is on its way: the page
+/// fetches them as soon as it reads that answer. A request that comes sooner
+/// waits for this one encoding rather than making its own.
+fn encode_aside(view: &Arc<View>) {
+    let view = Arc::clone(view);
+    let spawned = std::thread::Builder::new()
+        .name("encode-shown".to_owned())
+        .spawn(move || {
+            // A failure is kept with the view, and its request answers it.
+            let _ = view.rows();
+            let _ = view.links();
+            let _ = view.wbs();
+        });
+    // Without the thread, the page's requests encode them instead.
     drop(spawned);
 }
 
@@ -524,7 +551,14 @@ fn refusal(error: &CliError) -> Response {
         StatusCode::UNPROCESSABLE_ENTITY
     } else if error.code.starts_with("no-such-") {
         StatusCode::NOT_FOUND
-    } else if ["branch-moved", "not-checked-out", "branch-shown"].contains(&error.code) {
+    } else if [
+        "branch-moved",
+        "not-checked-out",
+        "branch-shown",
+        "view-moved",
+    ]
+    .contains(&error.code)
+    {
         StatusCode::CONFLICT
     } else if error.code == "read-only" {
         StatusCode::FORBIDDEN
@@ -577,19 +611,34 @@ async fn on_view(
     work: impl FnOnce(&View, &Params) -> Result<Response, CliError> + Send + 'static,
 ) -> Response {
     let mut takes = allowed.to_vec();
-    takes.push("at");
+    takes.extend(["at", "view"]);
     let params = match checked(params, &takes) {
         Ok(params) => params,
         Err(error) => return refusal(&error),
     };
-    let view = app.current();
+    let (number, view) = app.numbered();
+    // The view shown, numbered, unless the request reads another point.
+    let shown = !params.contains_key("at");
+    if let Some(asked) = params.get("view").filter(|_| shown)
+        && asked.parse::<u64>().ok() != Some(number)
+    {
+        return refusal(&view_moved(asked));
+    }
     let answer = tokio::task::spawn_blocking(move || match params.get("at") {
         Some(at) => work(&elsewhere(&view, at)?, &params),
         None => work(&view, &params),
     })
     .await;
     match answer {
-        Ok(Ok(response)) => response,
+        Ok(Ok(mut response)) => {
+            if shown {
+                response.headers_mut().insert(
+                    HeaderName::from_static(VIEW_HEADER),
+                    HeaderValue::from(number),
+                );
+            }
+            response
+        }
         Ok(Err(error)) => refusal(&error),
         Err(_) => refusal(&CliError::new(
             "serve-failed",
@@ -597,6 +646,20 @@ async fn on_view(
             "this is a bug; the schedule shown is unaffected",
         )),
     }
+}
+
+/// The header that numbers the view a read of what's shown came from. A page
+/// that sends the number back as `?view=` with its other reads gets them all
+/// from that view, or [`view_moved`].
+pub const VIEW_HEADER: &str = "x-totalfloat-view";
+
+/// A read asked for view `asked` after the server moved on to another.
+fn view_moved(asked: &str) -> CliError {
+    CliError::new(
+        "view-moved",
+        format!("the view shown is no longer view {asked}"),
+        "read what's shown again, starting with the summary",
+    )
 }
 
 /// The view of another point in the same store, for `?at=`.

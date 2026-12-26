@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type Api, ApiError, type Explanation, type Fields, type Layout, type Leveling, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
+import { type Api, ApiError, type At, type Explanation, type Fields, type Layout, type Leveling, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
 import { type Registry, appTakes, bindingOf } from "../commands";
 import { ChangesPanel } from "../edit/ChangesPanel";
 import { type Change, Editing, changesWaiting, latest as latestChanges, wbsNamed } from "../edit/editing";
@@ -11,6 +11,7 @@ import { DEFAULT_ZOOM, type ZoomChoice, stepZoom } from "../gantt/time";
 import { Grid, type GridActions, type GridEditing, type GridLayout } from "../grid/Grid";
 import { DeleteDialog, type Deleting } from "./DeleteDialog";
 import { finderOf } from "./finder";
+import { Following } from "./follow";
 import type { Band } from "../grid/model";
 import { type PrintColumn, PrintView } from "../print/PrintView";
 import { COLUMNS, type Compared, type Units, isLeveled, isShownWhileOn, showUnits } from "../grid/columns";
@@ -73,14 +74,19 @@ const NOTHING: Shown = { summary: null, rows: null, links: null, order: null, na
  * The rows with `level`'s leveled dates; if leveling is refused, as for work
  * that fits nowhere, the plain rows and the refusal.
  */
-async function rowsLeveled(api: Api, level: Leveling): Promise<{ rows: Rows; refused: ApiError | null }> {
-  if (level === "off") return { rows: await api.rows(), refused: null };
+async function rowsLeveled(api: Api, level: Leveling, of: At = {}): Promise<{ rows: Rows; refused: ApiError | null }> {
+  if (level === "off") return { rows: await api.rows(of), refused: null };
   try {
-    return { rows: await api.rows({ level }), refused: null };
+    return { rows: await api.rows({ ...of, level }), refused: null };
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status === 0) throw error;
-    return { rows: await api.rows(), refused: error };
+    if (!(error instanceof ApiError) || error.status === 0 || viewMoved(error)) throw error;
+    return { rows: await api.rows(of), refused: error };
   }
+}
+
+/** Whether a read was refused because the server shows another view now. */
+function viewMoved(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "view-moved";
 }
 
 /**
@@ -140,21 +146,51 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
   { id: "history", command: "view.history", label: "History", name: "History: changes, branches and baselines", keys: ["alt+h"] },
 ];
 
+/**
+ * How many loads read from one view when the view moves during each. The
+ * next reads whatever is shown, as the live feed announces any view after
+ * it and so has the page load again.
+ */
+const VIEW_TRIES = 3;
+
 /** Everything the shell shows, or why it couldn't be fetched. */
-async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
+export async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
-    const summary = await api.summary();
-    // The WBS tree only orders the bands; without it they fall back to code order.
-    const wbs = api.wbs().catch(() => null);
-    // Without them the grid still shows, with no filtering or grouping by codes and fields.
-    const fields = api.fields().catch(() => null);
-    const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level), api.links(), wbs, fields]);
-    return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
+    for (let tries = 1; ; tries++) {
+      try {
+        return await fetchView(api, level, tries <= VIEW_TRIES);
+      } catch (error) {
+        if (!viewMoved(error) || tries > VIEW_TRIES) throw error;
+      }
+    }
   } catch (error) {
     return error instanceof ApiError
       ? error
       : new ApiError(0, "unreachable", "The server couldn't be reached.", "Is `totalfloat serve` still running?");
   }
+}
+
+/**
+ * Everything the shell shows, all from the one view the summary came from:
+ * the live feed's notice of its point is then skipped (`follow.ts`). Unless
+ * `pinned` is false, each read names that view, and is refused with
+ * `view-moved` if the server shows another by then.
+ */
+async function fetchView(api: Api, level: Leveling, pinned: boolean): Promise<Shown> {
+  const { summary, view } = await api.summaryShown();
+  const of: At = view && pinned ? { view } : {};
+  // Left out if it can't be read, unless the view moved.
+  const optional = <T,>(read: Promise<T>): Promise<T | null> =>
+    read.catch((error: unknown) => {
+      if (viewMoved(error)) throw error;
+      return null;
+    });
+  // The WBS tree only orders the bands; without it they fall back to code order.
+  const wbs = optional(api.wbs(of));
+  // Without them the grid still shows, with no filtering or grouping by codes and fields.
+  const fields = optional(api.fields(of));
+  const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level, of), api.links(of), wbs, fields]);
+  return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
 }
 
 /** The WBS's order, or null for code order if the tree is missing or malformed. */
@@ -534,11 +570,22 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const [leveling, setLeveling] = useState<Leveling>("off");
   const levelingNow = useRef<Leveling>("off");
 
-  /** Fetches everything shown again, and shows it; resolves with it, or null if it isn't shown. */
-  const load = useCallback((): Promise<Shown | null> => {
+  // What the loads and the live feed's notices have shown, so each point is fetched once.
+  const following = useRef(new Following());
+
+  /**
+   * Fetches everything shown again, and shows it; resolves with it, or null
+   * if it isn't shown. `point` is the point the server shows, if known.
+   */
+  const load = useCallback((point: string | null = null): Promise<Shown | null> => {
     const ticket = ++latest.current;
+    following.current.started(point);
     const loading = fetchShown(api, levelingNow.current).then((result) => {
       if (!mounted.current || ticket !== latest.current) return null;
+      const failed = result instanceof ApiError;
+      const summary = failed ? null : result.summary;
+      // A notice skipped for this load that it didn't show is loaded now.
+      if (following.current.finished(!failed, summary?.branch ?? null, summary?.head ?? null)) return load();
       if (result instanceof ApiError) {
         setFailed(result);
         return null;
@@ -558,17 +605,30 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   }, [api]);
 
   /**
-   * Loads, and resolves with what ends up shown: if a newer load overtakes
-   * this one, as the live feed's can after a change, it waits for that.
+   * Resolves with what ends up shown once `loading` is done: if a newer load
+   * overtakes it, as the live feed's can after a change, it waits for that.
    */
-  const loadShown = useCallback(async (): Promise<Shown | null> => {
-    let loading = load();
+  const settled = useCallback(async (loading: Promise<Shown | null>): Promise<Shown | null> => {
     for (;;) {
       const result = await loading;
       if (loading === inflight.current || !mounted.current) return result;
       loading = inflight.current;
     }
-  }, [load]);
+  }, []);
+  /** Loads, and resolves with what ends up shown. */
+  const loadShown = useCallback((point: string | null = null) => settled(load(point)), [load, settled]);
+  /**
+   * Shows the server's view after a change, whose answer named its `head`:
+   * a load still out for that point, as the live feed's can be, is waited
+   * for, and none is started for it again.
+   */
+  const loadAfter = useCallback(
+    (head?: string | null): Promise<Shown | null> => {
+      const { point, waits } = following.current.after(head);
+      return waits ? settled(inflight.current) : loadShown(point);
+    },
+    [loadShown, settled],
+  );
 
   useEffect(() => {
     void load();
@@ -754,7 +814,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setPathRows(shown.rows);
     if (path) setPath(null);
   }
-  useEffect(() => editing.reloadWith(() => loadShown().then((loaded) => loaded && editable(loaded))), [editing, loadShown]);
+  useEffect(() => editing.reloadWith((head) => loadAfter(head).then((loaded) => loaded && editable(loaded))), [editing, loadAfter]);
   useEffect(() => editing.show(editable(shown)), [editing, shown]);
   const edit = useSyncExternalStore(editing.subscribe, editing.state);
   // The first edit waiting opens the Changes panel when the right column is
@@ -1047,7 +1107,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       onEvent: (event) => {
         // The view moved: what's shown is calculated anew. A branch made or
         // dropped changes the picker.
-        if (event.event === "view" || event.event === "branch") void load();
+        const { load: loads, point } = following.current.heard(event);
+        if (loads) void load(point);
         // A proposal made or decided changes what waits for review; a head
         // that moves lists them again too (below).
         if (event.event === "proposal" && isStore.current) listProposals();

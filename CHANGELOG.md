@@ -9,6 +9,11 @@
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
 
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
+- `totalfloat serve`'s reads of what it shows, such as `/api/1/summary` and `/api/1/rows`, name the view they came from in the `x-totalfloat-view` header. A read that sends that number back as `?view=` is refused with `view-moved` (409) once the server shows another view, so the app's table, links and summary always come from one calculation.
+
+### Changed
+
+- A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
 
 ### Fixed
 
