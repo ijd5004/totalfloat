@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServerEvent } from "../api";
-import { eventLoads, pointOf } from "./follow";
+import { Following, eventLoads, pointOf } from "./follow";
 
 const view = (branch: string | null, head: string | null): ServerEvent => ({
   schema: "totalfloat.event/1",
@@ -75,5 +75,68 @@ describe("eventLoads", () => {
       },
     } as ServerEvent;
     expect(eventLoads(changeset, pointOf("main", "c1"), "main")).toBe(false);
+  });
+});
+
+/** Following a page that has shown main at c1. */
+function showing(): Following {
+  const following = new Following();
+  following.started(null);
+  following.finished(true, "main", "c1");
+  return following;
+}
+
+describe("Following", () => {
+  it("loads once for an edit the page recorded, whose notice comes while it loads", () => {
+    const following = showing();
+    const { point, waits } = following.after("c2");
+    expect(waits).toBe(false);
+    expect(point).toBe(pointOf("main", "c2"));
+    following.started(point);
+    expect(following.heard(view("main", "c2")).load).toBe(false);
+    expect(following.finished(true, "main", "c2")).toBe(false);
+    // Shown now, so a late notice of it is skipped too.
+    expect(following.heard(view("main", "c2")).load).toBe(false);
+  });
+
+  it("loads again when the load shows another point than a notice it skipped", () => {
+    const following = showing();
+    following.started(following.after("c2").point);
+    expect(following.heard(view("main", "c2")).load).toBe(false);
+    // The server was on another branch at c2: the notice wasn't met.
+    expect(following.finished(true, "alt", "c2")).toBe(true);
+  });
+
+  it("loads again once when a load fails after a notice was skipped for it", () => {
+    const following = showing();
+    following.started(following.after("c2").point);
+    following.heard(view("main", "c2"));
+    expect(following.finished(false, null, null)).toBe(true);
+    following.started(null);
+    expect(following.finished(false, null, null)).toBe(false);
+    // Nothing is known after a failure, so the next notice loads.
+    expect(following.heard(view("main", "c2")).load).toBe(true);
+  });
+
+  it("waits for a load still out for the point an edit answered with", () => {
+    const following = showing();
+    const heard = following.heard(view("main", "c2"));
+    expect(heard).toEqual({ load: true, point: pointOf("main", "c2") });
+    following.started(heard.point);
+    expect(following.after("c2").waits).toBe(true);
+    expect(following.after("c3").waits).toBe(false);
+  });
+
+  it("starts a load after an edit when the one for its point has finished", () => {
+    const following = showing();
+    // The page shows main at c1, and the answer names c1: the server may
+    // show another branch at c1, so it's fetched again.
+    expect(following.after("c1").waits).toBe(false);
+  });
+
+  it("leaves the branch shown moving to its view notice", () => {
+    const following = showing();
+    expect(following.heard(branch("moved", "main", "c2")).load).toBe(false);
+    expect(following.heard(view("main", "c2"))).toEqual({ load: true, point: pointOf("main", "c2") });
   });
 });

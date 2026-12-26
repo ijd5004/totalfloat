@@ -11,7 +11,7 @@ import { DEFAULT_ZOOM, type ZoomChoice, stepZoom } from "../gantt/time";
 import { Grid, type GridActions, type GridEditing, type GridLayout } from "../grid/Grid";
 import { DeleteDialog, type Deleting } from "./DeleteDialog";
 import { finderOf } from "./finder";
-import { eventLoads, pointOf } from "./follow";
+import { Following } from "./follow";
 import type { Band } from "../grid/model";
 import { type PrintColumn, PrintView } from "../print/PrintView";
 import { COLUMNS, type Compared, type Units, isLeveled, isShownWhileOn, showUnits } from "../grid/columns";
@@ -144,11 +144,14 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
 /** Everything the shell shows, or why it couldn't be fetched. */
 async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
+    // First, so the rest is of the point it names or a later one: the live
+    // feed's notice of that point is then skipped (`follow.ts`).
+    const summary = await api.summary();
     // The WBS tree only orders the bands; without it they fall back to code order.
     const wbs = api.wbs().catch(() => null);
     // Without them the grid still shows, with no filtering or grouping by codes and fields.
     const fields = api.fields().catch(() => null);
-    const [summary, { rows, refused }, links, tree, found] = await Promise.all([api.summary(), rowsLeveled(api, level), api.links(), wbs, fields]);
+    const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level), api.links(), wbs, fields]);
     return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
   } catch (error) {
     return error instanceof ApiError
@@ -534,12 +537,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const [leveling, setLeveling] = useState<Leveling>("off");
   const levelingNow = useRef<Leveling>("off");
 
-  // The point the latest load shows or is fetching, by `pointOf`, once it's
-  // known: from what asked for the load, then from the summary it fetched.
-  // The live feed's `view` of that point is then not fetched again.
-  const aimed = useRef<string | null>(null);
-  // The branch shown, for the point an edit's answer names.
-  const branchShown = useRef<string | null>(null);
+  // What the loads and the live feed's notices have shown, so each point is fetched once.
+  const following = useRef(new Following());
 
   /**
    * Fetches everything shown again, and shows it; resolves with it, or null
@@ -547,16 +546,17 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
    */
   const load = useCallback((point: string | null = null): Promise<Shown | null> => {
     const ticket = ++latest.current;
-    aimed.current = point;
+    following.current.started(point);
     const loading = fetchShown(api, levelingNow.current).then((result) => {
       if (!mounted.current || ticket !== latest.current) return null;
+      const failed = result instanceof ApiError;
+      const summary = failed ? null : result.summary;
+      // A notice skipped for this load that it didn't show is loaded now.
+      if (following.current.finished(!failed, summary?.branch ?? null, summary?.head ?? null)) return load();
       if (result instanceof ApiError) {
-        aimed.current = null;
         setFailed(result);
         return null;
       }
-      aimed.current = pointOf(result.summary?.branch, result.summary?.head);
-      branchShown.current = result.summary?.branch ?? null;
       // Leveling refused: the plain rows show, and leveling goes off.
       if (result.levelRefused) {
         levelingNow.current = "off";
@@ -586,13 +586,13 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const loadShown = useCallback((point: string | null = null) => settled(load(point)), [load, settled]);
   /**
    * Shows the server's view after a change, whose answer named its `head`:
-   * a load already fetching or showing that point is waited for, and none is
-   * started for it again.
+   * a load still out for that point, as the live feed's can be, is waited
+   * for, and none is started for it again.
    */
   const loadAfter = useCallback(
     (head?: string | null): Promise<Shown | null> => {
-      const point = pointOf(branchShown.current, head);
-      return point !== null && point === aimed.current ? settled(inflight.current) : loadShown(point);
+      const { point, waits } = following.current.after(head);
+      return waits ? settled(inflight.current) : loadShown(point);
     },
     [loadShown, settled],
   );
@@ -1074,9 +1074,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       onEvent: (event) => {
         // The view moved: what's shown is calculated anew. A branch made or
         // dropped changes the picker.
-        if (eventLoads(event, aimed.current, branchShown.current)) {
-          void load(event.event === "view" ? pointOf(event.branch, event.head) : null);
-        }
+        const { load: loads, point } = following.current.heard(event);
+        if (loads) void load(point);
         // A proposal made or decided changes what waits for review; a head
         // that moves lists them again too (below).
         if (event.event === "proposal" && isStore.current) listProposals();
