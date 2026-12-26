@@ -119,7 +119,7 @@ fn activity(s: &mut Schedule, n: u64) -> &mut Activity {
 fn a_clean_chain_passes_everything_it_can_measure() {
     let assessment = assess(&chain(60), &[], &Thresholds::default());
     assert_eq!(assessment.failed(), 0, "{:#?}", assessment.checks);
-    assert_eq!(assessment.checks.len(), 21);
+    assert_eq!(assessment.checks.len(), 23);
 }
 
 #[test]

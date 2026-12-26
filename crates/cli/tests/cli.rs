@@ -4307,7 +4307,7 @@ fn check_json_lists_every_check() {
     let (_, stdout, _) = run(&["check", LINKED, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["schema"], "totalfloat.check/1");
-    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 21);
+    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 23);
 }
 
 #[test]
