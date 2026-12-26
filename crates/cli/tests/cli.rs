@@ -6610,12 +6610,12 @@ fn trend_warns_of_a_milestone_no_point_holds() {
     let report: serde_json::Value = serde_json::from_str(&trend_success(&args)).unwrap();
     let warnings = report["warnings"].as_array().unwrap();
     assert!(
-        warnings.contains(&"--milestone ZZ: no point has an activity ZZ".into()),
+        warnings.contains(&"Milestone ZZ: no point has an activity ZZ".into()),
         "{warnings:?}"
     );
     assert!(
         warnings.contains(
-            &"--milestone A1: A1 isn't a milestone at any point; it is a task activity".into()
+            &"Milestone A1: A1 isn't a milestone at any point; it is a task activity".into()
         ),
         "{warnings:?}"
     );
@@ -6625,11 +6625,11 @@ fn trend_warns_of_a_milestone_no_point_holds() {
     assert_eq!(point["milestones"][0]["date"], serde_json::Value::Null);
     let text = trend_success(&args[..args.len() - 1]);
     assert!(
-        text.contains("Warning: --milestone ZZ: no point has an activity ZZ"),
+        text.contains("Warning: Milestone ZZ: no point has an activity ZZ"),
         "{text}"
     );
     assert!(
-        text.contains("Warning: --milestone A1: A1 isn't a milestone"),
+        text.contains("Warning: Milestone A1: A1 isn't a milestone"),
         "{text}"
     );
 
@@ -6650,7 +6650,7 @@ fn trend_warns_of_a_milestone_no_point_holds() {
     assert!(
         !warnings
             .iter()
-            .any(|w| w.as_str().unwrap().contains("--milestone M1")),
+            .any(|w| w.as_str().unwrap().contains("Milestone M1:")),
         "{warnings:?}"
     );
 }

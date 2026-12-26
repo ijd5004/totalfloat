@@ -486,10 +486,10 @@ fn missing_milestones(tracks: &[Track]) -> Vec<String> {
         .filter(|(_, held, _)| !held)
         .map(|(code, _, other)| match other {
             Some(kind) => format!(
-                "--milestone {code}: {code} isn't a milestone at any point; it is a {} activity",
+                "Milestone {code}: {code} isn't a milestone at any point; it is a {} activity",
                 crate::query::type_label(kind)
             ),
-            None => format!("--milestone {code}: no point has an activity {code}"),
+            None => format!("Milestone {code}: no point has an activity {code}"),
         })
         .collect()
 }
