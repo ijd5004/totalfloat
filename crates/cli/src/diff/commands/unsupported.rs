@@ -258,18 +258,16 @@ fn dictionaries(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedu
         omitted,
         "obs",
         (&from.obs, &to.obs),
-        unique((&from.obs, &to.obs), |row| row.name.clone(), |id| id.get()),
+        unique((&from.obs, &to.obs), |row| row.name.clone()),
         |row| row.source = None,
     );
     rows(
         omitted,
         "project_code_type",
         (&from.project_code_types, &to.project_code_types),
-        unique(
-            (&from.project_code_types, &to.project_code_types),
-            |row| row.name.clone(),
-            |id| id.get(),
-        ),
+        unique((&from.project_code_types, &to.project_code_types), |row| {
+            row.name.clone()
+        }),
         |row| row.source = None,
     );
     // A value is named by its type in the schedule that holds it.
@@ -289,52 +287,43 @@ fn dictionaries(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedu
         omitted,
         "project_code_value",
         (&from.project_codes, &to.project_codes),
-        unique((&from.project_codes, &to.project_codes), value_name, |id| {
-            id.get()
-        }),
+        unique((&from.project_codes, &to.project_codes), value_name),
         |row| row.source = None,
     );
     rows(
         omitted,
         "cost_account",
         (&from.cost_accounts, &to.cost_accounts),
-        unique(
-            (&from.cost_accounts, &to.cost_accounts),
-            |row| row.short_name.clone(),
-            |id| id.get(),
-        ),
+        unique((&from.cost_accounts, &to.cost_accounts), |row| {
+            row.short_name.clone()
+        }),
         |row| row.source = None,
     );
     rows(
         omitted,
         "expense_category",
         (&from.expense_categories, &to.expense_categories),
-        unique(
-            (&from.expense_categories, &to.expense_categories),
-            |row| row.name.clone(),
-            |id| id.get(),
-        ),
+        unique((&from.expense_categories, &to.expense_categories), |row| {
+            row.name.clone()
+        }),
         |row| row.source = None,
     );
     rows(
         omitted,
         "notebook_topic",
         (&from.notebook_topics, &to.notebook_topics),
-        unique(
-            (&from.notebook_topics, &to.notebook_topics),
-            |row| row.name.clone(),
-            |id| id.get(),
-        ),
+        unique((&from.notebook_topics, &to.notebook_topics), |row| {
+            row.name.clone()
+        }),
         |row| row.source = None,
     );
 }
 
 /// Names each row by `name`, with ` (ID)` after a name that two rows of
 /// either schedule share.
-fn unique<K: Ord, V>(
+fn unique<K: Ord + std::fmt::Display, V>(
     (from, to): (&BTreeMap<K, V>, &BTreeMap<K, V>),
     name: impl Fn(&V) -> String,
-    id: impl Fn(&K) -> u64,
 ) -> impl Fn(&K, &V) -> String {
     let mut names: BTreeMap<String, BTreeSet<&K>> = BTreeMap::new();
     for (key, row) in from.iter().chain(to) {
@@ -348,7 +337,7 @@ fn unique<K: Ord, V>(
     move |key: &K, row: &V| {
         let named = name(row);
         if shared.contains(&named) {
-            format!("{named} ({})", id(key))
+            format!("{named} ({key})")
         } else {
             named
         }
