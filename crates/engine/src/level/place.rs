@@ -1125,7 +1125,7 @@ fn place_one(
     (setup, i): (&Setup<'_>, usize),
     dates: &mut [Option<Dates>],
     (load, pool): (&Load, &mut Pool<'_>),
-    floor: Option<&smooth::Floor>,
+    smoothed: Option<&smooth::Floor>,
 ) -> Result<One, EngineError> {
     let ctx = &mut *unit.ctx;
     let plain = unit.plain;
@@ -1159,13 +1159,13 @@ fn place_one(
         let mover = mover(ctx, setup, i)?;
         // A smoothed start later than the earliest holds the search there,
         // and is the start's cause where it fits (TF-045, item 8).
-        let found = match floor {
-            Some(floor) if floor.start > mover.calendar.next_work_instant(found.start)? => Dates {
-                start: floor.start,
-                finish: mover.finish(floor.start)?,
+        let found = match smoothed {
+            Some(to) if to.start > mover.calendar.next_work_instant(found.start)? => Dates {
+                start: to.start,
+                finish: mover.finish(to.start)?,
                 start_cause: DateProvenance::Smoothed {
-                    resource: floor.resource,
-                    from: floor.from,
+                    resource: to.resource,
+                    from: to.from,
                 },
                 finish_cause: DateProvenance::Duration {
                     from_date: DateField::EarlyStart,
