@@ -104,12 +104,7 @@ impl<'a> Context<'a> {
                 .values()
                 .map(|r| (r.id, r.short_name.as_str())),
         );
-        let role_of = firsts(
-            schedule
-                .roles
-                .values()
-                .map(|r| (r.id, r.short_name.as_str())),
-        );
+        let role_of = role_firsts(schedule);
         let mut links_into: BTreeMap<ActivityId, Vec<&Relationship>> = BTreeMap::new();
         for link in schedule.relationships.values() {
             links_into.entry(link.successor).or_default().push(link);
@@ -400,13 +395,50 @@ fn code_types(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
 /// Every role, by short name, each under its parent once the parent is
 /// written, so a parent is always defined above the roles under it.
 /// For each of `named`, in id order, the first with its short name, ignoring
-/// case: the one the text writes, and the one `edit --apply` matches. The
-/// text matches resources and roles by short name, so it can hold only one.
+/// ASCII case: the one the text writes, and the one `edit --apply` matches.
+/// The text matches resources and roles by short name, so it can hold only
+/// one.
 fn firsts<'n, I: Ord + Copy>(named: impl Iterator<Item = (I, &'n str)>) -> BTreeMap<I, I> {
     let mut first: BTreeMap<String, I> = BTreeMap::new();
     named
-        .map(|(id, name)| (id, *first.entry(name.to_lowercase()).or_insert(id)))
+        .map(|(id, name)| (id, *first.entry(name.to_ascii_lowercase()).or_insert(id)))
         .collect()
+}
+
+/// The role the text writes for each role ([`firsts`]).
+pub(crate) fn role_firsts(schedule: &Schedule) -> BTreeMap<RoleId, RoleId> {
+    firsts(
+        schedule
+            .roles
+            .values()
+            .map(|r| (r.id, r.short_name.as_str())),
+    )
+}
+
+/// Whether following `id`'s parents, as the text writes them ([`firsts`]),
+/// comes back to it. The text breaks such a loop by writing one role in it
+/// without its parent.
+pub(crate) fn in_parent_loop(
+    schedule: &Schedule,
+    role_of: &BTreeMap<RoleId, RoleId>,
+    id: RoleId,
+) -> bool {
+    let parent = |id: RoleId| {
+        schedule
+            .roles
+            .get(&id)
+            .and_then(|r| r.parent)
+            .and_then(|p| role_of.get(&p).copied())
+    };
+    let mut at = parent(id);
+    for _ in 0..schedule.roles.len() {
+        match at {
+            Some(p) if p == id => return true,
+            Some(p) => at = parent(p),
+            None => return false,
+        }
+    }
+    false
 }
 
 fn role_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
@@ -428,7 +460,8 @@ fn role_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
     let mut written: BTreeSet<RoleId> = BTreeSet::new();
     let mut items = Vec::new();
     // Each pass writes the roles whose parent is written or absent; a loop of
-    // parents, which a file could hold, is written last without its parent.
+    // parents, which a file could hold, is broken at its first role, written
+    // without its parent.
     while written.len() < roles.len() {
         let ready: Vec<_> = roles
             .iter()
@@ -437,7 +470,12 @@ fn role_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
             .copied()
             .collect();
         let pass: Vec<_> = if ready.is_empty() {
-            let first = roles.iter().find(|r| !written.contains(&r.id)).copied();
+            let first = roles
+                .iter()
+                .find(|r| {
+                    !written.contains(&r.id) && in_parent_loop(schedule, &context.role_of, r.id)
+                })
+                .copied();
             if let Some(role) = first {
                 notes.add(
                     "role-parent-loops",
@@ -901,6 +939,13 @@ fn resources(
             .amounts
             .budgeted_units
             .filter(|u| u.is_finite() && *u >= 0.0);
+        if units.is_none() {
+            notes.add(
+                "assignment-units",
+                "assignments with no budgeted units; a schedule built from the text gives them the resource's default, or none when the resource has another assignment on the activity",
+                &activity.code,
+            );
+        }
         match on.entry(resource.short_name.clone()) {
             std::collections::btree_map::Entry::Vacant(slot) => {
                 slot.insert(units);
@@ -917,13 +962,6 @@ fn resources(
     }
     on.into_iter()
         .map(|(resource, units)| {
-            if units.is_none() {
-                notes.add(
-                    "assignment-units",
-                    "assignments with no budgeted units; a schedule built from the text gives them the resource's default",
-                    &activity.code,
-                );
-            }
             line(ActivityDetail::Resource {
                 resource: word(&resource),
                 units: units.map(Value::new),
