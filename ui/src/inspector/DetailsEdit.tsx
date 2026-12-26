@@ -430,14 +430,17 @@ export function CodesEdit({ details, of, edit, fields }: { details: Details; of:
 }
 
 /** The Notes section: each note by topic, editable as plain text, and a form to add one. */
-export function NotesEdit({ details, of, edit }: { details: Details; of: Edited; edit: DetailEditing }) {
+export function NotesEdit({ details, of, edit, topics }: { details: Details; of: Edited; edit: DetailEditing; topics: readonly string[] }) {
   const waiting = waitingFor(edit, of);
+  const listId = useId();
   const [editing, setEditing] = useState<{ topic: string; text: string } | null>(null);
   const [topic, setTopic] = useState("");
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const held = new Map(details.notes.map((note) => [note.topic, note.text]));
   const adding = waitingNames(waiting, of, "note").filter((t) => !held.has(t));
+  // The file's topics for activities, less those this one has a note under.
+  const offered = topics.filter((t) => !holds([...held.keys(), ...adding], t));
   const add = (event: FormEvent) => {
     event.preventDefault();
     const name = topic.trim();
@@ -550,7 +553,12 @@ export function NotesEdit({ details, of, edit }: { details: Details; of: Edited;
         </dl>
       )}
       <form className="inspector-note-form" aria-label={`Add a note to ${of.code}`} onSubmit={add}>
-        <input className="inspector-detail-input" aria-label="Notebook topic" placeholder="Notebook topic" value={topic} onChange={(event) => setTopic(event.target.value)} />
+        <input className="inspector-detail-input" aria-label="Notebook topic" placeholder="Notebook topic" list={listId} value={topic} onChange={(event) => setTopic(event.target.value)} />
+        <datalist id={listId}>
+          {offered.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
         <textarea aria-label="New note" placeholder="The note, as plain text" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
         <span className="inspector-note-actions">
           <button type="submit" className="inspector-detail-button">

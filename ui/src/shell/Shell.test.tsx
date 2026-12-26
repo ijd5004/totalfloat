@@ -15,7 +15,7 @@ import { Shell, levelingWords, litOf, orderOf, pathWords } from "./Shell";
 
 /** `/api/1/wbs` with no projects. */
 const NO_WBS = { schema: "totalfloat.wbs/1", projects: [] };
-const NO_FIELDS = { schema: "totalfloat.fields/1", activity_codes: [], activity_udfs: [] };
+const NO_FIELDS = { schema: "totalfloat.fields/1", activity_codes: [], activity_udfs: [], notebook_topics: [] };
 
 afterEach(cleanup);
 

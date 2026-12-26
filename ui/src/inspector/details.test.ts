@@ -36,6 +36,7 @@ describe("the columns asked for", () => {
       { label: "Pour", data_type: "start-date" },
       { label: " Owner", data_type: "text" },
     ],
+    notebook_topics: [],
   };
 
   it("leaves out names the query would trim or refuse, and asks for each once", () => {

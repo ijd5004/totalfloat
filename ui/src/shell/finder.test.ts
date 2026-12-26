@@ -18,6 +18,7 @@ describe("the grid's finder", () => {
         { name: "Empty", values: [] },
       ],
       activity_udfs: [{ label: "Crew size", data_type: "integer" }],
+      notebook_topics: [],
     } satisfies Fields;
     const asked: unknown[] = [];
     const api = { query: (params: unknown) => (asked.push(params), Promise.resolve({})) } as unknown as Api;
@@ -45,6 +46,7 @@ describe("the grid's finder", () => {
       schema: "totalfloat.fields/1",
       activity_codes: [type(["DESIGN", "BUILD"]), type(["BUILD", "COMMISSION"])],
       activity_udfs: [],
+      notebook_topics: [],
     } satisfies Fields;
     const finder = finderOf({} as Api, fields);
     expect(finder.groups.map((g) => g.field)).toEqual(["code:Phase"]);
@@ -62,6 +64,7 @@ describe("the grid's finder", () => {
       schema: "totalfloat.fields/1",
       activity_codes: [{ name: "Many", values: values.map((value) => ({ value, description: "" })) }],
       activity_udfs: Array.from({ length: 120 }, (_, k) => ({ label: `Field ${k}`, data_type: "text" })),
+      notebook_topics: [],
     } satisfies Fields;
     const finder = finderOf({} as Api, fields);
     // Every value offered to filter by, in sequence.

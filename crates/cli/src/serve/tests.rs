@@ -403,6 +403,27 @@ fn many_fields(directory: &Path) -> PathBuf {
     file
 }
 
+/// `GET /api/1/fields` lists the notebook topics a note on an activity can
+/// go under, in sequence, each name once, and leaves out those for other
+/// things.
+#[tokio::test]
+async fn fields_lists_the_activity_notebook_topics() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(root().join("fixtures/xer/notebooks.xer")).unwrap();
+    let scope = "%R\t3\t2\tN\tY\tY\tN\tScope\r\n";
+    assert!(text.contains(scope));
+    // A topic first in sequence, and a name another topic has in other case.
+    let more = "%R\t4\t-1\tN\tN\tN\tY\tAccess\r\n%R\t5\t9\tN\tN\tN\tY\tRISKS\r\n";
+    let file = directory.path().join("topics.xer");
+    std::fs::write(&file, text.replace(scope, &format!("{scope}{more}"))).unwrap();
+    let (status, fields) = against_mcp::call(&file, "GET", "/api/1/fields", None).await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{fields}");
+    assert_eq!(
+        fields["notebook_topics"],
+        serde_json::json!(["Access", "Basis of schedule", "Risks"])
+    );
+}
+
 /// `GET /api/1/fields` lists every code value in sequence and every user
 /// field, where the summary's `inspect` stops at 100.
 #[tokio::test]
