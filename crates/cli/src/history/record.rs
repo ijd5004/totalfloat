@@ -214,7 +214,8 @@ pub fn record_edit_reading(
     let copy = bytes.clone();
     let read = move || read_xer_bytes(copy, path).map(Loaded::new);
     std::thread::scope(|threads| {
-        // The stack the request's own thread reads files on.
+        // The stack the command line reads files on, which a large file can
+        // need; a blocking thread's default is smaller.
         let reading = std::thread::Builder::new()
             .stack_size(8 << 20)
             .spawn_scoped(threads, read);
@@ -463,6 +464,9 @@ mod tests {
         );
         let late = record_edit(&path, &second, &changed, parts(), asked).unwrap_err();
         assert_eq!(late.code, "branch-moved");
+        // Read back beside storing it, the refusal is the same.
+        let late = record_edit_reading(&path, &second, &changed, parts(), (asked, true));
+        assert_eq!(late.unwrap_err().code, "branch-moved");
         // An edit that changes nothing records nothing.
         let (now_head, now_raw) = read_head(&path, None).unwrap();
         assert!(

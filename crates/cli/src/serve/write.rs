@@ -216,7 +216,8 @@ async fn change(
 }
 
 /// [`change`], where `work` may also give what a recorded edit's calculation
-/// found, so the view after it needn't calculate the new head again.
+/// found and its file read back, so the view after it needn't read and
+/// calculate the new head again.
 async fn change_after(
     app: Arc<App>,
     work: impl FnOnce(&View) -> (Result<Response, CliError>, Option<After>) + Send + 'static,
@@ -361,7 +362,7 @@ pub async fn post_edit(State(app): State<Arc<App>>, body: Bytes) -> Response {
 }
 
 /// The answer to an edit request on `view`, with a recorded edit's
-/// calculation, which the view after it can stand on.
+/// calculation and file read back, which the view after it can stand on.
 fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), CliError> {
     let shown = shown(view, true)?;
     let branch = shown.branch.unwrap_or_default();
