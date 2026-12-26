@@ -357,3 +357,102 @@ fn two_later_calendars_with_one_name_do_not_share_an_earlier_one() {
         report.not_carried
     );
 }
+
+#[test]
+fn names_dictionary_rows_no_edit_carries() {
+    let before = fixture();
+    let mut later = Replay::new(&before);
+    for edit in [
+        json!({"op":"add_obs","obs":"Owner"}),
+        json!({"op":"add_project_code_type","name":"Region"}),
+        json!({"op":"add_project_code_value","code_type":"Region","value":"WEST","description":"West"}),
+    ] {
+        let edit = serde_json::from_value(edit).unwrap();
+        apply(&mut later.schedule, &edit, &mut later.ids).unwrap();
+    }
+    let mut after = later.schedule;
+    after.cost_accounts.insert(
+        totalfloat_model::CostAccountId(900),
+        totalfloat_model::CostAccount {
+            id: totalfloat_model::CostAccountId(900),
+            short_name: "SITE".to_owned(),
+            name: "Site costs".to_owned(),
+            parent: None,
+            sequence: None,
+            description: String::new(),
+            source: None,
+        },
+    );
+    after.expense_categories.insert(
+        totalfloat_model::ExpenseCategoryId(900),
+        totalfloat_model::ExpenseCategory {
+            id: totalfloat_model::ExpenseCategoryId(900),
+            name: "Fees".to_owned(),
+            sequence: None,
+            source: None,
+        },
+    );
+    after.notebook_topics.insert(
+        totalfloat_model::NotebookTopicId(900),
+        totalfloat_model::NotebookTopic {
+            id: totalfloat_model::NotebookTopicId(900),
+            name: "Risks".to_owned(),
+            sequence: 1,
+            for_eps: false,
+            for_projects: false,
+            for_wbs: false,
+            for_activities: true,
+            source: None,
+        },
+    );
+    let report = between(&before, &after);
+    assert_eq!(report.commands.edits, []);
+    let named: Vec<_> = report
+        .not_carried
+        .iter()
+        .map(|item| (item.kind, item.name.as_str(), item.reason.as_str()))
+        .collect();
+    let reason = "outside the scope of command export";
+    for expected in [
+        ("obs", "Owner"),
+        ("project_code_type", "Region"),
+        ("project_code_value", "Region=WEST"),
+        ("cost_account", "SITE"),
+        ("expense_category", "Fees"),
+        ("notebook_topic", "Risks"),
+    ] {
+        assert!(
+            named.contains(&(expected.0, expected.1, reason)),
+            "{expected:?} in {named:?}"
+        );
+    }
+    assert_eq!(named.len(), 6, "{named:?}");
+}
+
+#[test]
+fn a_removed_dictionary_row_is_named_too() {
+    let mut before = fixture();
+    before.obs.insert(
+        totalfloat_model::ObsId(900),
+        totalfloat_model::Obs {
+            id: totalfloat_model::ObsId(900),
+            parent: None,
+            name: "Contractor".to_owned(),
+            description: String::new(),
+            sequence: 1,
+            source: None,
+        },
+    );
+    let mut after = before.clone();
+    after.obs.remove(&totalfloat_model::ObsId(900));
+    let report = between(&before, &after);
+    assert_eq!(report.commands.edits, []);
+    assert!(
+        report
+            .not_carried
+            .iter()
+            .any(|item| item.kind == "obs" && item.name == "Contractor"),
+        "{:?}",
+        report.not_carried
+    );
+}

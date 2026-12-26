@@ -22,6 +22,7 @@ pub(super) fn collect(
     project(replay, from, to);
     external_links(replay, from, to);
     resources(&mut replay.omitted, &replay.schedule, to);
+    dictionaries(&mut replay.omitted, &replay.schedule, to);
     for a in to.activities.values() {
         let old = activities.get(&a.id).and_then(|id| from.activity(*id));
         activity(replay, old, a);
@@ -245,6 +246,58 @@ fn resources(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedule)
         "user_defined_field",
         (&from.udf_types, &to.udf_types),
         |_, row| row.label.clone(),
+        |row| row.source = None,
+    );
+}
+
+/// The file's other dictionaries, which no edit in the document changes.
+fn dictionaries(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedule) {
+    rows(
+        omitted,
+        "obs",
+        (&from.obs, &to.obs),
+        |_, row| row.name.clone(),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "project_code_type",
+        (&from.project_code_types, &to.project_code_types),
+        |_, row| row.name.clone(),
+        |row| row.source = None,
+    );
+    let code_type = |row: &totalfloat_model::ProjectCode| {
+        to.project_code_types
+            .get(&row.code_type)
+            .or_else(|| from.project_code_types.get(&row.code_type))
+            .map_or_else(|| row.code_type.0.to_string(), |t| t.name.clone())
+    };
+    rows(
+        omitted,
+        "project_code_value",
+        (&from.project_codes, &to.project_codes),
+        |_, row| format!("{}={}", code_type(row), row.value),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "cost_account",
+        (&from.cost_accounts, &to.cost_accounts),
+        |_, row| row.short_name.clone(),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "expense_category",
+        (&from.expense_categories, &to.expense_categories),
+        |_, row| row.name.clone(),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "notebook_topic",
+        (&from.notebook_topics, &to.notebook_topics),
+        |_, row| row.name.clone(),
         |row| row.source = None,
     );
 }
