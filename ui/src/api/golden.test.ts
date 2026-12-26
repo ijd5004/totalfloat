@@ -84,6 +84,7 @@ describe("the client parses each golden example", () => {
     ["check-1", (api) => api.check()],
     ["query-1", (api) => api.query({ status: "not-started", columns: "id,code,name" })],
     ["fields-1", (api) => api.fields()],
+    ["assignments-1", (api) => api.assignments(2)],
     ["edit-1", async (api) => (await api.edit({ edits: [], head: "h" })).answer],
     ["layouts-1", (api) => api.layouts()],
     ["layout-1", (api) => api.layout("Look ahead")],
