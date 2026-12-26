@@ -261,6 +261,39 @@ fn every_problem_with_the_inputs_is_listed() {
 }
 
 #[test]
+fn check_lists_the_problems_simulate_would_and_names_a_repeat_in_a_group() {
+    let s = parallel(&[500, 600]);
+    let mut inputs = Inputs::default();
+    inputs.estimates.insert(ActivityId(1), uniform(900, 100));
+    inputs.estimates.insert(ActivityId(2), uniform(0, 1_000));
+    inputs.correlations.push(Correlation {
+        activities: vec![ActivityId(2), ActivityId(2)],
+        coefficient: 0.5,
+    });
+    let Err(RiskError::Invalid(problems)) = check(&s, &[], &inputs) else {
+        panic!("inputs accepted");
+    };
+    let reasons: Vec<_> = problems.iter().map(|p| (p.activity, p.reason)).collect();
+    assert_eq!(
+        reasons,
+        [
+            (
+                Some(ActivityId(1)),
+                "minimum, most likely and maximum out of order"
+            ),
+            (Some(ActivityId(2)), "named twice in one correlation group"),
+        ]
+    );
+    let Err(RiskError::Invalid(same)) = simulate(&s, &[], &inputs, settings(10, 1)) else {
+        panic!("inputs accepted");
+    };
+    assert_eq!(same, problems);
+    inputs.estimates.remove(&ActivityId(1));
+    inputs.correlations.clear();
+    assert_eq!(check(&s, &[], &inputs), Ok(()));
+}
+
+#[test]
 fn percentiles_take_the_nearest_rank_exactly() {
     // 100 distinct finishes, one a minute apart: P55 is the 55th, which
     // floating point would round up to the 56th.

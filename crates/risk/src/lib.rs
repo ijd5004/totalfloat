@@ -132,6 +132,10 @@ pub enum RiskError {
     },
 }
 
+/// The reason a risk's probability is refused, which the CLI reports in its
+/// own words with the risk's code.
+pub const PROBABILITY_OUTSIDE: &str = "a risk's probability outside 0 to 1";
+
 /// One problem with the inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invalid {
@@ -277,25 +281,7 @@ pub fn simulate(
     let deterministic =
         schedule_with_projects(schedule, options, projects).map_err(RiskError::Deterministic)?;
     let fixed = set_by_expected_finish(&deterministic);
-    // One set of quantile tables for estimates and delays alike, and every
-    // problem with either listed at once.
-    let mut tables = Tables::default();
-    let (draws, events) = match (
-        plan(schedule, inputs, &fixed, &mut tables),
-        events(schedule, inputs, &fixed, &mut tables),
-    ) {
-        (Ok(draws), Ok(events)) => (draws, events),
-        (draws, events) => {
-            let mut problems = Vec::new();
-            for result in [draws.err(), events.err()].into_iter().flatten() {
-                match result {
-                    RiskError::Invalid(found) => problems.extend(found),
-                    other => return Err(other),
-                }
-            }
-            return Err(RiskError::Invalid(problems));
-        }
-    };
+    let (draws, events) = validated(schedule, inputs, &fixed)?;
     let bases = events
         .iter()
         .flat_map(|e| &e.impacts)
@@ -425,7 +411,7 @@ fn events(
         if !(0.0..=1.0).contains(&risk.probability) {
             problems.push(Invalid {
                 activity: None,
-                reason: "a risk's probability outside 0 to 1",
+                reason: PROBABILITY_OUTSIDE,
             });
         }
         let mut impacts = Vec::with_capacity(risk.impacts.len());
@@ -459,6 +445,48 @@ fn events(
         Ok(events)
     } else {
         Err(RiskError::Invalid(problems))
+    }
+}
+
+/// Checks the inputs against the schedule as [`simulate`] does, drawing
+/// nothing.
+///
+/// # Errors
+///
+/// [`RiskError::Invalid`] with every problem in the inputs, or
+/// [`RiskError::Deterministic`] when the schedule doesn't calculate.
+pub fn check(schedule: &Schedule, projects: &[Schedule], inputs: &Inputs) -> Result<(), RiskError> {
+    let options = &schedule.project.options;
+    let deterministic =
+        schedule_with_projects(schedule, options, projects).map_err(RiskError::Deterministic)?;
+    let fixed = set_by_expected_finish(&deterministic);
+    validated(schedule, inputs, &fixed).map(|_| ())
+}
+
+/// How each activity is drawn and the risk events, with every problem in
+/// either listed at once.
+fn validated(
+    schedule: &Schedule,
+    inputs: &Inputs,
+    fixed: &BTreeSet<ActivityId>,
+) -> Result<(Vec<Draw>, Vec<Event>), RiskError> {
+    // One set of quantile tables for estimates and delays alike.
+    let mut tables = Tables::default();
+    match (
+        plan(schedule, inputs, fixed, &mut tables),
+        events(schedule, inputs, fixed, &mut tables),
+    ) {
+        (Ok(draws), Ok(events)) => Ok((draws, events)),
+        (draws, events) => {
+            let mut problems = Vec::new();
+            for result in [draws.err(), events.err()].into_iter().flatten() {
+                match result {
+                    RiskError::Invalid(found) => problems.extend(found),
+                    other => return Err(other),
+                }
+            }
+            Err(RiskError::Invalid(problems))
+        }
     }
 }
 
@@ -533,8 +561,12 @@ fn plan(
                 }
                 Some(_) => {}
             }
-            if group_of.insert(*id, g).is_some() {
-                bad(Some(*id), "in more than one correlation group");
+            match group_of.insert(*id, g) {
+                Some(earlier) if earlier == g => {
+                    bad(Some(*id), "named twice in one correlation group");
+                }
+                Some(_) => bad(Some(*id), "in more than one correlation group"),
+                None => {}
             }
         }
     }

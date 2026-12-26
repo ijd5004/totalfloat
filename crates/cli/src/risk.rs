@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use totalfloat_edit::Span;
 use totalfloat_model::{Activity, ActivityId, DateTime, Minutes, Schedule, UdfSubject, UdfValue};
 use totalfloat_risk::{
-    Correlation, Distribution, Estimate, Inputs, Range, RiskError, RiskEvent, Settings, Simulation,
-    is_sampled, simulate,
+    Correlation, Distribution, Estimate, Inputs, Invalid, PROBABILITY_OUTSIDE, Range, RiskError,
+    RiskEvent, Settings, Simulation, check, is_sampled, simulate,
 };
 
 use crate::error::{CliError, exit, parse_date};
@@ -300,7 +300,7 @@ fn one_project(loaded: &Loaded, project: Option<u64>) -> Result<&Schedule, CliEr
 
 /// Turns the file's names and spans into the engine's IDs and minutes,
 /// listing every problem.
-fn resolve(schedule: &Schedule, file: &InputsFile) -> Result<Inputs, CliError> {
+fn resolve(schedule: &Schedule, file: &InputsFile) -> (Inputs, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     if let Some(schema) = &file.schema
         && schema != INPUTS_SCHEMA
@@ -391,14 +391,23 @@ fn resolve(schedule: &Schedule, file: &InputsFile) -> Result<Inputs, CliError> {
             );
         }
     }
-    if problems.is_empty() {
-        Ok(inputs)
-    } else {
-        Err(refused(
-            problems.join("; "),
-            "docs/guide/risk.md describes the inputs",
-        ))
+    (inputs, problems)
+}
+
+/// A problem the simulation found with the inputs, by Activity ID.
+fn invalid_words(schedule: &Schedule, problem: &Invalid) -> String {
+    match problem.activity.and_then(|id| schedule.activities.get(&id)) {
+        Some(a) => format!("{}: {}", a.code, problem.reason),
+        None => problem.reason.to_owned(),
     }
+}
+
+/// Refuses inputs with problems, listing them all.
+fn refused_inputs(problems: &[String]) -> CliError {
+    refused(
+        problems.join("; "),
+        "docs/guide/risk.md describes the inputs",
+    )
 }
 
 /// Risk events from the file, with their impacts' Activity IDs and spans
@@ -564,7 +573,21 @@ pub fn report(
     let schedule = one_project(loaded, run.project)?;
     loaded.refuse_incomplete(schedule)?;
     let target = run.target.as_deref().map(parse_date).transpose()?;
-    let inputs = resolve(schedule, inputs)?;
+    let (inputs, mut problems) = resolve(schedule, inputs);
+    if !problems.is_empty() {
+        // The simulation's own checks of what did resolve too, so every
+        // problem is listed at once. The CLI has named each risk whose
+        // probability is out of range already.
+        if let Err(RiskError::Invalid(found)) = check(schedule, &loaded.schedules, &inputs) {
+            problems.extend(
+                found
+                    .iter()
+                    .filter(|p| p.reason != PROBABILITY_OUTSIDE)
+                    .map(|p| invalid_words(schedule, p)),
+            );
+        }
+        return Err(refused_inputs(&problems));
+    }
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let settings = Settings {
         iterations: run.iterations,
@@ -572,18 +595,11 @@ pub fn report(
         threads,
     };
     let sim = simulate(schedule, &loaded.schedules, &inputs, settings).map_err(|e| match &e {
-        RiskError::Invalid(problems) => refused(
-            problems
+        RiskError::Invalid(problems) => refused_inputs(
+            &problems
                 .iter()
-                .map(
-                    |p| match p.activity.and_then(|id| schedule.activities.get(&id)) {
-                        Some(a) => format!("{}: {}", a.code, p.reason),
-                        None => p.reason.to_owned(),
-                    },
-                )
-                .collect::<Vec<_>>()
-                .join("; "),
-            "docs/guide/risk.md describes the inputs",
+                .map(|p| invalid_words(schedule, p))
+                .collect::<Vec<_>>(),
         ),
         RiskError::Deterministic(inner) => refused(
             format!(

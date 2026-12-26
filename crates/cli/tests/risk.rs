@@ -389,6 +389,28 @@ fn risk_events_are_ranked() {
     let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("r: two risks have this code"), "{stderr}");
+    // The simulation's own checks run as well, so a problem of each kind is
+    // listed in one refusal (#302).
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "8d", "max": "4d"}},
+            "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+            "risks": [
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}},
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}}
+        ]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    for expected in [
+        "R: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
     // A risk alone is enough to run, and a bad one is named.
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R9", "probability": 2, "impacts": {"NOPE": {"min": "1h", "max": "2h"}}}]}"#,
@@ -402,6 +424,8 @@ fn risk_events_are_ranked() {
         stderr.contains("R9: probability 2 is outside 0 to 1"),
         "{stderr}"
     );
+    // Once, in the CLI's words.
+    assert!(!stderr.contains("a risk's probability"), "{stderr}");
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R8", "probability": 0.5, "impacts": {"A1": {"min": "1w", "max": "2w"}}}]}"#,
     );
