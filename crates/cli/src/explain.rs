@@ -604,7 +604,7 @@ fn plain(
                 schedule.project.id.0,
                 crate::schedule::engine_words(schedule, schedules, &e)
             ),
-            "an explanation needs a calculated schedule",
+            crate::schedule::engine_hint(&e, "an explanation needs a calculated schedule"),
         )
     })
 }

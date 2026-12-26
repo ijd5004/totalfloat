@@ -1528,7 +1528,10 @@ fn driving_path<'a>(
                 schedule.project.id.0,
                 crate::schedule::engine_words(schedule, all, &e)
             ),
-            "a driving path needs a calculated schedule; listing predecessors works without one",
+            crate::schedule::engine_hint(
+                &e,
+                "a driving path needs a calculated schedule; listing predecessors works without one",
+            ),
         )
     })?;
     let mut seen = BTreeSet::from([target.id]);

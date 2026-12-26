@@ -3918,6 +3918,7 @@ fn a_loop_is_named_by_its_activity_ids() {
             "{stderr}"
         );
         assert!(!stderr.contains("ActivityId("), "{stderr}");
+        assert!(stderr.ends_with(&format!("  hint: {hint}\n")), "{stderr}");
     }
 }
 

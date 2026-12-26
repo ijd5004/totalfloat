@@ -252,7 +252,7 @@ pub(super) fn measure(
                     kind.name(),
                     crate::schedule::engine_words(schedule, &[], &err)
                 ),
-                "review the inputs in this step",
+                crate::schedule::engine_hint(&err, "review the inputs in this step"),
             )
         },
     )?;

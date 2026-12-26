@@ -1007,7 +1007,7 @@ fn settle(
                     "relationships between projects make a loop: {}",
                     cycle.join(" -> ")
                 ),
-                "remove or reverse one of the relationships in the loop",
+                LOOP_HINT,
             ));
         }
         seed(schedules, &open, absent);
@@ -1113,6 +1113,17 @@ pub fn loop_named(
     };
     let names: Vec<String> = ids.iter().map(label).collect();
     Some(format!("relationships make a loop: {}", names.join(" -> ")))
+}
+
+/// The hint for the engine's `error`: [`LOOP_HINT`] for a loop, `otherwise`
+/// for anything else.
+#[must_use]
+pub fn engine_hint<'a>(error: &EngineError, otherwise: &'a str) -> &'a str {
+    if matches!(error, EngineError::Cycle(_)) {
+        LOOP_HINT
+    } else {
+        otherwise
+    }
 }
 
 /// The engine's `error` on `schedule`, in words: a loop by its activities'

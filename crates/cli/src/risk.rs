@@ -588,7 +588,7 @@ pub fn report(
                 "the schedule doesn't calculate: {}",
                 crate::schedule::engine_words(schedule, &loaded.schedules, inner)
             ),
-            "`schedule` says why a schedule doesn't calculate",
+            crate::schedule::engine_hint(inner, "`schedule` says why a schedule doesn't calculate"),
         ),
         RiskError::NoIterations => refused(e.to_string(), "give --iterations of 1 or more"),
         other => refused(
