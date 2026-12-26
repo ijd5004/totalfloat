@@ -305,15 +305,16 @@ proptest! {
         prop_assert_eq!(reparsed.scale(), scale.max(0));
     }
 
-    /// TF-012 item 4 agrees with the exact reading wherever that reads, and
-    /// with rounding (2|c|·60 + 10^s) / (2·10^s) everywhere else.
+    /// TF-012 item 4 is the rounding (2|c|·60 + 10^s) / (2·10^s), none past
+    /// the `i64` minute range, and agrees with the exact reading wherever
+    /// that reads.
     #[test]
     fn nearest_minutes_rounds_half_away_from_zero(coefficient in any::<i64>(), scale in 0i32..13) {
         let value = Decimal::new(i128::from(coefficient), scale).unwrap();
         let per_hour = 10i128.pow(scale.unsigned_abs());
         let magnitude = (i128::from(coefficient).abs() * 120 + per_hour) / (2 * per_hour);
-        let expected = i64::try_from(magnitude * i128::from(coefficient.signum())).unwrap();
-        prop_assert_eq!(value.nearest_minutes().map(totalfloat_model::Minutes::get), Some(expected));
+        let expected = i64::try_from(magnitude * i128::from(coefficient.signum())).ok();
+        prop_assert_eq!(value.nearest_minutes().map(totalfloat_model::Minutes::get), expected);
         if let Some(exact) = value.export_minutes() {
             prop_assert_eq!(Some(exact), value.nearest_minutes());
         }
