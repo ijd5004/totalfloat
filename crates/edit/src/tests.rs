@@ -351,6 +351,10 @@ fn a_constraint_clash_s_hint_gives_the_reason_that_applies() {
     );
     run(&mut s, constrain("finish-on-or-before", true)).unwrap();
     assert_eq!(
+        hint(&s, constrain("mandatory-finish", true)),
+        "mandatory-finish can't be a secondary constraint; clear the secondary, then set it as the primary"
+    );
+    assert_eq!(
         hint(&s, constrain("mandatory-start", false)),
         "mandatory-start can't take a secondary constraint; clear the secondary first"
     );

@@ -1466,13 +1466,16 @@ fn set_constraint(
     }
     // The hint gives the one reason that applies (TF-016 item 7) and what
     // to do, for the edit at hand: a secondary, or a primary over one.
+    let has_secondary = a.secondary_constraint.is_some();
     let clash = |primary: ConstraintType, second: ConstraintType| {
         let (primary, second) = (ConstraintKind::from(primary), ConstraintKind::from(second));
         let hint = if secondary && !ConstraintType::from(second).can_be_secondary() {
-            format!(
-                "{} can't be a secondary constraint; set it as the primary instead",
-                second.name()
-            )
+            let then = if has_secondary {
+                "clear the secondary, then set it as the primary"
+            } else {
+                "set it as the primary instead"
+            };
+            format!("{} can't be a secondary constraint; {then}", second.name())
         } else if secondary {
             format!(
                 "{} can't take a secondary constraint; change the primary first",
