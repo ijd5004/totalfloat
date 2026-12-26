@@ -1053,6 +1053,8 @@ mod rendering {
                 (2, "FOREMAN", Some(1)),
                 (3, "foreman", None),
                 (4, "CREW", Some(3)),
+                (5, "É", None),
+                (6, "é", None),
             ],
             &[
                 (1, Some(1), None, Some(8.0)),
@@ -1080,6 +1082,16 @@ mod rendering {
         );
         assert!(text.contains("\n  resource R1 units 12\n"), "{text}");
         assert!(text.contains("\n  role FOREMAN units 3\n"), "{text}");
+        // Names that differ in case beyond ASCII are one name too.
+        let accented: Vec<&str> = text
+            .lines()
+            .filter(|l| l.starts_with("role ") && (l.contains('É') || l.contains('é')))
+            .collect();
+        assert_eq!(accented.len(), 1, "{text}");
+        assert!(
+            accented[0].contains("É") && accented[0].ends_with("\"Role 5\""),
+            "{text}"
+        );
         let kinds = kinds_of(&rendered);
         for kind in [
             "resource-short-name-repeated",

@@ -395,13 +395,13 @@ fn code_types(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
 /// Every role, by short name, each under its parent once the parent is
 /// written, so a parent is always defined above the roles under it.
 /// For each of `named`, in id order, the first with its short name, ignoring
-/// ASCII case: the one the text writes, and the one `edit --apply` matches.
-/// The text matches resources and roles by short name, so it can hold only
-/// one.
+/// case: the one the text writes. Building a schedule from the text refuses
+/// two names that differ only in case, and `edit --apply`, which ignores ASCII
+/// case, finds the first by the name written.
 fn firsts<'n, I: Ord + Copy>(named: impl Iterator<Item = (I, &'n str)>) -> BTreeMap<I, I> {
     let mut first: BTreeMap<String, I> = BTreeMap::new();
     named
-        .map(|(id, name)| (id, *first.entry(name.to_ascii_lowercase()).or_insert(id)))
+        .map(|(id, name)| (id, *first.entry(name.to_lowercase()).or_insert(id)))
         .collect()
 }
 
@@ -942,7 +942,7 @@ fn resources(
         if units.is_none() {
             notes.add(
                 "assignment-units",
-                "assignments with no budgeted units; a schedule built from the text gives them the resource's default, or none when the resource has another assignment on the activity",
+                "assignments with no budgeted units; a schedule built from the text gives a resource line with no units the resource's default, and counts none for them on a line with units",
                 &activity.code,
             );
         }
