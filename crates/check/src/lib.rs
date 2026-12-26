@@ -320,7 +320,7 @@ const fn counted(activity: &Activity) -> bool {
 }
 
 /// Whether checks 11 and 14 take `activity` as finished.
-fn finished(activity: &Activity) -> bool {
+fn is_finished(activity: &Activity) -> bool {
     activity.status == ActivityStatus::Completed
 }
 
@@ -672,7 +672,7 @@ impl Facts<'_> {
         let finished = matched
             .iter()
             .map(|&(a, _)| a)
-            .filter(|a| finished(a))
+            .filter(|a| is_finished(a))
             .collect();
         let note = if unmatched == 0 {
             String::new()
@@ -692,7 +692,7 @@ impl Facts<'_> {
             Err(why) => return not_applicable(head, why),
         };
         let missed = due.iter().filter(|&&(a, finish)| {
-            !finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
+            !is_finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
         });
         let mut check = share_of(
             head,
@@ -724,7 +724,7 @@ impl Facts<'_> {
         } else {
             Outcome::Fail
         };
-        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !finished(a));
+        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !is_finished(a));
         finish(
             head,
             outcome,
