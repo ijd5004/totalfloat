@@ -42,6 +42,21 @@ pub enum DateField {
     LeveledLateFinish,
 }
 
+impl DateField {
+    /// Whether leveling gives this date (TF-043, items 17 and 23). Such
+    /// dates aren't stored in files.
+    #[must_use]
+    pub const fn is_leveled(self) -> bool {
+        matches!(
+            self,
+            Self::LeveledStart
+                | Self::LeveledFinish
+                | Self::LeveledLateStart
+                | Self::LeveledLateFinish
+        )
+    }
+}
+
 /// What controlled a computed date.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DateProvenance {
