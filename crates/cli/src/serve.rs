@@ -99,7 +99,7 @@ fn assess_aside(view: &Arc<View>) {
 
 /// The view of `location` as it is now, if it points somewhere other than
 /// `shown` does: `None` when nothing moved, so nothing is calculated. After a
-/// recorded edit, `after` stands for calculating its head again.
+/// recorded edit, `after` stands for reading and calculating its head again.
 ///
 /// # Errors
 ///
