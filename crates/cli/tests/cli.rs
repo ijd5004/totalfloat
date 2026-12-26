@@ -3106,6 +3106,21 @@ fn early_start(file: &str, activity: &str) -> String {
 }
 
 #[test]
+fn a_link_names_only_the_activity_no_project_holds() {
+    for (file, link, said) in [
+        (FS_LINK, "ZZ>A2", "no project holds ZZ"),
+        (FS_LINK, "ZZ>ZZ", "no project holds ZZ"),
+        (TWO_PROJECTS, "A1>B1", "no one project holds both A1 and B1"),
+    ] {
+        let (code, stdout, _) = run(&["edit", file, "--link", link, "--json"]);
+        assert_ne!(code, Some(0), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "no-such-activity", "{doc}");
+        assert_eq!(doc["error"]["message"], said, "{doc}");
+    }
+}
+
+#[test]
 fn a_link_between_projects_is_one_row_and_both_recalculate() {
     let directory = tempfile::tempdir().unwrap();
     let file = TWO_PROJECTS;
