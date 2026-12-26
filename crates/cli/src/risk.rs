@@ -263,7 +263,9 @@ pub fn read_inputs(path: &Path) -> Result<InputsFile, CliError> {
             "give a JSON file of estimates (docs/guide/risk.md)",
         )
     })?;
-    let mut de = serde_json::Deserializer::from_str(&text);
+    // Some Windows tools save UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut de = serde_json::Deserializer::from_str(text);
     let inputs: InputsFile = serde_path_to_error::deserialize(&mut de).map_err(|e| {
         CliError::new(
             "risk-inputs",

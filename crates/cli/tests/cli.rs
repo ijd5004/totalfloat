@@ -1097,6 +1097,40 @@ fn emitted_commands_replay_to_the_same_report() {
     assert_eq!(code, Some(1));
 }
 
+/// An edits file saved with a UTF-8 byte-order mark, as some Windows tools
+/// save JSON, reads the same as one without: a bare list or a document.
+#[test]
+fn an_edits_file_with_a_byte_order_mark_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let list =
+        r#"[{"op": "add_activity", "code": "A1", "name": "Dig", "wbs": "P", "duration": "5d"}]"#;
+    let document = format!(r#"{{"schema": "totalfloat.command/1", "edits": {list}}}"#);
+    for (name, text) in [("list", list.to_owned()), ("document", document)] {
+        let mut built = Vec::new();
+        for (mark, prefix) in [("plain", ""), ("marked", "\u{feff}")] {
+            let edits = directory.path().join(format!("{name}-{mark}.json"));
+            std::fs::write(&edits, format!("{prefix}{text}")).unwrap();
+            let out = directory.path().join(format!("{name}-{mark}.xer"));
+            let (code, _, stderr) = run(&[
+                "new",
+                "--code",
+                "P",
+                "--name",
+                "N",
+                "--data-date",
+                "2026-03-02 08:00",
+                "--edits",
+                edits.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ]);
+            assert_eq!(code, Some(0), "{name} {mark}: {stderr}");
+            built.push(std::fs::read(&out).unwrap());
+        }
+        assert_eq!(built[0], built[1], "{name}");
+    }
+}
+
 #[test]
 fn a_command_document_from_a_later_version_is_refused_by_name() {
     let directory = tempfile::tempdir().unwrap();
