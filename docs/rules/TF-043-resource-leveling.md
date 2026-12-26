@@ -60,7 +60,7 @@ How leveling delays work so each resource stays within its limit, and what it re
 
 ## Options
 
-- **`leveling`**: `off` (default), `resource_limited` or `time_limited`. It is set on the command, and no file setting selects it. Without it, `off` applies, because leveling changes dates for reasons outside the network, so it runs when a user asks for it.
+- **`leveling`**: `off` (default), `resource_limited`, `time_limited` or `smoothed`. `smoothed` places work as `time_limited` does, then evens out each resource's demand inside float by [TF-045](TF-045-resource-smoothing.md). It is set on the command, and no file setting selects it. Without it, `off` applies, because leveling changes dates for reasons outside the network, so it runs when a user asks for it.
 
 ## Sources
 

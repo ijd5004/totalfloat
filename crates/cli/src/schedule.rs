@@ -59,9 +59,9 @@ pub struct Report {
     /// Relationships to and from other projects were ignored (`--ignore-external`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     ignore_external: bool,
-    /// The leveling asked for (`--level`): `resource_limited` or
-    /// `time_limited` (docs/rules/TF-043-resource-leveling.md). Absent when
-    /// leveling didn't run.
+    /// The leveling asked for (`--level`): `resource_limited`,
+    /// `time_limited` or `smoothed` (docs/rules/TF-043-resource-leveling.md).
+    /// Absent when leveling didn't run.
     #[serde(skip_serializing_if = "Option::is_none")]
     leveling: Option<&'static str>,
     /// `PROJECT` rows that couldn't be mapped, which nothing here calculated.

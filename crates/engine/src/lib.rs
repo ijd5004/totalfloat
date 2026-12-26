@@ -46,6 +46,7 @@ pub use explain::{
 pub use level::capacity::{activity_leveling_calendar, period_limit, resource_limit};
 pub use level::{
     CalendarWarning, Held, LevelingReport, Overload, OverloadUse, ResourceLink, ResourceLinkSource,
+    Smoothing,
 };
 pub use provenance::{DateField, DateProvenance};
 pub use result::{ActivityResult, ChainLink, ProjectResult, ScheduleResult};

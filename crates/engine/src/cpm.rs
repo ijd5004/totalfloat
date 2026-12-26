@@ -1161,7 +1161,10 @@ pub(crate) fn calculate_reusing(
             leveled_finish: None,
         },
         activities: BTreeMap::new(),
-        leveling: (options.leveling != Leveling::Off).then(crate::LevelingReport::default),
+        leveling: (options.leveling != Leveling::Off).then(|| crate::LevelingReport {
+            smoothing: (options.leveling == Leveling::Smoothed).then(crate::Smoothing::default),
+            ..crate::LevelingReport::default()
+        }),
     };
     if ctx.graph.activities.is_empty() {
         return Ok((output, None));

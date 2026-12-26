@@ -18,6 +18,23 @@ pub struct LevelingReport {
     /// with this project's work at one end or both, by successor ID, then
     /// predecessor ID, then resource ID.
     pub resource_links: Vec<ResourceLink>,
+    /// What smoothing did, under smoothed leveling (TF-045, items 7 and 9).
+    pub smoothing: Option<Smoothing>,
+}
+
+/// What smoothing did (`docs/rules/TF-045-resource-smoothing.md`, items 7
+/// and 9).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Smoothing {
+    /// The sweeps that ran.
+    pub sweeps: u32,
+    /// The activities whose start smoothing moved.
+    pub moved: usize,
+    /// The sweeps stopped at the cap of 100 with moves still to make.
+    pub capped: bool,
+    /// Placing work again from the smoothed starts broke one of smoothing's
+    /// guarantees (TF-045, item 9), so the time-limited dates stand.
+    pub dropped: bool,
 }
 
 /// A finish-to-start link leveling adds from one activity to another, where
@@ -139,3 +156,6 @@ mod check_tests;
 
 #[cfg(test)]
 mod path_tests;
+
+#[cfg(test)]
+mod smooth_tests;

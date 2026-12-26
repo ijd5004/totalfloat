@@ -74,7 +74,7 @@ For each project calculated, the log gives:
 - **Problems,** each listed in full, by Activity ID: unfinished activities without predecessors or successors, out-of-sequence progress, actual dates after the data date, constraints with their dates, negative float, and external dates from other projects.
 - **Results:** the start and finish, the finish before this run, the number of critical activities, and whether the finish meets the must-finish date.
 
-With `--level` ([Level resources](leveling.md)), the settings also name the leveling (`Leveling: resource_limited` or `time_limited`), and the results give the leveled finish, the number of activities leveling delayed, the resource-days still over a limit, and the calendar warnings. `--json` lists each leveled date. Without `--level`, the log has none of these lines.
+With `--level` ([Level resources](leveling.md)), the settings also name the leveling (`Leveling: resource_limited`, `time_limited` or `smoothed`), and the results give the leveled finish, the number of activities leveling delayed, the resource-days still over a limit, and the calendar warnings. `--json` lists each leveled date. Without `--level`, the log has none of these lines.
 
 The same file and options always give the same log, so two logs can be compared. An existing file is never replaced.
 
@@ -92,7 +92,7 @@ It applies to that run only. The file field for the option isn't confirmed, so t
 
 ## Leveling resources
 
-`--level` levels resources after the plain calculation, by [TF-043](../rules/TF-043-resource-leveling.md); [Level resources](leveling.md) covers it in full. In short: work that hasn't started waits until every resource it uses has room for it, however far the finish moves. `--level time-limited` keeps each activity within its float, and lets it go over a limit once it reaches its late start.
+`--level` levels resources after the plain calculation, by [TF-043](../rules/TF-043-resource-leveling.md); [Level resources](leveling.md) covers it in full. In short: work that hasn't started waits until every resource it uses has room for it, however far the finish moves. `--level time-limited` keeps each activity within its float, and lets it go over a limit once it reaches its late start. `--level smoothed` then evens out each resource's daily demand inside float, with the finish held ([Smoothing](leveling.md#smoothing)).
 
 ```sh
 totalfloat schedule plant.xer --level
@@ -103,7 +103,7 @@ The report adds, for each project, the leveled finish beside the plain CPM finis
 
 A project leveling can't place, such as one with work that needs more of a resource in a day than its limit, is refused with the activity, the resource and the day. A file written with `-o` holds the plain CPM dates, the same as without `--level`.
 
-The MCP `schedule` tool takes `"level": "resource_limited"` or `"time_limited"`. Its `leveled` report is summarized, with the delayed activities and the first 25 overloads and calendar warnings ([AI agents](../agents.md)).
+The MCP `schedule` tool takes `"level": "resource_limited"`, `"time_limited"` or `"smoothed"`. Its `leveled` report is summarized, with the delayed activities and the first 25 overloads and calendar warnings ([AI agents](../agents.md)).
 
 ## Float paths
 

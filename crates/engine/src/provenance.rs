@@ -151,6 +151,16 @@ pub enum DateProvenance {
         /// The day.
         day: Date,
     },
+    /// Under smoothed leveling, smoothing moved the activity's start here to
+    /// even out demand (TF-045, item 8): `resource` is the resource whose
+    /// part of the score its last move lowered most, and `from` the start
+    /// time-limited placement gave it.
+    Smoothed {
+        /// The resource.
+        resource: ResourceId,
+        /// The start before smoothing.
+        from: DateTime,
+    },
     /// A resource link drove this date (TF-043, items 22 and 27): in the
     /// leveled backward pass `from` is the successor the activity hands the
     /// resource on to.
@@ -211,6 +221,7 @@ impl DateProvenance {
             Self::WbsSummarySpan => "wbs-summary-span",
             Self::ResourceLimit { .. } => "resource-limit",
             Self::LateStartReached { .. } => "late-start-reached",
+            Self::Smoothed { .. } => "smoothed",
             Self::ResourceLink { .. } => "resource-link",
             Self::FloatCheckBound { .. } => "float-check-bound",
             Self::CalendarAdjustment { .. } => "calendar-adjustment",

@@ -40,7 +40,7 @@ The first lines are the plain CPM result, as `schedule` gives it without `--leve
 
 Put `--level` after the file name, or write `--level=time-limited`, so the file name isn't read as the mode.
 
-## The two ways to level
+## The ways to level
 
 - **`--level`** (resource-limited) keeps every resource within its limit, however far the finish moves. Work that fits nowhere, even with no other work on its resources, is refused (see below).
 - **`--level time-limited`** keeps each activity within its plain CPM float where it can. An activity that has no room by its late start goes at its late start anyway, over the limit, and the report says so. When its predecessors' leveled dates push it past its late start, it goes at the start they give it.
@@ -66,6 +66,14 @@ Nothing written; pass -o to write a new file
 ```
 
 A2 is critical, so it has no float to wait in. The finish holds, and the crew is over its limit for three days.
+
+### Smoothing
+
+`--level smoothed` levels as time-limited does, then evens out each resource's day-to-day demand inside float, so a crew isn't idle one day and full the next. It holds each project's finish, and it never puts work over a limit or moves work that time-limited leveling put over one. The rule is [TF-045](../rules/TF-045-resource-smoothing.md).
+
+Smoothing tries each activity that uses a resource at the start of every working day between its predecessors' dates and its successors' dates, up to its plain CPM late start, and keeps the start that makes daily demand most even. Evenness is the sum of each day's demand squared, with each resource measured against its limit so crews of different sizes count alike. It goes over the activities from the latest start back to the earliest, and repeats until nothing moves. The report adds a line such as `smoothing: 3 activities moved in 2 sweeps`, and the JSON report adds `smoothing` with `sweeps`, `moved`, `capped` and `dropped`. Smoothing is dropped, and the time-limited dates stand, when placing the work again from the smoothed starts would move a finish, put a resource over its limit on a new day or further over on a day it already was, put work over a limit that fit before, move work already over a limit, or leave demand less even ([TF-045](../rules/TF-045-resource-smoothing.md), item 9). `explain` says an activity was "moved from its time-limited start … to even out resource …'s demand".
+
+Smoothing gives a steadier crew plan. It doesn't make dates more accurate, and it uses up float: work moved later has less float left.
 
 ## What may move
 
@@ -188,6 +196,6 @@ In the local app (`totalfloat serve`), the toolbar's leveling picker, or Alt+Shi
 
 A file written with `-o` holds the plain CPM dates, the same as without `--level`. Leveled dates aren't written into files. `--log` records the leveling and what it did: the leveled finish and the counts of delayed activities, resource-days over a limit and calendar warnings ([The scheduling log](schedule.md#the-scheduling-log)).
 
-The MCP `schedule`, `explain` and `usage` tools take `"level": "resource_limited"` or `"time_limited"` ([AI agents](../agents.md)).
+The MCP `schedule`, `explain` and `usage` tools take `"level": "resource_limited"`, `"time_limited"` or `"smoothed"` ([AI agents](../agents.md)).
 
 What leveling doesn't do yet is listed in [Limitations](limitations.md).

@@ -175,6 +175,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "smoothing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SmoothingEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What smoothing did, under `smoothed` leveling (TF-045, items 7 and\n9). Absent under other leveling."
+        },
         "summarized": {
           "description": "A summary, as the MCP schedule tool gives it: `activities` holds only\ndelayed activities, and each list, an overload's activities included,\nat most 25 entries. Absent from the command line's report, which\nlists every entry.",
           "type": "boolean"
@@ -467,6 +478,38 @@
       ],
       "type": "object"
     },
+    "SmoothingEntry": {
+      "description": "What smoothing did (docs/rules/TF-045-resource-smoothing.md, items 7 and\n9).",
+      "properties": {
+        "capped": {
+          "description": "The sweeps stopped at the cap of 100 with moves still to make.",
+          "type": "boolean"
+        },
+        "dropped": {
+          "description": "Placing work again from the smoothed starts broke one of smoothing's\nguarantees (TF-045, item 9), so the time-limited dates stand.",
+          "type": "boolean"
+        },
+        "moved": {
+          "description": "The activities whose start smoothing moved.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sweeps": {
+          "description": "The sweeps that ran.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sweeps",
+        "moved",
+        "capped",
+        "dropped"
+      ],
+      "type": "object"
+    },
     "WarningEntry": {
       "description": "An activity whose leveled work skips a day its own calendar works.",
       "properties": {
@@ -513,7 +556,7 @@
       "type": "boolean"
     },
     "leveling": {
-      "description": "The leveling asked for (`--level`): `resource_limited` or\n`time_limited` (docs/rules/TF-043-resource-leveling.md). Absent when\nleveling didn't run.",
+      "description": "The leveling asked for (`--level`): `resource_limited`,\n`time_limited` or `smoothed` (docs/rules/TF-043-resource-leveling.md).\nAbsent when leveling didn't run.",
       "type": [
         "string",
         "null"

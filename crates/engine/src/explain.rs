@@ -138,7 +138,10 @@ impl Names {
                         }
                     }
                 }
-                Some(DateProvenance::LateStartReached { resource: r, .. }) => {
+                Some(
+                    DateProvenance::LateStartReached { resource: r, .. }
+                    | DateProvenance::Smoothed { resource: r, .. },
+                ) => {
                     resource(&mut names, *r);
                 }
                 Some(DateProvenance::ResourceLink {
@@ -465,6 +468,10 @@ fn reason(provenance: &DateProvenance, next: Option<&ExplainStep>, names: &Names
         DateProvenance::LateStartReached { resource, day } => format!(
             "fit at no working minute up to its late start: resource {} is over its limit on \
              {day}",
+            names.resource(*resource)
+        ),
+        DateProvenance::Smoothed { resource, from } => format!(
+            "moved from its time-limited start {from} to even out resource {}'s demand",
             names.resource(*resource)
         ),
         DateProvenance::ResourceLimit { .. }

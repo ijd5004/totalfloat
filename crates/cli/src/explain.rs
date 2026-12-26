@@ -74,7 +74,7 @@ pub struct Report {
     activity: ActivityReport,
     field: &'static str,
     /// The leveling the explanation was calculated with (`--level`):
-    /// `resource_limited` or `time_limited`
+    /// `resource_limited`, `time_limited` or `smoothed`
     /// (docs/rules/TF-043-resource-leveling.md). Absent without leveling.
     #[serde(skip_serializing_if = "Option::is_none")]
     leveling: Option<&'static str>,
@@ -198,12 +198,15 @@ struct Cause {
     /// For a constraint: its kind and date.
     #[serde(skip_serializing_if = "Option::is_none")]
     constraint: Option<&'static str>,
-    /// For a constraint or an external date: the date it gave.
+    /// For a constraint or an external date: the date it gave; for
+    /// `smoothed`, the start time-limited leveling gave before smoothing moved
+    /// it (TF-045).
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
     /// For `resource-limit`, `late-start-reached` and `float-check-bound`:
     /// the resource with no room (`rsrc_short_name`); for `resource-link`,
-    /// the resource handed on.
+    /// the resource handed on; for `smoothed`, the resource whose demand the
+    /// move evened out most.
     #[serde(skip_serializing_if = "Option::is_none")]
     resource: Option<String>,
     /// For `resource-limit`, `late-start-reached` and `float-check-bound`:
@@ -326,6 +329,27 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
         }
         DateProvenance::ExternalDate { date } => cause.date = Some(date.to_string()),
         DateProvenance::Duration { from_date } => cause.from_field = Some(field_label(*from_date)),
+        DateProvenance::ResourceLink {
+            from,
+            from_date,
+            resource,
+            lag,
+        } => {
+            cause.from = Some(from.0);
+            cause.from_field = Some(field_label(*from_date));
+            cause.from_role = Some("successor");
+            cause.resource = Some(names.resource(*resource));
+            cause.lag_hours = Some(lag.0 as f64 / 60.0);
+        }
+        _ => resource_parts(driver, names, &mut cause),
+    }
+    cause
+}
+
+/// The parts of a leveled cause that name a resource and a day (TF-043,
+/// TF-045).
+fn resource_parts(driver: &DateProvenance, names: &Names<'_>, cause: &mut Cause) {
+    match driver {
         DateProvenance::ResourceLimit {
             resource,
             day,
@@ -346,25 +370,16 @@ fn cause_of(provenance: &DateProvenance, names: &Names<'_>, step: &ExplainStep) 
             cause.day = Some(day.to_string());
             cause.using = using.iter().map(|&id| names.activity(id)).collect();
         }
-        DateProvenance::ResourceLink {
-            from,
-            from_date,
-            resource,
-            lag,
-        } => {
-            cause.from = Some(from.0);
-            cause.from_field = Some(field_label(*from_date));
-            cause.from_role = Some("successor");
-            cause.resource = Some(names.resource(*resource));
-            cause.lag_hours = Some(lag.0 as f64 / 60.0);
-        }
         DateProvenance::LateStartReached { resource, day } => {
             cause.resource = Some(names.resource(*resource));
             cause.day = Some(day.to_string());
         }
+        DateProvenance::Smoothed { resource, from } => {
+            cause.resource = Some(names.resource(*resource));
+            cause.date = Some(from.to_string());
+        }
         _ => {}
     }
-    cause
 }
 
 /// An activity's calendar's hours in a day, as a span in days counts them:

@@ -305,7 +305,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | Endpoint | Answer |
 |---|---|
 | `GET /api/1/summary` | `inspect`'s report, plus the branch, head changeset, and whether it's writable (`totalfloat.summary/1`, [schema](../schemas/summary-1.schema.json)) |
-| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). `drives_finish` says whether each is on the driving path to its project's finish. With `level=resource_limited` or `level=time_limited`, also `leveling`, `leveled_start`, `leveled_finish`, `level_float_hours`, `leveled_late_start`, `leveled_late_finish`, `resource_aware_float_hours`, `on_resource_critical_path`, `leveled_critical` and `resource_links` |
+| `GET /api/1/rows` | every activity with its dates, durations, float and constraints, one array per field (`totalfloat.rows/1`, [schema](../schemas/rows-1.schema.json)). `drives_finish` says whether each is on the driving path to its project's finish. With `level=resource_limited`, `level=time_limited` or `level=smoothed`, also `leveling`, `leveled_start`, `leveled_finish`, `level_float_hours`, `leveled_late_start`, `leveled_late_finish`, `resource_aware_float_hours`, `on_resource_critical_path`, `leveled_critical` and `resource_links` |
 | `GET /api/1/links` | every relationship: predecessor, successor, type, lag and whether it drives, one array per field (`totalfloat.links/1`, [schema](../schemas/links-1.schema.json)) |
 | `GET /api/1/wbs` | each project's WBS tree, under `projects` (`totalfloat.wbs/1`, [schema](../schemas/wbs-1.schema.json)) |
 | `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)). With `level`, `field` may also be `leveled_start`, `leveled_finish`, `leveled_late_start`, `leveled_late_finish` or `leveled`, all four together, which is the default |
@@ -319,7 +319,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
+It doesn't change what the server shows. `level` (`resource_limited`, `time_limited`, `smoothed` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 

@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { type Api, ApiError, type Explanation, type Leveling, type Rows } from "../api";
+import { type Api, ApiError, type Explanation, type Leveling, levelingName, type Rows } from "../api";
 import type { DateFormat } from "../dates";
 import { type Narrative, chainsTold, narrate, warningWords } from "../explain/narrate";
 import type { DrivingPath } from "../gantt/draw";
@@ -28,7 +28,7 @@ export type Field = (typeof FIELDS)[number]["id"] | typeof LEVELED_FIELD.id;
 /** The leveling the rows were calculated with, if any. */
 function levelingOf(rows: Rows | undefined): Leveling | null {
   const leveling = rows?.leveling;
-  return leveling === "resource_limited" || leveling === "time_limited" ? leveling : null;
+  return leveling === "resource_limited" || leveling === "time_limited" || leveling === "smoothed" ? leveling : null;
 }
 
 /** An activity to explain, in the rows it was selected in. A new object asks again. */
@@ -220,7 +220,7 @@ export function Why({
         {current?.state === "shown" && field === "total_float" && <p className="explain-float">{floatWords(current.report)}</p>}
         {current?.state === "shown" && field === LEVELED_FIELD.id && (
           <p className="explain-float">
-            Leveled {current.report.leveling === "time_limited" ? "time-limited" : "resource-limited"}. The plain CPM dates and float don&apos;t change.
+            Leveled {levelingName(current.report.leveling)}. The plain CPM dates and float don&apos;t change.
           </p>
         )}
         {told.map((chain, k) => (
