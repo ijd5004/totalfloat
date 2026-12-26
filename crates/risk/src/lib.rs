@@ -631,7 +631,7 @@ fn run(
     let finish = result
         .project
         .network_finish
-        .ok_or_else(|| failed(EngineError::InvalidInput("no activities")))?;
+        .ok_or(RiskError::NoActivities)?;
     let milestones = milestones_of(copy, &result).into_iter().collect();
     let critical = result
         .activities

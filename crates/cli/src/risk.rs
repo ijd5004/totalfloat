@@ -966,6 +966,7 @@ mod tests {
             error.message
         );
         assert!(!error.hint.contains("`schedule`"), "{}", error.hint);
+        assert!(error.hint.contains("add activities"), "{}", error.hint);
     }
 
     #[test]

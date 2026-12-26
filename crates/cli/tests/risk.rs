@@ -190,6 +190,7 @@ fn a_project_with_no_activities_is_refused_for_that() {
     assert!(stderr.contains("EMPTY has no activities"), "{stderr}");
     assert!(!stderr.contains("doesn't calculate"), "{stderr}");
     assert!(!stderr.contains("`schedule`"), "{stderr}");
+    assert!(stderr.contains("add activities"), "{stderr}");
 }
 
 #[test]
