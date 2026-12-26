@@ -105,6 +105,10 @@ fn published() -> Vec<(&'static str, String)> {
             "fields-1",
             generated::<crate::inspect::Fields>("totalfloat.fields/1"),
         ),
+        (
+            "assignments-1",
+            generated::<super::assignments::Report>("totalfloat.assignments/1"),
+        ),
     ]
 }
 
@@ -401,6 +405,38 @@ fn many_fields(directory: &Path) -> PathBuf {
     raw.write(&mut bytes).unwrap();
     std::fs::write(&file, bytes).unwrap();
     file
+}
+
+/// `GET /api/1/assignments` gives each of an activity's assignments, with
+/// the role a resource fills and an assignment by role alone each told
+/// apart, and refuses an activity it can't find.
+#[tokio::test]
+async fn assignments_lists_an_activity_s_assignments_with_units() {
+    let file = root().join("fixtures/xer/roles.xer");
+    let (status, answer) = against_mcp::call(&file, "GET", "/api/1/assignments?id=101", None).await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        serde_json::json!({
+            "schema": "totalfloat.assignments/1",
+            "activity": 101,
+            "assignments": [
+                {"id": 801, "resource": "R1", "role": "FOREMAN", "budgeted_units": 0.0, "remaining_units": 0.0},
+                {"id": 802, "resource": null, "role": "SUPER", "budgeted_units": 16.0, "remaining_units": 16.0},
+            ],
+        })
+    );
+    let (_, none) = against_mcp::call(&file, "GET", "/api/1/assignments?id=102", None).await;
+    assert_eq!(none["assignments"], serde_json::json!([]));
+    for (path, status, code) in [
+        ("/api/1/assignments?id=9", 404, "no-such-activity"),
+        ("/api/1/assignments?id=A1", 400, "bad-id"),
+        ("/api/1/assignments", 400, "missing-argument"),
+    ] {
+        let (got, refused) = against_mcp::call(&file, "GET", path, None).await;
+        assert_eq!(got.as_u16(), status, "{path}: {refused}");
+        assert_eq!(refused["error"]["code"], code, "{path}");
+    }
 }
 
 /// `GET /api/1/fields` lists every code value in sequence and every user
@@ -1881,6 +1917,7 @@ mod golden {
             ),
             ("layouts-1", "/api/1/layouts"),
             ("fields-1", "/api/1/fields"),
+            ("assignments-1", "/api/1/assignments?id=2"),
             ("layout-1", "/api/1/layouts/Look%20ahead"),
             ("filters-1", "/api/1/filters"),
             ("filter-1", "/api/1/filters/Critical%20design"),

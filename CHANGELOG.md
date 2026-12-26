@@ -8,6 +8,8 @@
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
 
+- The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
+
 ### Fixed
 
 - `explain --level`, and the app's **Why** panel under leveling, give the leveled date that a link to another project read, when that project is leveled with this one, such as `SYN1: A1 leveled finish 2026-01-09 17:00: as project SYN1, leveled with this one, gives it`. Before, the step said the other project's file doesn't record the date.

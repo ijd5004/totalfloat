@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "Assignment": {
+      "description": "One assignment: a resource, a role, or a resource filling a role.",
+      "properties": {
+        "budgeted_units": {
+          "description": "XER: `TASKRSRC.target_qty`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "XER: `TASKRSRC.taskrsrc_id`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remaining_units": {
+          "description": "XER: `TASKRSRC.remain_qty`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resource": {
+          "description": "The resource's short name, or null for a role with no resource.\nXER: `RSRC.rsrc_short_name` of `TASKRSRC.rsrc_id`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "The role's short name: the role the resource fills, or the role\nwanted when there's no resource; null for none. XER:\n`ROLES.role_short_name` of `TASKRSRC.role_id`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "resource",
+        "role",
+        "budgeted_units",
+        "remaining_units"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.assignments/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.assignments/1`: an activity's assignments.",
+  "properties": {
+    "activity": {
+      "description": "The activity. XER: `TASK.task_id`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "assignments": {
+      "description": "Its assignments, by resource, then role, then ID; those with no\nresource last.",
+      "items": {
+        "$ref": "#/$defs/Assignment"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.assignments/1",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "activity",
+    "assignments"
+  ],
+  "title": "totalfloat.assignments/1",
+  "type": "object"
+}
