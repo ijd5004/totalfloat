@@ -11,6 +11,7 @@ import { DEFAULT_ZOOM, type ZoomChoice, stepZoom } from "../gantt/time";
 import { Grid, type GridActions, type GridEditing, type GridLayout } from "../grid/Grid";
 import { DeleteDialog, type Deleting } from "./DeleteDialog";
 import { finderOf } from "./finder";
+import { eventLoads, pointOf } from "./follow";
 import type { Band } from "../grid/model";
 import { type PrintColumn, PrintView } from "../print/PrintView";
 import { COLUMNS, type Compared, type Units, isLeveled, isShownWhileOn, showUnits } from "../grid/columns";
@@ -143,12 +144,11 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
 /** Everything the shell shows, or why it couldn't be fetched. */
 async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
-    const summary = await api.summary();
     // The WBS tree only orders the bands; without it they fall back to code order.
     const wbs = api.wbs().catch(() => null);
     // Without them the grid still shows, with no filtering or grouping by codes and fields.
     const fields = api.fields().catch(() => null);
-    const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level), api.links(), wbs, fields]);
+    const [summary, { rows, refused }, links, tree, found] = await Promise.all([api.summary(), rowsLeveled(api, level), api.links(), wbs, fields]);
     return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
   } catch (error) {
     return error instanceof ApiError
@@ -534,15 +534,29 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const [leveling, setLeveling] = useState<Leveling>("off");
   const levelingNow = useRef<Leveling>("off");
 
-  /** Fetches everything shown again, and shows it; resolves with it, or null if it isn't shown. */
-  const load = useCallback((): Promise<Shown | null> => {
+  // The point the latest load shows or is fetching, by `pointOf`, once it's
+  // known: from what asked for the load, then from the summary it fetched.
+  // The live feed's `view` of that point is then not fetched again.
+  const aimed = useRef<string | null>(null);
+  // The branch shown, for the point an edit's answer names.
+  const branchShown = useRef<string | null>(null);
+
+  /**
+   * Fetches everything shown again, and shows it; resolves with it, or null
+   * if it isn't shown. `point` is the point the server shows, if known.
+   */
+  const load = useCallback((point: string | null = null): Promise<Shown | null> => {
     const ticket = ++latest.current;
+    aimed.current = point;
     const loading = fetchShown(api, levelingNow.current).then((result) => {
       if (!mounted.current || ticket !== latest.current) return null;
       if (result instanceof ApiError) {
+        aimed.current = null;
         setFailed(result);
         return null;
       }
+      aimed.current = pointOf(result.summary?.branch, result.summary?.head);
+      branchShown.current = result.summary?.branch ?? null;
       // Leveling refused: the plain rows show, and leveling goes off.
       if (result.levelRefused) {
         levelingNow.current = "off";
@@ -558,17 +572,30 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   }, [api]);
 
   /**
-   * Loads, and resolves with what ends up shown: if a newer load overtakes
-   * this one, as the live feed's can after a change, it waits for that.
+   * Resolves with what ends up shown once `loading` is done: if a newer load
+   * overtakes it, as the live feed's can after a change, it waits for that.
    */
-  const loadShown = useCallback(async (): Promise<Shown | null> => {
-    let loading = load();
+  const settled = useCallback(async (loading: Promise<Shown | null>): Promise<Shown | null> => {
     for (;;) {
       const result = await loading;
       if (loading === inflight.current || !mounted.current) return result;
       loading = inflight.current;
     }
-  }, [load]);
+  }, []);
+  /** Loads, and resolves with what ends up shown. */
+  const loadShown = useCallback((point: string | null = null) => settled(load(point)), [load, settled]);
+  /**
+   * Shows the server's view after a change, whose answer named its `head`:
+   * a load already fetching or showing that point is waited for, and none is
+   * started for it again.
+   */
+  const loadAfter = useCallback(
+    (head?: string | null): Promise<Shown | null> => {
+      const point = pointOf(branchShown.current, head);
+      return point !== null && point === aimed.current ? settled(inflight.current) : loadShown(point);
+    },
+    [loadShown, settled],
+  );
 
   useEffect(() => {
     void load();
@@ -754,7 +781,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setPathRows(shown.rows);
     if (path) setPath(null);
   }
-  useEffect(() => editing.reloadWith(() => loadShown().then((loaded) => loaded && editable(loaded))), [editing, loadShown]);
+  useEffect(() => editing.reloadWith((head) => loadAfter(head).then((loaded) => loaded && editable(loaded))), [editing, loadAfter]);
   useEffect(() => editing.show(editable(shown)), [editing, shown]);
   const edit = useSyncExternalStore(editing.subscribe, editing.state);
   // The first edit waiting opens the Changes panel when the right column is
@@ -1047,7 +1074,9 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       onEvent: (event) => {
         // The view moved: what's shown is calculated anew. A branch made or
         // dropped changes the picker.
-        if (event.event === "view" || event.event === "branch") void load();
+        if (eventLoads(event, aimed.current, branchShown.current)) {
+          void load(event.event === "view" ? pointOf(event.branch, event.head) : null);
+        }
         // A proposal made or decided changes what waits for review; a head
         // that moves lists them again too (below).
         if (event.event === "proposal" && isStore.current) listProposals();

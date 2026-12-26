@@ -89,8 +89,12 @@ export interface Shown {
   writable: boolean;
 }
 
-/** Fetches what's shown again; resolves with it once it's shown, or null if a newer fetch won or it failed. */
-export type Reload = () => Promise<Shown | null>;
+/**
+ * Fetches what's shown again; resolves with it once it's shown, or null if a
+ * newer fetch won or it failed. `head` is the head a change answered with,
+ * which the server shows now.
+ */
+export type Reload = (head?: string | null) => Promise<Shown | null>;
 
 const PREVIEW_SETTING = "totalfloat.preview-edits";
 
@@ -261,7 +265,7 @@ export class Editing {
    * with stands in until the page shows it.
    */
   private async reload(head?: string | null): Promise<void> {
-    const shown = await this.fetchShown();
+    const shown = await this.fetchShown(head);
     if (shown) this.page = shown;
     else if (head) this.page = { ...this.page, head };
   }
