@@ -18,8 +18,9 @@ const MAX_DAYS: usize = 366;
 const MAX_EXCEPTIONS: usize = 200;
 
 /// `totalfloat.calendar/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Report {
+    #[schemars(extend("const" = "totalfloat.calendar/1"))]
     schema: &'static str,
     file: String,
     id: u64,
@@ -36,7 +37,7 @@ pub struct Report {
     days: Vec<Day>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 struct Day {
     /// The date, or nothing for a day of the standard week.
     #[serde(skip_serializing_if = "Option::is_none")]

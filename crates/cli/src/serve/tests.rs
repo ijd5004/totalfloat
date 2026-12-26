@@ -109,6 +109,31 @@ fn published() -> Vec<(&'static str, String)> {
             "assignments-1",
             generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
+        (
+            "inspect-1",
+            generated::<crate::inspect::Report>("totalfloat.inspect/1"),
+        ),
+        (
+            "calendar-1",
+            generated::<crate::calendar::Report>("totalfloat.calendar/1"),
+        ),
+        (
+            "export-1",
+            generated::<crate::import::Exported>("totalfloat.export/1"),
+        ),
+        (
+            "import-1",
+            generated::<crate::import::Report>("totalfloat.import/1"),
+        ),
+        ("new-1", generated::<crate::new::Report>("totalfloat.new/1")),
+        (
+            "roundtrip-1",
+            generated::<crate::roundtrip::Report>("totalfloat.roundtrip/1"),
+        ),
+        (
+            "anonymize-1",
+            generated::<crate::anonymize::Report>("totalfloat.anonymize/1"),
+        ),
     ]
 }
 
@@ -128,6 +153,15 @@ fn the_published_api_schemas_match_the_types() {
             "docs/schemas/{name}.schema.json is out of date; rerun with TOTALFLOAT_UPDATE_CONTRACT=1"
         );
     }
+}
+
+/// Temporary: prints the generated schemas so they can be written from CI.
+#[test]
+fn print_the_generated_schemas() {
+    for (name, generated) in published() {
+        println!("@@BEGIN {name}\n{generated}@@END {name}");
+    }
+    panic!("temporary: prints the generated schemas");
 }
 
 #[test]
