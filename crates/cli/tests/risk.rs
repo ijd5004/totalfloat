@@ -158,6 +158,41 @@ fn nothing_to_sample_is_refused() {
     assert!(stderr.contains("nothing to sample"), "{stderr}");
 }
 
+/// A project with no activities is refused for that: it calculates, so
+/// the message doesn't send the user to `schedule` (#276).
+#[test]
+fn a_project_with_no_activities_is_refused_for_that() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("empty.xer");
+    let file = file.to_str().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args([
+            "new",
+            "--code",
+            "EMPTY",
+            "--name",
+            "No activities",
+            "--data-date",
+            "2026-03-02 08:00",
+            "-o",
+            file,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, _, stderr) = risk(&[file, "--range=-10,25"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("risk-refused"), "{stderr}");
+    assert!(stderr.contains("EMPTY has no activities"), "{stderr}");
+    assert!(!stderr.contains("doesn't calculate"), "{stderr}");
+    assert!(!stderr.contains("`schedule`"), "{stderr}");
+    assert!(stderr.contains("add activities"), "{stderr}");
+}
+
 #[test]
 fn estimates_from_user_defined_fields() {
     // Add two number fields and give A1 an estimate in days with
