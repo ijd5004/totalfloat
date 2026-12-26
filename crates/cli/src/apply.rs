@@ -96,7 +96,7 @@ pub fn from_text(
                 diff.missing.len(),
                 if diff.missing.len() == 1 { "" } else { "s" }
             ),
-            "say what to do with them: --delete-missing deletes them, --keep-missing keeps them",
+            "say what to do with them: --delete-missing deletes them, --keep-missing keeps them; over MCP, `missing` is `delete` or `keep`",
         );
         error.problems = diff
             .missing
@@ -106,7 +106,9 @@ pub fn from_text(
                 source: format!("{} {}", m.kind, m.name),
                 code: "missing-from-text",
                 message: format!("{file} leaves out the {} {}", m.kind, m.name),
-                hint: "add it back, or choose --delete-missing or --keep-missing".to_owned(),
+                hint:
+                    "add it back, or choose --delete-missing or --keep-missing (`missing` over MCP)"
+                        .to_owned(),
                 depends_on: None,
                 line: None,
                 column: None,

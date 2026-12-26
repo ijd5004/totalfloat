@@ -2034,7 +2034,8 @@ async fn history_hints_name_the_tools_own_arguments() {
     let baseline = open(&client, &format!("{store}@issued")).await;
     let args = json!({"handle": baseline, "edits": lengthen(), "reason": "Late"});
     let (failed, doc) = call(&client, "edit", args).await;
-    let (_, hint) = refusal(failed, &doc);
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "not-a-branch");
     assert!(hint.contains("history_branch"), "{hint}");
     assert!(!hint.contains("-o"), "{hint}");
     client.cancel().await.unwrap();

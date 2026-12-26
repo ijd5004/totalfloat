@@ -543,8 +543,8 @@ fn refused(
     (projects, external): (usize, bool),
 ) -> CliError {
     let hint = if external {
-        "nothing was changed; --ignore-external calculates each project on its own logic, \
-         without its links to other projects"
+        "nothing was changed; --ignore-external, or `ignore_external` over MCP, calculates each \
+         project on its own logic, without its links to other projects"
     } else if projects > 1 {
         "nothing was changed; --project, or `project` over MCP, schedules one of the file's other projects"
     } else {
