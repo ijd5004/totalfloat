@@ -178,7 +178,9 @@ fn read_calendar(e: &Element, notes: &mut Notes) -> Result<Local, ImportError> {
     let name = one_line(e.text_of("Name").unwrap_or("Imported calendar"));
     let mut local = Local {
         name: clipped(&name, MAX_NAME, "a calendar", notes),
-        base: e.number("BaseCalendarUID").filter(|uid| *uid >= 0),
+        base: e
+            .whole("BaseCalendarUID", "a calendar's BaseCalendarUID")?
+            .filter(|uid| *uid >= 0),
         ..Local::default()
     };
     if e.child("WorkWeeks").is_some_and(|w| !w.children.is_empty()) {
@@ -190,12 +192,12 @@ fn read_calendar(e: &Element, notes: &mut Notes) -> Result<Local, ImportError> {
     }
     if let Some(days) = e.child("WeekDays") {
         for day in days.all("WeekDay") {
-            let times = if day.flag("DayWorking") {
+            let times = if day.yes_no("DayWorking", "a week day's DayWorking")? {
                 shifts(day, notes)
             } else {
                 Vec::new()
             };
-            match day.number("DayType").unwrap_or(0) {
+            match day.whole("DayType", "a week day's DayType")?.unwrap_or(0) {
                 0 => {
                     if let Some(period) = day.child("TimePeriod") {
                         exception_days(period, &times, &mut local.exceptions)?;
@@ -226,14 +228,17 @@ fn read_exception(
     let Some(period) = exception.child("TimePeriod") else {
         return Ok(());
     };
-    let times = if exception.flag("DayWorking") {
+    let times = if exception.yes_no("DayWorking", "an exception's DayWorking")? {
         shifts(exception, notes)
     } else {
         Vec::new()
     };
     // A repeat's period runs from its first date to its last, which isn't one
     // run of days, and its pattern isn't read. So only the first date holds.
-    if exception.number("Occurrences").is_some_and(|n| n > 1) {
+    if exception
+        .whole("Occurrences", "an exception's Occurrences")?
+        .is_some_and(|n| n > 1)
+    {
         notes.add(
             "repeating-exception",
             "only the first date of a repeating calendar exception was kept",
@@ -298,7 +303,7 @@ fn calendars(
     if let Some(list) = root.child("Calendars") {
         for calendar in list.all("Calendar") {
             let uid = calendar
-                .number("UID")
+                .whole("UID", "a calendar's UID")?
                 .ok_or_else(|| bad("a calendar's UID", ""))?;
             locals.insert(uid, read_calendar(calendar, notes)?);
         }
@@ -379,7 +384,10 @@ fn constraint(
     notes: &mut Notes,
 ) -> Result<Option<m::Constraint>, ImportError> {
     use m::ConstraintType as C;
-    let kind = match task.number("ConstraintType").unwrap_or(0) {
+    let kind = match task
+        .whole("ConstraintType", "a task's ConstraintType")?
+        .unwrap_or(0)
+    {
         0 => return Ok(None),
         1 => C::AsLateAsPossible,
         2 => C::MandatoryStart,
@@ -515,7 +523,7 @@ fn activity(
     let name = one_line(task.text_of("Name").unwrap_or("Unnamed task"));
     let id = m::ActivityId(id_of(uid)?);
     let mut calendar = task
-        .number("CalendarUID")
+        .whole("CalendarUID", "a task's CalendarUID")?
         .filter(|uid| *uid >= 0)
         .map(id_of)
         .transpose()?
@@ -523,7 +531,7 @@ fn activity(
         .filter(|c| schedule.calendars.contains_key(c))
         .unwrap_or(default_calendar);
     if task
-        .number("DurationFormat")
+        .whole("DurationFormat", "a task's DurationFormat")?
         .is_some_and(|f| ELAPSED.contains(&f))
     {
         notes.add(
@@ -549,7 +557,7 @@ fn activity(
         .map(|text| duration("Duration", text))
         .transpose()?
         .unwrap_or(m::Minutes::ZERO);
-    if task.flag("Milestone") {
+    if task.yes_no("Milestone", "a task's Milestone")? {
         if activity.original_duration != m::Minutes::ZERO {
             notes.add(
                 "milestone-with-duration",
@@ -585,7 +593,9 @@ fn tasks(
         return Ok(table);
     };
     for task in list.all("Task") {
-        let uid = task.number("UID").ok_or_else(|| bad("a task's UID", ""))?;
+        let uid = task
+            .whole("UID", "a task's UID")?
+            .ok_or_else(|| bad("a task's UID", ""))?;
         // Project's own summary row isn't a task.
         if uid == 0 || task.flag("IsNull") {
             continue;
@@ -595,14 +605,20 @@ fn tasks(
             notes.add("inactive-task", "an inactive task was left out", &name);
             continue;
         }
-        let level = task.number("OutlineLevel").unwrap_or(1);
+        let level = task
+            .whole("OutlineLevel", "a task's OutlineLevel")?
+            .unwrap_or(1);
         while outline.last().is_some_and(|(at, _)| *at >= level) {
             outline.pop();
         }
         let parent = outline.last().map_or(m::WbsId(ROOT_WBS), |(_, id)| *id);
         sequence += 1;
-        if task.flag("Summary") {
-            if task.number("ConstraintType").unwrap_or(0) != 0 {
+        if task.yes_no("Summary", "a task's Summary")? {
+            if task
+                .whole("ConstraintType", "a task's ConstraintType")?
+                .unwrap_or(0)
+                != 0
+            {
                 notes.add(
                     "summary-constraint",
                     "a constraint on a summary task was left out",
@@ -686,7 +702,7 @@ fn lag(
             .filter(|n| n.is_finite())
             .ok_or_else(|| bad("a link's LinkLag", text))?,
     };
-    let format = link.number("LagFormat").unwrap_or(7);
+    let format = link.whole("LagFormat", "a link's LagFormat")?.unwrap_or(7);
     if PERCENT.contains(&format) {
         notes.add(
             "percent-lag",
@@ -729,7 +745,9 @@ fn links(
         let uid = task.number("UID").unwrap_or(0);
         let name = task.text_of("Name").unwrap_or("Unnamed task");
         for link in task.all("PredecessorLink") {
-            let from = link.number("PredecessorUID").unwrap_or(-1);
+            let from = link
+                .whole("PredecessorUID", "a link's PredecessorUID")?
+                .unwrap_or(-1);
             if table.summaries.contains(&uid) || table.summaries.contains(&from) {
                 notes.add(
                     "summary-logic",
@@ -941,6 +959,10 @@ fn resources(
     let mut next_rate = 1;
     if let Some(list) = root.child("Resources") {
         for resource in list.all("Resource") {
+            // Read here so an unreadable one is refused; `read_resource` and
+            // `limits_of` read them again.
+            resource.whole("Type", "a resource's Type")?;
+            resource.whole("CalendarUID", "a resource's CalendarUID")?;
             if resource.number("UID").is_some_and(|uid| uid > 0)
                 && let Some(mut read) = read_resource(resource, schedule, &mut taken, notes)
             {
@@ -952,8 +974,12 @@ fn resources(
     let project = schedule.project.id;
     let list = root.child("Assignments");
     for (index, assignment) in (1_u64..).zip(list.into_iter().flat_map(|l| l.all("Assignment"))) {
-        let task = assignment.number("TaskUID").unwrap_or(-1);
-        let resource = assignment.number("ResourceUID").unwrap_or(-1);
+        let task = assignment
+            .whole("TaskUID", "an assignment's TaskUID")?
+            .unwrap_or(-1);
+        let resource = assignment
+            .whole("ResourceUID", "an assignment's ResourceUID")?
+            .unwrap_or(-1);
         if table.summaries.contains(&task) && known.contains_key(&resource) {
             let wbs = id_of(task).ok().map(|id| m::WbsId(id + ROOT_WBS));
             let name = wbs
@@ -1126,11 +1152,13 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
         );
     }
     let code = project.short_name.clone();
-    let minutes_per_day = root.number("MinutesPerDay").unwrap_or(480);
+    let minutes_per_day = root
+        .whole("MinutesPerDay", "the project's MinutesPerDay")?
+        .unwrap_or(480);
     let mut schedule = m::Schedule::new(project);
     calendars(&root, &mut schedule, Some(minutes_per_day), &mut notes)?;
     let default_calendar = root
-        .number("CalendarUID")
+        .whole("CalendarUID", "the project's CalendarUID")?
         .map(id_of)
         .transpose()?
         .map(m::CalendarId)
@@ -1372,6 +1400,157 @@ mod tests {
             assert_eq!(lag, m::Minutes::ZERO);
             assert!(notes.iter().any(|n| n.kind == "percent-lag"));
         }
+    }
+
+    /// A whole number or a yes or no that the file gives but that can't be
+    /// read is refused, naming the element, so it isn't taken for the default
+    /// (issue #294). Left out, each reads as before.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "one case for each field")]
+    fn unreadable_numbers_and_flags_are_refused() {
+        let task = |fields: &str| plan(&format!("<Task><UID>1</UID><Name>A</Name>{fields}</Task>"));
+        let linked = |fields: &str| {
+            plan(&format!(
+                "<Task><UID>1</UID><Name>A</Name></Task><Task><UID>2</UID><Name>B</Name>\
+                 <PredecessorLink>{fields}</PredecessorLink></Task>"
+            ))
+        };
+        let calendar =
+            |fields: &str| task("").replace("<Name>S</Name>", &format!("<Name>S</Name>{fields}"));
+        let staffed = |resource: &str, assignment: &str| {
+            task("").replace(
+                "</Project>",
+                &format!(
+                    "<Resources><Resource><UID>1</UID><Name>Crew</Name>{resource}</Resource></Resources>\
+                     <Assignments><Assignment>{assignment}<Work>PT8H0M0S</Work></Assignment>\
+                     </Assignments></Project>"
+                ),
+            )
+        };
+        let day = "<TimePeriod><FromDate>2026-03-03T00:00:00</FromDate>\
+                   <ToDate>2026-03-03T23:59:00</ToDate></TimePeriod>";
+        let cases = [
+            (
+                task("<ConstraintType>x</ConstraintType>"),
+                "a task's ConstraintType",
+            ),
+            (
+                task("<OutlineLevel>x</OutlineLevel>"),
+                "a task's OutlineLevel",
+            ),
+            (task("<CalendarUID>x</CalendarUID>"), "a task's CalendarUID"),
+            (
+                task("<DurationFormat>x</DurationFormat>"),
+                "a task's DurationFormat",
+            ),
+            (task("<Milestone>x</Milestone>"), "a task's Milestone"),
+            (task("<Summary>x</Summary>"), "a task's Summary"),
+            (
+                task("").replace("<UID>1</UID><Name>A</Name>", "<UID>x</UID><Name>A</Name>"),
+                "a task's UID",
+            ),
+            (
+                linked("<PredecessorUID>x</PredecessorUID>"),
+                "a link's PredecessorUID",
+            ),
+            (
+                linked("<PredecessorUID>1</PredecessorUID><LagFormat>x</LagFormat>"),
+                "a link's LagFormat",
+            ),
+            (
+                task("").replace(
+                    "<CalendarUID>1</CalendarUID>",
+                    "<MinutesPerDay>x</MinutesPerDay><CalendarUID>1</CalendarUID>",
+                ),
+                "the project's MinutesPerDay",
+            ),
+            (
+                task("").replace(
+                    "<CalendarUID>1</CalendarUID>",
+                    "<CalendarUID>x</CalendarUID>",
+                ),
+                "the project's CalendarUID",
+            ),
+            (
+                task("").replace("<UID>1</UID><Name>S</Name>", "<UID>x</UID><Name>S</Name>"),
+                "a calendar's UID",
+            ),
+            (
+                calendar("<BaseCalendarUID>x</BaseCalendarUID>"),
+                "a calendar's BaseCalendarUID",
+            ),
+            (
+                calendar("<WeekDays><WeekDay><DayType>x</DayType></WeekDay></WeekDays>"),
+                "a week day's DayType",
+            ),
+            (
+                calendar(
+                    "<WeekDays><WeekDay><DayType>2</DayType><DayWorking>x</DayWorking></WeekDay></WeekDays>",
+                ),
+                "a week day's DayWorking",
+            ),
+            (
+                calendar(&format!(
+                    "<Exceptions><Exception>{day}<DayWorking>x</DayWorking></Exception></Exceptions>"
+                )),
+                "an exception's DayWorking",
+            ),
+            (
+                calendar(&format!(
+                    "<Exceptions><Exception>{day}<Occurrences>x</Occurrences></Exception></Exceptions>"
+                )),
+                "an exception's Occurrences",
+            ),
+            (
+                staffed(
+                    "<Type>x</Type>",
+                    "<TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>",
+                ),
+                "a resource's Type",
+            ),
+            (
+                staffed(
+                    "<CalendarUID>x</CalendarUID>",
+                    "<TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>",
+                ),
+                "a resource's CalendarUID",
+            ),
+            (
+                staffed("", "<TaskUID>x</TaskUID><ResourceUID>1</ResourceUID>"),
+                "an assignment's TaskUID",
+            ),
+            (
+                staffed("", "<TaskUID>1</TaskUID><ResourceUID>x</ResourceUID>"),
+                "an assignment's ResourceUID",
+            ),
+        ];
+        for (text, what) in cases {
+            match read(&text) {
+                Err(ImportError::BadValue { what: w, value }) => {
+                    assert_eq!((w, value.as_str()), (what, "x"), "{text}");
+                }
+                other => panic!("{what}: {other:?}"),
+            }
+        }
+        // Left out, or given as XML Schema writes a yes or no, each reads.
+        for text in [
+            task(""),
+            linked("<PredecessorUID>1</PredecessorUID>"),
+            staffed("", "<TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>"),
+            task("<Milestone>false</Milestone><Summary>0</Summary>"),
+            calendar(
+                "<WeekDays><WeekDay><DayType>2</DayType><DayWorking>true</DayWorking></WeekDay></WeekDays>",
+            ),
+        ] {
+            read(&text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        }
+        let milestone = read(&task("<Milestone>true</Milestone>")).unwrap();
+        let only = milestone.schedule.activities.values().next().unwrap();
+        assert!(
+            only.activity_type.is_milestone(),
+            "{:?}",
+            only.activity_type
+        );
     }
 
     /// A link's `Type` and `LinkLag`, and an assignment's `Units`, that the file
