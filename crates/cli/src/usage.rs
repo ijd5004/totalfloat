@@ -24,8 +24,8 @@ use totalfloat_engine::{
     remaining_distribution, resource_limit, spread,
 };
 use totalfloat_model::{
-    Activity, Assignment, CalendarId, Date, DateTime, Leveling, Resource, ResourceId, ResourceType,
-    Schedule, Weekday,
+    Activity, ActivityStatus, Assignment, CalendarId, Date, DateTime, Leveling, Resource,
+    ResourceId, ResourceType, Schedule, Weekday,
 };
 
 use crate::error::CliError;
@@ -289,7 +289,7 @@ fn spread_on(
             .remaining_early_start
             .zip(stored.remaining_early_finish)
             .or_else(|| stored.early_start.zip(stored.early_finish));
-        let (dates, calendar) = match leveled {
+        let ((start, finish), calendar) = match leveled {
             Some((dates, on)) => (dates, on),
             None => (
                 dates.ok_or("it has remaining units and no remaining dates; schedule it first")?,
@@ -297,7 +297,24 @@ fn spread_on(
             ),
         };
         let shape = remaining_distribution(schedule, assignment);
-        add(totals, (remaining, 1), dates, shape, (calendar, by))?;
+        // Unfinished work with no remaining duration finishes at the working
+        // time before its start: no work between its dates, so its units go
+        // where it starts (TF-039, item 8). Other dates out of order stay
+        // refused.
+        let finish = if activity.remaining_duration.get() == 0
+            && activity.status != ActivityStatus::Completed
+        {
+            finish.max(start)
+        } else {
+            finish
+        };
+        add(
+            totals,
+            (remaining, 1),
+            (start, finish),
+            shape,
+            (calendar, by),
+        )?;
     }
     Ok(())
 }
