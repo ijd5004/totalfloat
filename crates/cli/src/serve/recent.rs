@@ -119,7 +119,13 @@ pub fn remember(file: &Path, location: &Path) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let turn = std::fs::File::create(file.with_extension("lock"))?;
+    // Opened without truncating: on Windows, truncating a file another
+    // process holds locked is refused.
+    let turn = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(file.with_extension("lock"))?;
     turn.lock()?;
     let mut entries = read(file);
     entries.retain(|kept| kept.location != entry.location);
