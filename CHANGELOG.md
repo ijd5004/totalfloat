@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.
 - `explain --level`, and the app's **Why** panel under leveling, give the leveled date that a link to another project read, when that project is leveled with this one, such as `SYN1: A1 leveled finish 2026-01-09 17:00: as project SYN1, leveled with this one, gives it`. Before, the step said the other project's file doesn't record the date.
 - The app's **Drives the finish** tag, and `drives_finish` in `/api/1/rows`, show the longest path TotalFloat calculated for an XER exported without `TASK.driving_path_flag`. Before, no activity of such a file had the tag.
 - The app's **Trend** view ends an achieved milestone's line at the update where it was achieved, with a filled dot, as `trend --html` does. Before, the line ran on across every later update.
