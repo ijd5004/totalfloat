@@ -15,7 +15,7 @@ use crate::level::capacity::{
     shifts_on, uses_of,
 };
 use crate::level::search::Mover;
-use crate::level::{CalendarWarning, Held, LevelingReport, Overload, OverloadUse};
+use crate::level::{CalendarWarning, Held, LevelingReport, Overload, OverloadUse, Smoothing};
 use crate::{DateField, DateProvenance, EngineError, ScheduleResult};
 use links::{Found, LinkGraph, Placing};
 use totalfloat_calendar::WorkCalendar;
@@ -343,16 +343,76 @@ pub(in crate::cpm) fn level(units: &mut [Unit<'_, '_>]) -> Result<(), EngineErro
     for unit in units.iter_mut() {
         setups.push(prepare(unit, &pool)?);
     }
-    let placed = place(units, &setups, &mut pool);
+    let placed = place_all(units, &setups, &mut pool);
     let levels: Vec<Option<LevelCalendars>> =
         units.iter_mut().map(|u| u.ctx.level.take()).collect();
-    let placed = placed?;
+    let (placed, smoothing) = placed?;
     let levels = levels
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or(EngineError::InvalidInput("leveling calendars missing"))?;
-    finish(units, (&setups, levels), placed, &mut pool)
+    finish(units, (&setups, levels), (placed, smoothing), &mut pool)
 }
+
+/// Places every activity (items 5 to 15), and under smoothed leveling
+/// smooths the result and places again from the smoothed starts, keeping
+/// the time-limited result when that moves a project's finish
+/// (`docs/rules/TF-045-resource-smoothing.md`, items 1, 8 and 9).
+fn place_all<'a>(
+    units: &mut [Unit<'_, 'a>],
+    setups: &[Vec<Setup<'a>>],
+    pool: &mut Pool<'_>,
+) -> Result<(Placed, Option<Smoothing>), EngineError> {
+    let placed = place(units, setups, pool, &Floors::new())?;
+    let smoothed = units
+        .first()
+        .is_some_and(|u| u.ctx.options.leveling == Leveling::Smoothed);
+    if !smoothed {
+        return Ok((placed, None));
+    }
+    let (floors, mut report) = smooth::smooth(units, setups, &placed, pool)?;
+    if floors.is_empty() {
+        return Ok((placed, Some(report)));
+    }
+    let again = place(units, setups, pool, &floors)?;
+    let finishes = |placed: &Placed| -> Vec<Option<DateTime>> {
+        placed
+            .leveled
+            .iter()
+            .zip(setups)
+            .map(|(dates, setups)| {
+                dates
+                    .iter()
+                    .zip(setups)
+                    .filter(|(_, setup)| setup.kind != Kind::Span)
+                    .filter_map(|(d, _)| d.as_ref().map(|d| d.finish))
+                    .max()
+            })
+            .collect()
+    };
+    let held = finishes(&again)
+        .iter()
+        .zip(finishes(&placed))
+        .all(|(again, before)| *again <= before)
+        && again
+            .over
+            .iter()
+            .flatten()
+            .zip(placed.over.iter().flatten())
+            .all(|(&again, &before)| !again || before);
+    if held {
+        return Ok((again, Some(report)));
+    }
+    // The time-limited dates stand. Placing them again gives their causes
+    // and links back to work from other projects that read the smoothed
+    // dates (item 9).
+    report.dropped = true;
+    Ok((place(units, setups, pool, &Floors::new())?, Some(report)))
+}
+
+/// The smoothed start of each activity smoothing moved, by unit and graph
+/// index (`docs/rules/TF-045-resource-smoothing.md`, item 8).
+type Floors = BTreeMap<(usize, usize), smooth::Floor>;
 
 /// Each activity's setup in `unit`, and its leveling calendars, which go
 /// into its calculation.
@@ -460,7 +520,7 @@ fn prepare<'a>(unit: &mut Unit<'_, 'a>, pool: &Pool<'a>) -> Result<Vec<Setup<'a>
 fn finish<'a>(
     units: &mut [Unit<'_, 'a>],
     (setups, levels): (&[Vec<Setup<'a>>], Vec<LevelCalendars>),
-    placed: Placed,
+    (placed, smoothing): (Placed, Option<Smoothing>),
     pool: &mut Pool<'_>,
 ) -> Result<(), EngineError> {
     let Placed {
@@ -528,6 +588,7 @@ fn finish<'a>(
                 .filter(|l| own.contains_key(&l.predecessor) || own.contains_key(&l.successor))
                 .cloned()
                 .collect(),
+            smoothing,
         });
     }
     Ok(())
@@ -847,6 +908,7 @@ fn place<'a>(
     units: &mut [Unit<'_, 'a>],
     setups: &[Vec<Setup<'a>>],
     pool: &mut Pool<'_>,
+    floors: &Floors,
 ) -> Result<Placed, EngineError> {
     let (places, mut waiting, successors) = network(units)?;
     let mut graph = LinkGraph::new(units, &successors);
@@ -879,6 +941,7 @@ fn place<'a>(
             (&setups[u][i], i),
             &mut dates[u],
             (&load, pool),
+            floors.get(&(u, i)),
         )?;
         let found = settle(
             (units, setups),
@@ -1062,6 +1125,7 @@ fn place_one(
     (setup, i): (&Setup<'_>, usize),
     dates: &mut [Option<Dates>],
     (load, pool): (&Load, &mut Pool<'_>),
+    floor: Option<&smooth::Floor>,
 ) -> Result<One, EngineError> {
     let ctx = &mut *unit.ctx;
     let plain = unit.plain;
@@ -1085,11 +1149,30 @@ fn place_one(
     };
     // Under `time_limited`, the search stops at the remaining late start
     // (item 14).
-    let time_limited = ctx.options.leveling == Leveling::TimeLimited;
+    let time_limited = matches!(
+        ctx.options.leveling,
+        Leveling::TimeLimited | Leveling::Smoothed
+    );
     let (leveled, over) = if fixed {
         (found, false)
     } else {
         let mover = mover(ctx, setup, i)?;
+        // A smoothed start later than the earliest holds the search there,
+        // and is the start's cause where it fits (TF-045, item 8).
+        let found = match floor {
+            Some(floor) if floor.start > mover.calendar.next_work_instant(found.start)? => Dates {
+                start: floor.start,
+                finish: mover.finish(floor.start)?,
+                start_cause: DateProvenance::Smoothed {
+                    resource: floor.resource,
+                    from: floor.from,
+                },
+                finish_cause: DateProvenance::Duration {
+                    from_date: DateField::EarlyStart,
+                },
+            },
+            _ => found,
+        };
         let end = search_end(found.start, setup, &load.last_use, pool)?;
         let stop = setup.rank.1.filter(|_| time_limited);
         delay(
@@ -1489,3 +1572,5 @@ mod late;
 mod links;
 #[path = "path.rs"]
 mod path;
+#[path = "smooth.rs"]
+mod smooth;

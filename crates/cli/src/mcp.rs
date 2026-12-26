@@ -168,6 +168,9 @@ enum Level {
     /// once its late start is reached.
     #[serde(alias = "time-limited")]
     TimeLimited,
+    /// Level as time-limited does, then even out each resource's daily
+    /// demand inside float, with the finish held.
+    Smoothed,
 }
 
 /// The `leveling` option `level` asks for: off without it.
@@ -176,6 +179,7 @@ fn leveling(level: Option<Level>) -> totalfloat_model::Leveling {
         None => totalfloat_model::Leveling::Off,
         Some(Level::ResourceLimited) => totalfloat_model::Leveling::ResourceLimited,
         Some(Level::TimeLimited) => totalfloat_model::Leveling::TimeLimited,
+        Some(Level::Smoothed) => totalfloat_model::Leveling::Smoothed,
     }
 }
 
@@ -1429,7 +1433,7 @@ impl Server {
         description = "Calculate dates, float and the critical path, and keep the results on this handle, \
         so `query`, `explain` and `export` see them. Reports each project's finish, critical count, \
         what changed by field and activity, and `starts_at`, where differences begin. Stops before changing anything if a project can't be \
-        calculated. level (resource_limited or time_limited) also levels resources and adds each \
+        calculated. level (resource_limited, time_limited or smoothed) also levels resources and adds each \
         project's leveled finish, delayed activities, and days still over a limit under \
         `leveled`, with the handle keeping the plain dates. Example: {\"handle\": \"s1\", \"data_date\": \"2026-02-02 08:00\"}."
     )]
@@ -1477,8 +1481,8 @@ impl Server {
         remaining, against its limit (its maximum units per hour over its calendar's work \
         hours). Remaining units are spread over \
         each activity's stored remaining dates, so schedule first. Units are hours for labor \
-        and nonlabor. over marks a period above the limit. level (resource_limited or \
-        time_limited) spreads remaining units over leveled dates instead. Example: {\"handle\": \"s1\", \
+        and nonlabor. over marks a period above the limit. level (resource_limited, \
+        time_limited or smoothed) spreads remaining units over leveled dates instead. Example: {\"handle\": \"s1\", \
         \"resource\": \"CREW\", \"by\": \"week\"}."
     )]
     async fn usage(&self, Parameters(params): Parameters<UsageParams>) -> CallToolResult {
@@ -1582,8 +1586,8 @@ impl Server {
         description = "Say why a date is what it is, step by step back to its origin, such as the \
         data date or a constraint. field is early_start, early_finish, late_start, late_finish or \
         total_float, or with level leveled (all four leveled dates, the default), leveled_start, \
-        leveled_finish, leveled_late_start or leveled_late_finish. level (resource_limited or \
-        time_limited) explains dates from a leveled calculation, naming the resource that held a \
+        leveled_finish, leveled_late_start or leveled_late_finish. level (resource_limited, \
+        time_limited or smoothed) explains dates from a leveled calculation, naming the resource that held a \
         leveled start back and the resource links behind leveled late dates. Example: {\"handle\": \"s1\", \"activity\": \"A1000\", \"field\": \"early_finish\"}."
     )]
     async fn explain(&self, Parameters(params): Parameters<ExplainParams>) -> CallToolResult {

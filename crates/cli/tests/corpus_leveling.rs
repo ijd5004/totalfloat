@@ -314,3 +314,75 @@ fn leveling_levels_or_refuses_every_corpus_project_with_limits() {
         "the corpus has projects with resource limits"
     );
 }
+
+/// TF-045, items 1, 7 and 9: every corpus project with resource limits that
+/// time-limited leveling levels also smooths, in bounded sweeps, with no
+/// project's leveled finish later than under time-limited leveling.
+#[test]
+fn smoothing_holds_every_corpus_finish() {
+    let Some(root) = std::env::var_os("TOTALFLOAT_CORPUS") else {
+        eprintln!("TOTALFLOAT_CORPUS unset; skipping smoothing corpus test");
+        return;
+    };
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(Path::new(&root).join("files")).unwrap() {
+        for file in std::fs::read_dir(entry.unwrap().path()).unwrap() {
+            files.push(file.unwrap().path());
+        }
+    }
+    files.sort();
+    let (mut smoothed, mut moved, mut capped, mut dropped) = (0_usize, 0_usize, 0_usize, 0_usize);
+    for (index, file) in files.iter().enumerate() {
+        let Ok(raw) = totalfloat_xer::raw::read(std::fs::read(file).unwrap()) else {
+            continue;
+        };
+        for project in totalfloat_xer::to_model(&raw).0 {
+            if !has_limits(&project) {
+                continue;
+            }
+            let options = project.project.options.clone();
+            let Ok(plain) = schedule(&project, &options) else {
+                continue;
+            };
+            let level = |leveling| {
+                let mut options = options.clone();
+                options.leveling = leveling;
+                schedule(&project, &options)
+            };
+            let Ok(time_limited) = level(Leveling::TimeLimited) else {
+                continue;
+            };
+            let began = Instant::now();
+            let result = level(Leveling::Smoothed);
+            let took = began.elapsed();
+            let result = result.unwrap_or_else(|error| {
+                panic!("file {index}: smoothing refused what time-limited leveling levels: {error}")
+            });
+            check(index, &project, &plain, &result);
+            assert!(
+                result.project.leveled_finish <= time_limited.project.leveled_finish,
+                "file {index}: smoothing moved the leveled finish"
+            );
+            let report = result
+                .leveling
+                .as_ref()
+                .and_then(|l| l.smoothing)
+                .unwrap_or_else(|| panic!("file {index}: no smoothing report"));
+            smoothed += 1;
+            moved += report.moved;
+            capped += usize::from(report.capped);
+            dropped += usize::from(report.dropped);
+            eprintln!(
+                "file {index}: smoothed {} activities in {took:.1?}: {} moved in {} sweeps{}{}",
+                result.activities.len(),
+                report.moved,
+                report.sweeps,
+                if report.capped { ", capped" } else { "" },
+                if report.dropped { ", dropped" } else { "" },
+            );
+        }
+    }
+    eprintln!(
+        "smoothed {smoothed} projects; {moved} activities moved; {capped} capped; {dropped} dropped"
+    );
+}

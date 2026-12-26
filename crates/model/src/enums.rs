@@ -177,6 +177,10 @@ pub enum Leveling {
     /// Keep each activity within its plain CPM float, over a limit once its
     /// late start is reached.
     TimeLimited,
+    /// Level as [`Leveling::TimeLimited`] does, then move work inside its
+    /// float to even out each resource's daily demand, with each project's
+    /// finish held (`docs/rules/TF-045-resource-smoothing.md`).
+    Smoothed,
 }
 
 /// How total float is computed. XER: `SCHEDOPTIONS.sched_float_type`.

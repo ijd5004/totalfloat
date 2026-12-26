@@ -25,6 +25,9 @@ pub enum LevelArg {
     /// Keep each activity within its plain CPM float, and go over a limit
     /// once its late start is reached.
     TimeLimited,
+    /// Level as time-limited does, then even out each resource's daily
+    /// demand inside float, with the finish held (TF-045).
+    Smoothed,
 }
 
 impl LevelArg {
@@ -34,6 +37,7 @@ impl LevelArg {
         match self {
             Self::ResourceLimited => Leveling::ResourceLimited,
             Self::TimeLimited => Leveling::TimeLimited,
+            Self::Smoothed => Leveling::Smoothed,
         }
     }
 }
@@ -45,6 +49,7 @@ pub const fn name(leveling: Leveling) -> Option<&'static str> {
         Leveling::Off => None,
         Leveling::ResourceLimited => Some("resource_limited"),
         Leveling::TimeLimited => Some("time_limited"),
+        Leveling::Smoothed => Some("smoothed"),
     }
 }
 
@@ -93,6 +98,10 @@ pub struct Leveled {
     resource_links: Vec<LinkEntry>,
     /// Resource links, listed or not.
     resource_links_total: usize,
+    /// What smoothing did, under `smoothed` leveling (TF-045, items 7 and
+    /// 9). Absent under other leveling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smoothing: Option<SmoothingEntry>,
     /// A summary, as the MCP schedule tool gives it: `activities` holds only
     /// delayed activities, and each list, an overload's activities included,
     /// at most 25 entries. Absent from the command line's report, which
@@ -114,6 +123,21 @@ impl Leveled {
             self.calendar_warnings_total,
         )
     }
+}
+
+/// What smoothing did (docs/rules/TF-045-resource-smoothing.md, items 7 and
+/// 9).
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SmoothingEntry {
+    /// The sweeps that ran.
+    sweeps: u32,
+    /// The activities whose start smoothing moved.
+    moved: usize,
+    /// The sweeps stopped at the cap of 100 with moves still to make.
+    capped: bool,
+    /// Placing work again from the smoothed starts moved a project's
+    /// finish, so the time-limited dates stand.
+    dropped: bool,
 }
 
 /// The most entries a summarized list keeps; the docs above say 25.
@@ -535,6 +559,12 @@ pub fn describe(schedule: &Schedule, result: &ScheduleResult, names: &Names) -> 
             .collect(),
         overloads_total: report.overloads.len(),
         calendar_warnings_total: report.warnings.len(),
+        smoothing: report.smoothing.map(|s| SmoothingEntry {
+            sweeps: s.sweeps,
+            moved: s.moved,
+            capped: s.capped,
+            dropped: s.dropped,
+        }),
         summarized: false,
         plain_finish: text(result.project.network_finish),
         finish: text(result.project.leveled_finish),
@@ -650,6 +680,20 @@ pub fn human(lines: &mut Vec<String>, leveling: &str, leveled: &Leveled) {
         leveled.plain_finish.as_deref().unwrap_or("none"),
     ));
     path_lines(lines, leveled);
+    if let Some(s) = &leveled.smoothing {
+        let ended = if s.dropped {
+            "; dropped, since placing work again moved a finish, so the time-limited dates stand"
+        } else if s.capped {
+            "; stopped at 100 sweeps"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "  smoothing: {} moved in {}{ended}",
+            counted(s.moved, "activity", "activities"),
+            counted(s.sweeps, "sweep", "sweeps"),
+        ));
+    }
     lines.push(format!(
         "  delayed by leveling: {}",
         counted(leveled.delayed, "activity", "activities")

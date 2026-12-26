@@ -156,7 +156,7 @@
       "type": "string"
     },
     "leveling": {
-      "description": "The leveling remaining units were spread with (`--level`):\n`resource_limited` or `time_limited`. Absent when usage reads the\ndates stored in the file.",
+      "description": "The leveling remaining units were spread with (`--level`):\n`resource_limited`, `time_limited` or `smoothed`. Absent when usage\nreads the dates stored in the file.",
       "type": [
         "string",
         "null"

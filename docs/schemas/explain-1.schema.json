@@ -60,7 +60,7 @@
           ]
         },
         "date": {
-          "description": "For a constraint or an external date: the date it gave.",
+          "description": "For a constraint or an external date: the date it gave; for\n`smoothed`, the start time-limited leveling gave before smoothing moved\nit (TF-045).",
           "type": [
             "string",
             "null"
@@ -132,7 +132,7 @@
           "type": "boolean"
         },
         "resource": {
-          "description": "For `resource-limit`, `late-start-reached` and `float-check-bound`:\nthe resource with no room (`rsrc_short_name`); for `resource-link`,\nthe resource handed on.",
+          "description": "For `resource-limit`, `late-start-reached` and `float-check-bound`:\nthe resource with no room (`rsrc_short_name`); for `resource-link`,\nthe resource handed on; for `smoothed`, the resource whose demand the\nmove evened out most.",
           "type": [
             "string",
             "null"
@@ -292,7 +292,7 @@
       ]
     },
     "leveling": {
-      "description": "The leveling the explanation was calculated with (`--level`):\n`resource_limited` or `time_limited`\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling.",
+      "description": "The leveling the explanation was calculated with (`--level`):\n`resource_limited`, `time_limited` or `smoothed`\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling.",
       "type": [
         "string",
         "null"

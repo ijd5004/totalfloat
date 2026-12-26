@@ -518,8 +518,15 @@ impl Profile {
         }
     }
 
+    /// Takes `demand` off, as when its activity moves (TF-045).
+    pub fn take(&mut self, demand: &Demand) {
+        for (&(day, resource), units) in demand {
+            let days = self.placed.entry(resource).or_default();
+            days.put(day, days.get(day).unwrap_or(0.0) - units);
+        }
+    }
+
     /// The resources and days with demand placed, by resource and day.
-    #[cfg(test)]
     pub fn days(&self) -> impl Iterator<Item = (ResourceId, Date, f64)> + '_ {
         self.placed
             .iter()

@@ -4,6 +4,8 @@
 
 ### Added
 
+- `--level smoothed` (`level: smoothed` over MCP and the API) levels as time-limited does, then evens out each resource's daily demand inside float with each project's finish held. `explain` names the resource a smoothed start evens out, and the report says how many activities moved. See [Smoothing](docs/guide/leveling.md#smoothing) and [TF-045](docs/rules/TF-045-resource-smoothing.md).
+
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).

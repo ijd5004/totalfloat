@@ -1069,19 +1069,20 @@ async fn portfolio_open(State(app): State<Arc<App>>, body: axum::body::Bytes) ->
     .await
 }
 
-/// The `level` parameter: `resource_limited` or `time_limited` levels every
-/// project in the view together (docs/rules/TF-043-resource-leveling.md);
-/// `off`, or none, doesn't.
+/// The `level` parameter: `resource_limited`, `time_limited` or `smoothed`
+/// levels every project in the view together
+/// (docs/rules/TF-043-resource-leveling.md); `off`, or none, doesn't.
 fn leveling(params: &Params) -> Result<totalfloat_model::Leveling, CliError> {
     use totalfloat_model::Leveling;
     match params.get("level").map(String::as_str) {
         None | Some("off") => Ok(Leveling::Off),
         Some("resource_limited") => Ok(Leveling::ResourceLimited),
         Some("time_limited") => Ok(Leveling::TimeLimited),
+        Some("smoothed") => Ok(Leveling::Smoothed),
         Some(other) => Err(CliError::new(
             "bad-level",
             format!("there's no leveling {other}"),
-            "level is resource_limited, time_limited or off",
+            "level is resource_limited, time_limited, smoothed or off",
         )),
     }
 }

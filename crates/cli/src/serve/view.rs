@@ -98,11 +98,13 @@ pub struct View {
     rows: OnceLock<Encoded>,
     links: OnceLock<Encoded>,
     wbs: OnceLock<Encoded>,
-    /// Every project leveled together, resource-limited then time-limited,
-    /// each made on first use (docs/rules/TF-043-resource-leveling.md).
-    leveled: [OnceLock<Result<schedule::LeveledRun, CliError>>; 2],
-    /// `GET /api/1/rows?level=`, resource-limited then time-limited.
-    leveled_rows: [OnceLock<Encoded>; 2],
+    /// Every project leveled together, resource-limited, time-limited, then
+    /// smoothed, each made on first use (docs/rules/TF-043-resource-leveling.md,
+    /// docs/rules/TF-045-resource-smoothing.md).
+    leveled: [OnceLock<Result<schedule::LeveledRun, CliError>>; 3],
+    /// `GET /api/1/rows?level=`, resource-limited, time-limited, then
+    /// smoothed.
+    leveled_rows: [OnceLock<Encoded>; 3],
 }
 
 /// Where a leveling's calculation is kept in a view; none when it's off.
@@ -111,6 +113,7 @@ const fn slot(leveling: Leveling) -> Option<usize> {
         Leveling::Off => None,
         Leveling::ResourceLimited => Some(0),
         Leveling::TimeLimited => Some(1),
+        Leveling::Smoothed => Some(2),
     }
 }
 
@@ -314,8 +317,8 @@ impl View {
             rows: OnceLock::new(),
             links: OnceLock::new(),
             wbs: OnceLock::new(),
-            leveled: [OnceLock::new(), OnceLock::new()],
-            leveled_rows: [OnceLock::new(), OnceLock::new()],
+            leveled: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
+            leveled_rows: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
         }
     }
 
@@ -351,8 +354,8 @@ impl View {
             rows: OnceLock::new(),
             links: OnceLock::new(),
             wbs: OnceLock::new(),
-            leveled: [OnceLock::new(), OnceLock::new()],
-            leveled_rows: [OnceLock::new(), OnceLock::new()],
+            leveled: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
+            leveled_rows: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
         }
     }
 
@@ -639,8 +642,8 @@ pub struct Rows {
     pub secondary_constraint: Vec<Option<&'static str>>,
     /// Secondary constraint date.
     pub secondary_constraint_date: Vec<Option<String>>,
-    /// The leveling the leveled dates come from, `resource_limited` or
-    /// `time_limited`, when `?level=` asked for one
+    /// The leveling the leveled dates come from, `resource_limited`,
+    /// `time_limited` or `smoothed`, when `?level=` asked for one
     /// (docs/rules/TF-043-resource-leveling.md). Absent without leveling,
     /// as are the fields after it.
     #[serde(skip_serializing_if = "Option::is_none")]

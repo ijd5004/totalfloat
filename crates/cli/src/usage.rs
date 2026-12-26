@@ -67,8 +67,8 @@ pub struct Report {
     /// `week` or `month`.
     by: By,
     /// The leveling remaining units were spread with (`--level`):
-    /// `resource_limited` or `time_limited`. Absent when usage reads the
-    /// dates stored in the file.
+    /// `resource_limited`, `time_limited` or `smoothed`. Absent when usage
+    /// reads the dates stored in the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     leveling: Option<&'static str>,
     /// What units are in: `hours` for labor and nonlabor, `units` for material.

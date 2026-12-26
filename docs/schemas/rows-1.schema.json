@@ -286,7 +286,7 @@
       ]
     },
     "leveling": {
-      "description": "The leveling the leveled dates come from, `resource_limited` or\n`time_limited`, when `?level=` asked for one\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling,\nas are the fields after it.",
+      "description": "The leveling the leveled dates come from, `resource_limited`,\n`time_limited` or `smoothed`, when `?level=` asked for one\n(docs/rules/TF-043-resource-leveling.md). Absent without leveling,\nas are the fields after it.",
       "type": [
         "string",
         "null"
