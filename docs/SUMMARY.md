@@ -30,6 +30,7 @@
     - [Limitations](guide/limitations.md)
     - [What TotalFloat supports](guide/supported.md)
 - [Using TotalFloat from an agent](agents.md)
+- [Code signing policy](code-signing-policy.md)
 - [Rules](rules/README.md)
     - [TF-001: The rate in force](rules/TF-001-rate-in-force.md)
     - [TF-002: Multiple float paths](rules/TF-002-multiple-float-paths.md)

@@ -15,4 +15,4 @@ Please report privately through GitHub's "Report a vulnerability" (Security → 
 ## Commitments
 
 - The core makes no network calls and collects no telemetry.
-- Releases will be signed and ship with an SBOM.
+- Releases ship with an SBOM, a `SHA256SUMS` file and build provenance attestations. The Windows program isn't code signed yet: TotalFloat is applying to SignPath Foundation, and the [Code signing policy](docs/code-signing-policy.md) says where that stands.

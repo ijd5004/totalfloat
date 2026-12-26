@@ -38,7 +38,7 @@ To install by hand, download the archive for your system instead:
 <span class="tf-button tf-button-soon" aria-disabled="true">macOS installer coming soon</span>
 </div>
 
-The buttons download the latest release for x86-64: a `.zip` file for Windows and a `.tar.gz` file for Linux. [Install by hand](guide/install.md#install-by-hand) shows how to unpack it and put `totalfloat` on your `PATH`.
+The buttons download the latest release for x86-64: a `.zip` file for Windows and a `.tar.gz` file for Linux. [Install by hand](guide/install.md#install-by-hand) shows how to unpack it and put `totalfloat` on your `PATH`. The [Code signing policy](code-signing-policy.md) says how releases are built, where Windows code signing stands, and how to check a download.
 
 On a Mac, you can [build TotalFloat from source](guide/install.md#build-from-source) today: install [Rust](https://rustup.rs) and run `cargo install --path crates/cli` from a copy of the repository.
 

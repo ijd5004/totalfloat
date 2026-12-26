@@ -68,7 +68,7 @@ if ($entries -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', 
 
 These lines store `Path` as plain text, so a `%USERPROFILE%` in it is saved as the folder it stands for, such as `C:\Users\you`. Programs find the same folders either way. The dialog keeps the `%USERPROFILE%` form.
 
-TotalFloat is a command-line program, so run it from PowerShell or Command Prompt. Double-clicking `totalfloat.exe` opens a console window that closes at once. The first double-click also shows SmartScreen's "Windows protected your PC" with "Unknown publisher", because the program isn't signed. **More info**, then **Run anyway**, lets it run. Running it from PowerShell or Command Prompt shows no such prompt.
+TotalFloat is a command-line program, so run it from PowerShell or Command Prompt. Double-clicking `totalfloat.exe` opens a console window that closes at once. The first double-click also shows SmartScreen's "Windows protected your PC" with "Unknown publisher", because the program isn't signed. The [Code signing policy](../code-signing-policy.md) says where signing stands. **More info**, then **Run anyway**, lets it run. Running it from PowerShell or Command Prompt shows no such prompt.
 
 To check the download, keep `SHA256SUMS` beside the zip. In PowerShell, this prints `True` when the zip matches:
 
