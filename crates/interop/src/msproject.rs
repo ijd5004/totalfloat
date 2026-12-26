@@ -1374,7 +1374,7 @@ mod tests {
         }
     }
 
-    /// A link's Type and LinkLag, and an assignment's Units, that the file
+    /// A link's `Type` and `LinkLag`, and an assignment's `Units`, that the file
     /// gives but that can't be read are refused; left out, they read as
     /// finish-to-start, no lag and no rate.
     #[test]
