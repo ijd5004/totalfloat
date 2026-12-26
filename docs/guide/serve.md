@@ -74,10 +74,10 @@ The app needs a window at least 1,024 pixels wide; a 1,366-pixel laptop screen a
 
 The Gantt beside the grid draws a bar for each row the grid shows, and scrolls with it:
 
-- early dates as the bar, critical work in red;
-- work done in a darker colour, up to the data date;
+- early dates as the bar, critical work as a red double line;
+- work done in grey, up to the data date;
 - total float as a thin line to the late finish;
-- milestones as diamonds;
+- milestones as diamonds, open in the middle when critical;
 - WBS bands as summary bars.
 
 Hover over a bar for its dates and float.
@@ -86,7 +86,7 @@ Dates show as `05 May 26` without times. **Dates as …** in the View commands c
 
 Logic lines join the bars: solid for a relationship that drives its successor, dashed for one that doesn't. Hover over one for its type and lag. Press Alt+L to show all lines, only the selected activity's, or none. A line whose other end is off screen ends in an arrow at the edge; click the arrow to go to that activity. Clicking a bar selects its activity.
 
-Select an activity and press Alt+Shift+D to highlight its driving path, back to the data date or a constraint, as `totalfloat explain` gives it. **Driving path** in the grid's toolbar then shows only those activities. Press Alt+Shift+D again to clear it. The dashed line is the data date. The chart opens fitted: the first start to the last finish of the rows the grid shows fill its width, and with a filter on, it fits the filtered rows. Zoom with Ctrl and the mouse wheel, or Alt+= and Alt+-, which step from the fit to the nearest fixed scale; **Zoom to fit the dates shown** in the command palette fits again. **Show or hide today's line** is in the command palette. Drag the bar between the grid and the Gantt to share the width.
+Select an activity and press Alt+Shift+D to outline its driving path in green, back to the data date or a constraint, as `totalfloat explain` gives it. **Driving path** in the grid's toolbar then shows only those activities. Press Alt+Shift+D again to clear it. The dashed line is the data date. The chart opens fitted: the first start to the last finish of the rows the grid shows fill its width, and with a filter on, it fits the filtered rows. Zoom with Ctrl and the mouse wheel, or Alt+= and Alt+-, which step from the fit to the nearest fixed scale; **Zoom to fit the dates shown** in the command palette fits again. **Show or hide today's line** is in the command palette. Drag the bar between the grid and the Gantt to share the width.
 
 Bars sit where the dates the server calculated fall. The browser doesn't work out any dates itself.
 
@@ -104,9 +104,9 @@ Click a column's header to sort by it, again to sort the other way, and a third 
 
 The inspector, in the schedule's right column, shows everything about the selected activity, and follows whatever you select in the grid, the Gantt or the inspector itself. Ctrl+\ shows or hides it, and Alt+I moves into it and back to the grid.
 
-- **The header**: the Activity ID, the name, the status, a Critical marker on critical work, and a hi-vis **Drives the finish** tag on an activity on the driving path to its project's finish. That path is the longest path: it runs back through driving links from the activities that finish at the project's calculated finish ([TF-026](../rules/TF-026-longest-path-and-critical-activities.md)).
+- **The header**: the Activity ID, the name, the status, a Critical marker on critical work, and a green **Drives the finish** tag on an activity on the driving path to its project's finish. That path is the longest path: it runs back through driving links from the activities that finish at the project's calculated finish ([TF-026](../rules/TF-026-longest-path-and-critical-activities.md)).
 - **Dates and duration**: original and remaining duration, start, finish, total and free float, calendar, and the constraint with its date; actual start and finish once work has started. The values the grid edits (the name, durations, calendar, constraint and its date, actual dates) are edited here too: click one, type, and press Enter, or Escape to put it back. The edit goes through the same preview and Apply as an edit typed in the grid, and waits in both places.
-- **Predecessors and successors**: each link's other activity, its type and lag, and a hi-vis dot on the links that drive. Lags are in days of the calendar the project counts lags on. Click one to select that activity. See [Building logic](#building-logic) to add, change and remove them.
+- **Predecessors and successors**: each link's other activity, its type and lag, and a filled green dot on the links that drive (a hollow one on the rest). Lags are in days of the calendar the project counts lags on. Click one to select that activity. See [Building logic](#building-logic) to add, change and remove them.
 - **Why it starts**: see below.
 - **Resources**, **Codes and fields** and **Notes**, closed, each with a count; click one to open it. See [Resources, codes and notes](#resources-codes-and-notes) to edit them.
 
@@ -130,9 +130,9 @@ The inspector's **Resources**, **Codes and fields** and **Notes** sections edit 
 
 ## Why a date is what it is
 
-Select an activity and press Alt+X, or choose **Explain** in the Menu. The inspector's **Why it starts** section shows how its early start was set, step by step back to the data date or a constraint, as `totalfloat explain` does, numbered as the hi-vis badges on the Gantt. Its switch changes to its finish, latest start, latest finish or float. Click a step to select that activity.
+Select an activity and press Alt+X, or choose **Explain** in the Menu. The inspector's **Why it starts** section shows how its early start was set, step by step back to the data date or a constraint, as `totalfloat explain` does, numbered as the green badges on the Gantt. Its switch changes to its finish, latest start, latest finish or float. Click a step to select that activity.
 
-**Menu > Network around selection** (Alt+N) opens it in the right column: the selected activity in the middle, its predecessors in columns to the left and its successors to the right, one to three levels each way (**Levels each way**), each column in order of early start. Each box gives the Activity ID, name, dates and total float, with critical work outlined in red. Each arrow gives the link's type and any lag, and the links that drive their successor's dates are in hi-vis, as in the Gantt. Click a box, or press Enter on it, to select that activity; the panel follows the selection.
+**Menu > Network around selection** (Alt+N) opens it in the right column: the selected activity in the middle, its predecessors in columns to the left and its successors to the right, one to three levels each way (**Levels each way**), each column in order of early start. Each box gives the Activity ID, name, dates and total float, with critical work in a double red outline. Each arrow gives the link's type and any lag, and the links that drive their successor's dates are in green and heavier, as in the Gantt. Click a box, or press Enter on it, to select that activity; the panel follows the selection.
 
 The **Network** view (Alt+Shift+W) shows every activity the grid shows. Activities are in columns by logic: one with no predecessor among them in the first column, and every other one a column after its furthest predecessor, so every link runs left to right. Each column is in order of early start. Links that skip columns run along the gaps between rows, so none crosses a box. The grid's filters and folded bands apply, and the selected activity is outlined. Click a box to select it in the grid. Up to 3,000 activities are drawn; above that, filter the grid or fold some bands, or open the network around one activity.
 

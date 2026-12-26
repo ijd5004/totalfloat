@@ -1,7 +1,7 @@
 // The inspector's "Why it starts" section: why the selected activity's date
 // is what it is, in a scheduler's words. The engine's chain becomes numbered
 // stops, one per activity, and the Gantt shows the same numbers on the same
-// bars, lit in hi-vis, so each line here points at a bar there.
+// bars, outlined in green, so each line here points at a bar there.
 
 import { useEffect, useMemo, useState } from "react";
 
@@ -46,7 +46,7 @@ type Answer = { asked: Asked; field: Field } & (
   | { state: "refused"; message: string; hint: string }
 );
 
-/** The chain as the Gantt shows it: its activities and links in hi-vis, numbered as here. */
+/** The chain as the Gantt shows it: its activities and links in green, numbered as here. */
 export function chainOf(told: Narrative, focus: number | null): DrivingPath {
   return {
     ids: new Set(told.stops.map((stop) => stop.id)),

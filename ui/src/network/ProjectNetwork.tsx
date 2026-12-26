@@ -1,7 +1,7 @@
 // The whole project's activity network, full width in place of the Gantt
 //: every activity the grid shows (its filters and folded bands
 // applied), boxes in columns by logic and links between them, driving links
-// in hi-vis. Only what's near the visible area is drawn, so scrolling a few
+// in green and heavier. Only what's near the visible area is drawn, so scrolling a few
 // thousand activities stays smooth. Clicking a box selects it in the grid.
 
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -175,6 +175,7 @@ export function ProjectNetwork({
           onBlur={() => setFocused((was) => (was === node.id ? null : was))}
         >
           <rect width={BOX.width} height={BOX.height} rx={4} />
+          {text.critical && <rect x={3} y={3} width={BOX.width - 6} height={BOX.height - 6} rx={2} className="network-critical" />}
           <text x={8} y={18} className="network-code">
             {text.code}
           </text>

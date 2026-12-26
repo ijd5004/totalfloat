@@ -1,6 +1,6 @@
 // The activity network (PERT) view: the selected activity's predecessors and
 // successors as boxes and arrows, a few levels each way, with the links that
-// drive their successors in hi-vis as the Gantt shows them. Clicking a box
+// drive their successors in green as the Gantt shows them. Clicking a box
 // selects that activity in the grid.
 
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -127,6 +127,7 @@ export function NetworkPanel({ view, links, summary = null, onClose }: { view: V
                     onKeyDown={(event) => onKey(event, node.id)}
                   >
                     <rect width={BOX.width} height={BOX.height} rx={4} />
+                    {shown.critical && <rect x={3} y={3} width={BOX.width - 6} height={BOX.height - 6} rx={2} className="network-critical" />}
                     <text x={8} y={18} className="network-code">
                       {shown.code}
                     </text>

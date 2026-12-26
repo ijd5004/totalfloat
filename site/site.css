@@ -1,3 +1,77 @@
+/* The brand's colours over mdBook's themes: each value is the light one, then
+   the dark one, chosen by the theme's own colour scheme. Text is Night on
+   white and Starlight on Night, with one green accent. */
+html:root {
+    --bg: light-dark(#ffffff, #08111f);
+    --fg: light-dark(#08111f, #e6ecfa);
+    --sidebar-bg: light-dark(#f2f5fd, #151e2c);
+    --sidebar-fg: light-dark(#08111f, #e6ecfa);
+    --sidebar-non-existant: light-dark(#58606e, #b9c6e0);
+    --sidebar-active: light-dark(#00794f, #55f08e);
+    --sidebar-spacer: light-dark(#d0d6e4, #343d4b);
+    --sidebar-header-border-color: light-dark(#00794f, #55f08e);
+    --scrollbar: light-dark(#777e8c, #828997);
+    --icons: light-dark(#58606e, #b9c6e0);
+    --icons-hover: light-dark(#08111f, #e6ecfa);
+    --links: light-dark(#00794f, #55f08e);
+    --inline-code-color: light-dark(#08111f, #e6ecfa);
+    --theme-popup-bg: light-dark(#ffffff, #151e2c);
+    --theme-popup-border: light-dark(#777e8c, #777e8c);
+    --theme-hover: light-dark(#e6ecfa, #2a3240);
+    --quote-bg: light-dark(#f2f5fd, #151e2c);
+    --quote-border: light-dark(#d0d6e4, #343d4b);
+    --warning-border: light-dark(#9a4d00, #ffa05c);
+    --table-border-color: light-dark(#d0d6e4, #343d4b);
+    --table-header-bg: light-dark(#e6ecfa, #232b39);
+    --table-alternate-bg: light-dark(#f2f5fd, #0f1826);
+    --searchbar-border-color: light-dark(#777e8c, #777e8c);
+    --searchbar-bg: light-dark(#ffffff, #151e2c);
+    --searchbar-fg: light-dark(#08111f, #e6ecfa);
+    --searchbar-shadow-color: light-dark(#777e8c, #777e8c);
+    --searchresults-header-fg: light-dark(#58606e, #b9c6e0);
+    --searchresults-border-color: light-dark(#777e8c, #777e8c);
+    --searchresults-li-bg: light-dark(#e6ecfa, #232b39);
+    --search-mark-bg: light-dark(#bfe3d4, #1b5a45);
+    --footnote-highlight: light-dark(#00794f, #55f08e);
+    --overlay-bg: light-dark(rgb(230 236 250 / 40%), rgb(8 17 31 / 40%));
+    /* The copy button is an image, coloured by a filter: greys. */
+    --copy-button-filter: invert(40%);
+    --copy-button-filter-hover: invert(0%);
+}
+
+html.navy,
+html.coal,
+html.ayu {
+    --copy-button-filter: invert(75%);
+    --copy-button-filter-hover: invert(100%);
+}
+
+/* The site has one light look and one dark one, so the picker offers Auto,
+   Light and Navy. Rust, Coal and Ayu would repeat them. */
+#mdbook-theme-rust,
+#mdbook-theme-coal,
+#mdbook-theme-ayu {
+    display: none;
+}
+
+/* Code blocks: comments quieter, words that do something in the accent. */
+.hljs {
+    background: light-dark(#f2f5fd, #151e2c);
+    color: var(--fg);
+}
+
+.hljs :is(.hljs-comment, .hljs-quote) {
+    color: light-dark(#58606e, #b9c6e0);
+}
+
+.hljs :is(.hljs-keyword, .hljs-built_in, .hljs-title, .hljs-section, .hljs-name) {
+    color: var(--links);
+}
+
+.hljs :is(.hljs-string, .hljs-number, .hljs-literal, .hljs-variable, .hljs-attr, .hljs-attribute, .hljs-tag, .hljs-meta, .hljs-params, .hljs-symbol, .hljs-type) {
+    color: inherit;
+}
+
 /* The landing page's download buttons (docs/README.md). */
 .tf-downloads {
     display: flex;
