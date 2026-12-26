@@ -264,6 +264,14 @@ impl Baseline {
 /// Why checks 11 and 14 can't answer without a baseline.
 const NO_BASELINE: &str = "no baseline given";
 
+/// Activities in both the file and the baseline, each with its baseline
+/// finish.
+type Matched<'a> = Vec<(&'a Activity, Option<DateTime>)>;
+
+/// Activities due by the data date with their baseline finish, the matched
+/// activities that finished, and the note on activities left out.
+type Due<'a> = (Vec<(&'a Activity, DateTime)>, Vec<&'a Activity>, String);
+
 /// What the checks read, once.
 struct Facts<'a> {
     schedule: &'a Schedule,
@@ -588,12 +596,11 @@ impl Facts<'_> {
         finish_test(head, outcome, measure, Offenders::written(offenders))
     }
 
-    /// (critical path length + float to the required finish) / length.
     /// The activities checks 11 and 14 count, leaving out level of effort
     /// and WBS summaries: those in both files, each with its baseline
     /// finish, and how many activities are in only one of them. `None`
     /// without a baseline.
-    fn matched(&self) -> Option<(Vec<(&Activity, Option<DateTime>)>, usize)> {
+    fn matched(&self) -> Option<(Matched<'_>, usize)> {
         let baseline = self.baseline?;
         let mut matched = Vec::new();
         let mut here = BTreeSet::new();
@@ -603,18 +610,18 @@ impl Facts<'_> {
                 matched.push((a, finish));
             }
         }
-        let only_here = here.len() - matched.len();
-        let only_there = baseline
+        let new_since = here.len() - matched.len();
+        let gone_since = baseline
             .finishes
             .keys()
             .filter(|code| !here.contains(code.as_str()))
             .count();
-        Some((matched, only_here + only_there))
+        Some((matched, new_since + gone_since))
     }
 
     /// The matched activities whose baseline finish is on or before the data
     /// date, and the measure's note on activities left out.
-    fn due(&self) -> Result<(Vec<(&Activity, DateTime)>, Vec<&Activity>, String), &'static str> {
+    fn due(&self) -> Result<Due<'_>, &'static str> {
         let Some((matched, unmatched)) = self.matched() else {
             return Err(NO_BASELINE);
         };
@@ -706,6 +713,7 @@ impl Facts<'_> {
         )
     }
 
+    /// (critical path length + float to the required finish) / length.
     fn critical_path_length_index(&self) -> Check {
         let head = ("dcma-13-cpli", "Critical path length index");
         let project = &self.schedule.project;
