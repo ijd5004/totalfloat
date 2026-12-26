@@ -6,7 +6,8 @@
 
 import { useRef, useState } from "react";
 
-import { type Api, type StartState, failure } from "../api";
+import { type Api, failure } from "../api";
+import type { StartState } from "../api/types";
 
 interface Props {
   api: Api;

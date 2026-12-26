@@ -3,7 +3,8 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 
-import type { Api, StartState } from "../api";
+import type { Api } from "../api";
+import type { StartState } from "../api/types";
 import { StartScreen } from "./StartScreen";
 
 interface Props {
