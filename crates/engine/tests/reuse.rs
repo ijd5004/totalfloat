@@ -15,7 +15,7 @@ use totalfloat_engine::{
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, Constraint, ConstraintType,
-    CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar, Minutes,
+    CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar, Leveling, Minutes,
     OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule, ScheduleOptions,
     WbsId,
 };
@@ -439,6 +439,65 @@ fn the_forward_pass_alone_gives_the_full_calculation_s_network_finish() {
     eprintln!("{cases} cases, {later_failed} where a pass after the forward pass failed");
 }
 
+/// Whether the forward pass alone gives `s` the full calculation's network
+/// finish, with and without a calculation to take from: the same finish
+/// where both succeed, and a failure of the forward pass only where the full
+/// calculation fails too. True when the full calculation succeeds.
+fn forward_pass_agrees(
+    s: &Schedule,
+    options: &ScheduleOptions,
+    projects: &[Schedule],
+    what: &str,
+) -> bool {
+    let full = schedule_open_together(s, options, projects, None);
+    let before = schedule_reusing(s, options, (projects, None), None).ok();
+    for previous in [None, before.as_ref()] {
+        match (
+            network_finish_reusing(s, options, projects, previous),
+            &full,
+        ) {
+            (Ok(finish), Ok(full)) => assert_eq!(finish, full.project.network_finish, "{what}"),
+            (Err(e), Ok(_)) => panic!("{what}: only the forward pass failed: {e}"),
+            _ => {}
+        }
+    }
+    full.is_ok()
+}
+
+/// The forward pass alone gives the network finish of a project fed by
+/// another, of leveled schedules, of a schedule with no activities, and of
+/// one of spans only.
+#[test]
+fn the_forward_pass_alone_gives_the_network_finish_of_linked_leveled_empty_and_span_schedules() {
+    let (s, projects) = fed_by_another_project();
+    assert!(forward_pass_agrees(
+        &s,
+        &s.project.options,
+        &projects,
+        "fed by another project"
+    ));
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        let mut s = varied(3);
+        s.project.options.leveling = leveling;
+        let options = s.project.options.clone();
+        assert!(forward_pass_agrees(
+            &s,
+            &options,
+            &[],
+            &format!("{leveling:?}")
+        ));
+    }
+    let mut empty = network::generate(10, 5);
+    empty.activities.clear();
+    empty.relationships.clear();
+    forward_pass_agrees(&empty, &empty.project.options, &[], "no activities");
+    let mut spans = network::generate(10, 6);
+    for a in spans.activities.values_mut() {
+        a.activity_type = ActivityType::LevelOfEffort;
+    }
+    forward_pass_agrees(&spans, &spans.project.options, &[], "spans only");
+}
+
 #[test]
 fn a_local_edit_works_out_only_what_it_reaches() {
     // Lengthening an activity by less than its free float moves its own
@@ -463,8 +522,9 @@ fn a_local_edit_works_out_only_what_it_reaches() {
     assert!(worked < 20, "{worked} worked out");
 }
 
-#[test]
-fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
+/// A project of 60 activities, one of which follows an activity of a second
+/// project of 10; and both projects, as a file holds them.
+fn fed_by_another_project() -> (Schedule, [Schedule; 2]) {
     let mut s = network::generate(60, 3);
     let mut other = network::generate(10, 4);
     other.project.id = totalfloat_model::ProjectId(2);
@@ -496,6 +556,12 @@ fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
         },
     );
     let projects = [s.clone(), other];
+    (s, projects)
+}
+
+#[test]
+fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
+    let (s, projects) = fed_by_another_project();
     let options = s.project.options.clone();
     let calculated = schedule_reusing(&s, &options, (&projects, None), None).unwrap();
     assert!(!calculated.reusable());

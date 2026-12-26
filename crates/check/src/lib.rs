@@ -869,7 +869,8 @@ fn day_minutes(schedule: &Schedule, activity: &Activity, thresholds: &Thresholds
 }
 
 /// How long the critical path test (check 12) delays `activity`: 600 days of
-/// its calendar, in minutes.
+/// its calendar, in minutes. A calendar that gives no hours per day counts
+/// `thresholds.hours_per_day`.
 #[must_use]
 pub fn critical_path_test_delay(
     schedule: &Schedule,

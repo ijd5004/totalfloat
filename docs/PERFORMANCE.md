@@ -45,7 +45,7 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 
 **Frame times** are the gaps between animation frames, which the browser paces to the display's refresh. A page that never drops a frame measures 16.7 ms at 60 Hz, so the average target is one frame, with 0.3 ms allowed for timer jitter. The grid scrolls two screens a frame through all 50,501 rows; the Gantt scrolls half a screen a frame across time and back. Under heavy load the plain grid scroll sits at its target with a frame or two dropped.
 
-**Engine and checks:** one CPM pass over the 50,000 activities takes about 135 ms. Recalculating after an edit near the end of a path takes about 98 ms, against about 140 ms for a full calculation. The quality checks take about 350 ms. Of the checks, the critical path test takes 160 to 250 ms and the other 18 about 50 ms together. In an edit preview, which reuses the calculation it has just made, the critical path test runs on a thread of its own beside the other checks.
+**Engine and checks:** one CPM pass over the 50,000 activities takes about 135 ms. Recalculating after an edit near the end of a path takes about 98 ms, against about 140 ms for a full calculation. The quality checks take about 350 ms. Of the checks, the critical path test takes 160 to 250 ms and the other 20 about 50 ms together. In an edit preview, which reuses the calculation it has just made, the critical path test runs on a thread of its own beside the other checks.
 
 ## Where an edit's time goes
 
