@@ -146,7 +146,7 @@ pub fn report(
         return Err(CliError::new(
             "invalid-range",
             format!("{first} is after {last}"),
-            "give the earlier date as --from",
+            "give the earlier date as --from, or `from` over MCP",
         ));
     }
     let exceptions: Vec<Date> = calendar

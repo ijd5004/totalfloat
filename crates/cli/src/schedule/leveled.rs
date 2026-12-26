@@ -402,8 +402,8 @@ fn refuse_links_to_unopened(
                         other.0,
                         names.projects.get(&other).map_or("?", String::as_str),
                     ),
-                    "level every project in the file together (leave out --project), or pass \
-                     --ignore-external",
+                    "level every project in the file together (leave out --project, or `project` \
+                     over MCP), or pass --ignore-external, or `ignore_external` over MCP",
                 ));
             }
         }

@@ -641,7 +641,7 @@ fn baseline_pairs<'a>(
             _ => Err(CliError::new(
                 "needs-project",
                 "one baseline project can't stand for several projects here",
-                "name this file's project with --project too",
+                "name this file's project with --project too, or `project` over MCP",
             )),
         };
     }
@@ -658,7 +658,7 @@ fn baseline_pairs<'a>(
                     "no project in the baseline {file} pairs with {}",
                     current.project.short_name
                 ),
-                "name one with --baseline-project, and this file's with --project",
+                "name one with --baseline-project, and this file's with --project; over MCP, `baseline_project` and `project`",
             ));
         };
         kept.push(*pair);
@@ -1614,7 +1614,7 @@ fn columns(query: &Query) -> Result<Vec<String>, CliError> {
                 "no-such-column",
                 format!("there's no column {name}"),
                 format!(
-                    "columns: {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline also {}",
+                    "columns: {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline, or `baseline` over MCP, also {}",
                     COLUMNS.join(", "),
                     BASELINE_COLUMNS.join(", ")
                 ),

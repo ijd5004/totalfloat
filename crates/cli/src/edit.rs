@@ -2085,7 +2085,7 @@ fn owner(
             [] => Err(CliError::new(
                 "no-such-wbs",
                 format!("no project holds the WBS node {wanted}"),
-                "`query --columns code,wbs` shows WBS codes",
+                "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
             )),
             _ => Err(CliError::new(
                 "needs-project",
@@ -2400,14 +2400,14 @@ fn owned(
             return Err(CliError::new(
                 "no-such-activity",
                 format!("that link isn't in project {id}"),
-                "name the project it's in with --project, or leave it out",
+                "name the project it's in with --project, or `project` over MCP, or leave it out",
             ));
         }
         if outside.contains(&true) {
             return Err(CliError::new(
                 "link-leaves-project",
                 format!("that link reaches beyond project {id}"),
-                "leave out --project, so both its projects recalculate",
+                "leave out --project, or `project` over MCP, so both its projects recalculate",
             ));
         }
     }
