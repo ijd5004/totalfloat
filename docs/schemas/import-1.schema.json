@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "Note": {
+      "description": "Something that didn't translate exactly.",
+      "properties": {
+        "count": {
+          "description": "How many times, counting all of them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "examples": {
+          "description": "The first few task or link names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "Stable code, such as `summary-logic`.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened, in words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "message",
+        "count",
+        "examples"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.import/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.import/1`.",
+  "properties": {
+    "activities": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "calculated": {
+      "description": "False if the engine refused it, so the file holds no dates yet.",
+      "type": "boolean"
+    },
+    "calendars": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "code": {
+      "type": "string"
+    },
+    "finish": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "not_calculated": {
+      "description": "Why it couldn't be calculated, if it couldn't.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notes": {
+      "description": "What didn't translate exactly.",
+      "items": {
+        "$ref": "#/$defs/Note"
+      },
+      "type": "array"
+    },
+    "output": {
+      "type": "string"
+    },
+    "relationships": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "resources": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "totalfloat.import/1",
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "wbs_nodes": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "source",
+    "output",
+    "code",
+    "activities",
+    "relationships",
+    "wbs_nodes",
+    "calendars",
+    "resources",
+    "calculated",
+    "finish",
+    "notes"
+  ],
+  "title": "totalfloat.import/1",
+  "type": "object"
+}

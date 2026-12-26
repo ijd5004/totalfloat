@@ -52,13 +52,13 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | Tool | What it does |
 |---|---|
 | `open` | Opens an XER, or a history store (`plant.tfdb`, or `plant.tfdb@NAME` for any branch, baseline or changeset), and returns a handle, with each project's activity count, data date and stored finish |
-| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped |
-| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate |
+| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped, as [`totalfloat.inspect/1`](schemas/inspect-1.schema.json) |
+| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate, as [`totalfloat.import/1`](schemas/import-1.schema.json) |
 | `new` | Starts a new schedule in a new file and returns a handle |
 | `edit` | Changes the schedule, recalculates and reports the impact. `dry_run` looks without keeping it |
 | `global_change` | Makes one change to each activity a filter finds: `filter` takes `query`'s filters other than `any`, and `set` lists the changes, such as `duration+=2d`, `calendar=NAME` or an expression. A duration change skips milestones, level of effort and WBS summaries. The changes then behave as `edit`'s do |
 | `apply_text` | Makes the schedule match [schedule text](guide/text.md): get the text with `export` `format` `tfs`, change it, and apply it. The difference becomes edits that behave as `edit`'s do. Activities and links the text leaves out are refused unless `missing` is `keep` or `delete` |
-| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range |
+| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range, as [`totalfloat.calendar/1`](schemas/calendar-1.schema.json) |
 | `schedule` | Calculates dates, float and the critical path, and keeps the results on the handle. Stops before changing anything if a project can't be calculated |
 | `query` | Finds activities by filter, or follows `preds`, `succs` and `driving_path_to` |
 | `explain` | Walks a date, or total float, back to its origin |
