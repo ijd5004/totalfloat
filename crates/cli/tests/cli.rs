@@ -3879,6 +3879,48 @@ fn a_reader_that_goes_away_ends_the_command_quietly() {
     assert_eq!(child.wait().unwrap().code(), Some(0));
 }
 
+/// A loop through relationships is named by its activities' Activity IDs, in
+/// the order the relationships run, by `schedule` (with and without
+/// leveling), `explain` and `query --driving-path-to` (issue #267).
+#[test]
+fn a_loop_is_named_by_its_activity_ids() {
+    let directory = tempfile::tempdir().unwrap();
+    // leveling.xer links A2 -> A3 -> M1; this turns A1 -> M1 into M1 -> A2.
+    let file = edited(
+        directory.path(),
+        "leveling",
+        &[
+            ("TASKPRED", "903", "task_id", "103"),
+            ("TASKPRED", "903", "pred_task_id", "102"),
+        ],
+    );
+    let named = "project 1: relationships make a loop: M1 -> A2 -> A3 -> M1";
+    let hint = "remove or reverse one of the relationships in the loop";
+    for args in [
+        &["schedule", file.as_str(), "--json"][..],
+        &["schedule", file.as_str(), "--level", "--json"][..],
+    ] {
+        let (code, stdout, _) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+        assert_eq!(doc["error"]["message"], named, "{stdout}");
+        assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    }
+    for args in [
+        &["explain", file.as_str(), "A2"][..],
+        &["query", file.as_str(), "--driving-path-to", "A2"][..],
+    ] {
+        let (code, stdout, stderr) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        assert!(
+            stderr.starts_with(&format!("error[schedule-refused]: {named}\n")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("ActivityId("), "{stderr}");
+    }
+}
+
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
 /// project the file doesn't hold, `--project` when the file has others, and
 /// nothing more when it has none.

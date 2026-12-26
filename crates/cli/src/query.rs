@@ -1523,7 +1523,11 @@ fn driving_path<'a>(
     let result = schedule_with_projects(schedule, &schedule.project.options, all).map_err(|e| {
         CliError::new(
             "schedule-refused",
-            format!("project {}: {e}", schedule.project.id.0),
+            format!(
+                "project {}: {}",
+                schedule.project.id.0,
+                crate::schedule::engine_words(schedule, all, &e)
+            ),
             "a driving path needs a calculated schedule; listing predecessors works without one",
         )
     })?;

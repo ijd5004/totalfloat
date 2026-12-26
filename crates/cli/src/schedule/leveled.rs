@@ -455,6 +455,18 @@ fn refused(names: &Names, error: EngineError) -> CliError {
                 "give the activity or its resources calendars that share a working day",
             )
         }
+        EngineError::Cycle(ids) => {
+            let first = ids
+                .first()
+                .map(|id| names.project_of(*id))
+                .unwrap_or_default();
+            let named: Vec<String> = ids.into_iter().map(|id| names.code(id)).collect();
+            CliError::new(
+                "leveling-refused",
+                format!("{first}relationships make a loop: {}", named.join(" -> ")),
+                super::LOOP_HINT,
+            )
+        }
         other => CliError::new(
             "leveling-refused",
             format!("leveling refused the projects: {other}"),

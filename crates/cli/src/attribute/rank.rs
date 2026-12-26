@@ -246,7 +246,12 @@ pub(super) fn measure(
         |err| {
             CliError::new(
                 "attribution-refused",
-                format!("{}: {}: {err}", schedule.project.short_name, kind.name()),
+                format!(
+                    "{}: {}: {}",
+                    schedule.project.short_name,
+                    kind.name(),
+                    crate::schedule::engine_words(schedule, &[], &err)
+                ),
                 "review the inputs in this step",
             )
         },
