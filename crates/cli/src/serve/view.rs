@@ -157,12 +157,15 @@ type Held = (
     schedule::Kept,
 );
 
-/// A recorded edit's changeset and what calculating it found.
+/// A recorded edit's changeset, what calculating it found, and its file read
+/// back.
 pub struct After {
     /// The changeset the edit recorded.
     pub head: String,
-    /// Its calculation.
-    pub calculation: Calculation,
+    /// Its calculation, where calculating the head again would find the same.
+    pub calculation: Option<Calculation>,
+    /// Its file, read and mapped from the bytes the store holds.
+    pub read: Option<crate::history::ReadBack>,
 }
 
 /// An answer serialized once, or why it couldn't be.
@@ -196,7 +199,7 @@ impl View {
             Located::File(file) => Ok(View::new(
                 label,
                 Source::File(file.clone()),
-                (read_xer(&file)?, None),
+                (Loaded::new(read_xer(&file)?), None),
             )),
             Located::Store { path, at } => View::at_after(label, &path, at.as_deref(), after),
         }
@@ -206,7 +209,11 @@ impl View {
     /// read-only, with no folder or history.
     pub fn opened(name: String, raw: RawXer) -> View {
         let stored = std::sync::Arc::new(raw.clone());
-        View::new(name.clone(), Source::Opened { name, stored }, (raw, None))
+        View::new(
+            name.clone(),
+            Source::Opened { name, stored },
+            (Loaded::new(raw), None),
+        )
     }
 
     /// The view of `at` in the store at `path`, or its checked-out branch.
@@ -219,8 +226,9 @@ impl View {
     }
 
     /// [`View::at`] once an edit has been recorded: when the point is still
-    /// the changeset `after` names, its calculation stands for calculating
-    /// the head again.
+    /// the changeset `after` names, its file read back stands for reading
+    /// the snapshot from the store, and its calculation for calculating the
+    /// head again.
     ///
     /// # Errors
     ///
@@ -233,22 +241,25 @@ impl View {
     ) -> Result<View, CliError> {
         let store = open(path)?;
         let (branch, id) = resolve(&store, path, at)?;
-        let calculation = after
+        let (calculation, read) = after
             .filter(|after| after.head == id.to_string())
-            .map(|after| after.calculation);
-        let changeset = store.changeset(&id).map_err(store_error)?;
-        let bytes = store.blob(&changeset.snapshot).map_err(store_error)?;
+            .map_or((None, None), |after| (after.calculation, after.read));
         let source = Source::Store {
             path: path.to_owned(),
             branch,
             head: id.to_string(),
         };
-        let raw = read_xer_bytes(bytes, path)?;
+        let (read, snapshot) = if let Some(read) = read {
+            (read.loaded, read.snapshot)
+        } else {
+            let changeset = store.changeset(&id).map_err(store_error)?;
+            let bytes = store.blob(&changeset.snapshot).map_err(store_error)?;
+            let read = Loaded::new(read_xer_bytes(bytes, path)?);
+            (read, changeset.snapshot)
+        };
         Ok(match calculation {
-            Some(calculation) => {
-                View::calculated(label, source, (raw, changeset.snapshot), calculation)
-            }
-            None => View::new(label, source, (raw, Some(changeset.snapshot))),
+            Some(calculation) => View::calculated(label, source, (read, snapshot), calculation),
+            None => View::new(label, source, (read, Some(snapshot))),
         })
     }
 
@@ -277,18 +288,17 @@ impl View {
         }
     }
 
-    /// Maps and calculates `raw`. A file that can't be calculated is still
+    /// Calculates `read`. A file that can't be calculated is still
     /// shown, with its stored results and the reason.
     fn new(
         label: String,
         source: Source,
-        (raw, snapshot): (RawXer, Option<totalfloat_store::BlobHash>),
+        (read, snapshot): (Loaded, Option<totalfloat_store::BlobHash>),
     ) -> View {
-        let bytes = raw.source().len();
+        let bytes = read.raw.source().len();
         // Only a branch takes edits, so only a branch's view keeps what
         // they're measured against.
         let editable = source.is_branch();
-        let read = Loaded::new(raw);
         let (loaded, driving, found, refused, held) = match schedule::fresh(&read, None, None) {
             Ok(fresh) => {
                 let counts = fresh
@@ -336,10 +346,10 @@ impl View {
     fn calculated(
         label: String,
         source: Source,
-        (raw, snapshot): (RawXer, totalfloat_store::BlobHash),
+        (loaded, snapshot): (Loaded, totalfloat_store::BlobHash),
         calculation: Calculation,
     ) -> View {
-        let bytes = raw.source().len();
+        let bytes = loaded.raw.source().len();
         let Calculation {
             driving,
             critical,
@@ -352,7 +362,7 @@ impl View {
             label,
             source,
             bytes,
-            loaded: Loaded::new(raw),
+            loaded,
             held,
             assessed: crate::edit::Assessed::new(),
             refused: None,
