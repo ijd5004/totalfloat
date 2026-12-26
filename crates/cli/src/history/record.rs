@@ -9,6 +9,7 @@ use totalfloat_xer::RawXer;
 
 use super::{author, branch_head, now, open, store_error};
 use crate::error::{CliError, read_xer_bytes};
+use crate::loaded::Loaded;
 
 /// What a change run under [`pinned`] expects of the branch it records on.
 #[derive(Debug, Clone)]
@@ -170,19 +171,33 @@ pub struct Asked<'a> {
     pub propose: bool,
 }
 
+/// The file a changeset recorded, read and mapped from the bytes it stored,
+/// as reading its snapshot from the store would give.
+pub struct ReadBack {
+    /// The snapshot's hash.
+    pub snapshot: BlobHash,
+    /// The file, read and mapped.
+    pub loaded: Loaded,
+}
+
 /// Records the edited file on the branch it was read from, if it changed.
 /// The branch moves only if it's still where it was read.
+///
+/// With `read_back`, the file recorded on the branch is also read and
+/// mapped from the bytes stored, on another thread while they are stored,
+/// for what `serve` shows next. It isn't read back for a proposal, or when
+/// nothing changed.
 ///
 /// # Errors
 ///
 /// `branch-moved` if someone recorded first, or what the store refuses.
-pub fn record_edit(
+pub fn record_edit_reading(
     path: &Path,
     head: &Head,
     raw: &RawXer,
     parts: (String, String, String),
-    asked: Asked<'_>,
-) -> Result<Option<Recorded>, CliError> {
+    (asked, read_back): (Asked<'_>, bool),
+) -> Result<(Option<Recorded>, Option<ReadBack>), CliError> {
     let mut bytes = Vec::with_capacity(raw.source().len());
     raw.write(&mut bytes).map_err(|e| {
         CliError::new(
@@ -191,7 +206,35 @@ pub fn record_edit(
             "try again",
         )
     })?;
-    record_change(path, head, (Kind::Edit, None), bytes, parts, asked)
+    let kind = (Kind::Edit, None);
+    if !read_back || asked.propose {
+        return recorded_with_hash(path, head, kind, bytes, parts, asked)
+            .map(|(recorded, _)| (recorded, None));
+    }
+    let copy = bytes.clone();
+    let read = move || read_xer_bytes(copy, path).map(Loaded::new);
+    std::thread::scope(|threads| {
+        // The stack the command line reads files on, which a large file can
+        // need; a blocking thread's default is smaller.
+        let reading = std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn_scoped(threads, read);
+        let recorded = recorded_with_hash(path, head, kind, bytes, parts, asked);
+        let read = match reading {
+            Ok(reading) => reading
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            // No thread to be had: `serve` reads the snapshot from the store.
+            Err(_) => return recorded.map(|(recorded, _)| (recorded, None)),
+        };
+        let (recorded, snapshot) = recorded?;
+        // A file that doesn't read back is read from the store instead, which
+        // says why.
+        let read_back = snapshot
+            .zip(read.ok())
+            .map(|(snapshot, loaded)| ReadBack { snapshot, loaded });
+        Ok((recorded, read_back))
+    })
 }
 
 /// Records a file as a changeset of `kind` after `head` on its branch, with a
@@ -203,11 +246,23 @@ pub fn record_edit(
 pub fn record_change(
     path: &Path,
     head: &Head,
+    kind: (Kind, Option<ChangesetId>),
+    bytes: Vec<u8>,
+    parts: (String, String, String),
+    asked: Asked<'_>,
+) -> Result<Option<Recorded>, CliError> {
+    recorded_with_hash(path, head, kind, bytes, parts, asked).map(|(recorded, _)| recorded)
+}
+
+/// [`record_change`], with the snapshot's hash when it moved the branch.
+fn recorded_with_hash(
+    path: &Path,
+    head: &Head,
     (kind, second_parent): (Kind, Option<ChangesetId>),
     bytes: Vec<u8>,
     (commands, skipped, report): (String, String, String),
     asked: Asked<'_>,
-) -> Result<Option<Recorded>, CliError> {
+) -> Result<(Option<Recorded>, Option<BlobHash>), CliError> {
     let created = now()?;
     let (author, author_kind) = author(asked.author);
     let new = NewChangeset {
@@ -227,7 +282,7 @@ pub fn record_change(
     };
     let mut store = open(path)?;
     if asked.propose {
-        return propose(&mut store, new, head);
+        return propose(&mut store, new, head).map(|recorded| (recorded, None));
     }
     let moving = Moving {
         name: &head.branch,
@@ -244,15 +299,17 @@ pub fn record_change(
             .map_err(store_error)?
         {
             Some(recorded) => recorded,
-            None => return Ok(None),
+            None => return Ok((None, None)),
         }
     };
-    Ok(Some(Recorded {
+    let snapshot = recorded.snapshot.clone();
+    let recorded = Recorded {
         id: recorded.id.to_string(),
         short_id: recorded.id.short(),
         branch: head.branch.clone(),
         proposal: None,
-    }))
+    };
+    Ok((Some(recorded), Some(snapshot)))
 }
 
 /// Records a changeset as a proposal: off the branch, named
@@ -331,6 +388,60 @@ mod tests {
         path
     }
 
+    fn record_edit(
+        path: &Path,
+        head: &Head,
+        raw: &RawXer,
+        parts: (String, String, String),
+        asked: Asked<'_>,
+    ) -> Result<Option<Recorded>, CliError> {
+        record_edit_reading(path, head, raw, parts, (asked, false)).map(|(recorded, _)| recorded)
+    }
+
+    /// The file read back beside storing it is the snapshot the store holds,
+    /// read and mapped.
+    #[test]
+    fn an_edit_read_back_is_its_stored_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = started(directory.path());
+        let (head, raw) = read_head(&path, None).unwrap();
+        let mut changed = raw.clone();
+        changed.set_cell(0, 0, 0, "changed").unwrap();
+        let parts = ("{}".to_owned(), "[]".to_owned(), "{}".to_owned());
+        let asked = Asked {
+            message: Some("mine"),
+            author: Some("Pat"),
+            propose: false,
+        };
+        let (recorded, read) =
+            record_edit_reading(&path, &head, &changed, parts, (asked, true)).unwrap();
+        let recorded = recorded.unwrap();
+        let read = read.unwrap();
+        let (now, stored) = read_head(&path, None).unwrap();
+        assert_eq!(now.id.to_string(), recorded.id);
+        assert_eq!(read.snapshot, now.snapshot);
+        assert_eq!(read.loaded.raw.source(), stored.source());
+        let stored = Loaded::new(stored);
+        assert_eq!(read.loaded.schedules, stored.schedules);
+        assert_eq!(read.loaded.diagnostics.details, stored.diagnostics.details);
+        assert_eq!(read.loaded.diagnostics.counts, stored.diagnostics.counts);
+        // Nothing to read back when nothing changed, or for a proposal.
+        let parts = ("{}".to_owned(), "[]".to_owned(), "{}".to_owned());
+        let same = record_edit_reading(&path, &now, &read.loaded.raw, parts, (asked, true));
+        assert!(matches!(same, Ok((None, None))));
+        let parts = ("{}".to_owned(), "[]".to_owned(), "{}".to_owned());
+        let propose = Asked {
+            propose: true,
+            ..asked
+        };
+        let mut again = read.loaded.raw.clone();
+        again.set_cell(0, 0, 0, "again").unwrap();
+        let (proposed, read) =
+            record_edit_reading(&path, &now, &again, parts, (propose, true)).unwrap();
+        assert!(proposed.unwrap().proposal.is_some());
+        assert!(read.is_none());
+    }
+
     #[test]
     fn a_second_edit_from_the_same_head_is_told_the_branch_moved() {
         let directory = tempfile::tempdir().unwrap();
@@ -352,6 +463,12 @@ mod tests {
                 .is_some()
         );
         let late = record_edit(&path, &second, &changed, parts(), asked).unwrap_err();
+        assert_eq!(late.code, "branch-moved");
+        // Read back beside storing it, the refusal is the same.
+        let late = record_edit_reading(&path, &second, &changed, parts(), (asked, true));
+        let Err(late) = late else {
+            panic!("an edit from a head the branch moved on from was recorded")
+        };
         assert_eq!(late.code, "branch-moved");
         // An edit that changes nothing records nothing.
         let (now_head, now_raw) = read_head(&path, None).unwrap();

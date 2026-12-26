@@ -660,9 +660,10 @@ proptest::proptest! {
 
 /// The settings new rows take are what most rows in the corpus hold, and each
 /// quantity or cost they set to zero is zero in some corpus row (TF-034,
-/// TF-036). Reads the files `corpus/manifest.toml` lists, leaving
-/// out other tools' test files (tagged `codec-only`), which are no evidence of
-/// what real files hold. Runs only with `TOTALFLOAT_CORPUS`.
+/// TF-036). Reads the real project exports `corpus/manifest.toml` lists
+/// (tagged `p6-export`), leaving out other tools' test files (tagged
+/// `codec-only`) and files a tool generated (tagged `synthetic`), which are no
+/// evidence of what real files hold. Runs only with `TOTALFLOAT_CORPUS`.
 #[test]
 fn new_row_defaults_are_what_corpus_rows_hold() {
     use std::collections::BTreeMap;
@@ -695,15 +696,13 @@ fn new_row_defaults_are_what_corpus_rows_hold() {
         let xer = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("xer"));
-        if xer && !tagged("codec-only") {
+        // Real project exports only: another tool's test files and files a
+        // tool generated show what that tool chose.
+        if xer && tagged("p6-export") && !tagged("codec-only") {
             files.push(path);
         }
     }
-    assert_ne!(
-        files.len(),
-        0,
-        "no evidence XER files in the corpus manifest"
-    );
+    assert_ne!(files.len(), 0, "no real XER exports in the corpus manifest");
     let tables = ["TASK", "TASKRSRC", "PROJWBS", "RSRC", "ROLES"];
     let mut held: BTreeMap<(&str, &str), BTreeMap<String, usize>> = BTreeMap::new();
     for file in files {

@@ -17,7 +17,7 @@ import type { DrivingPath } from "../gantt/draw";
 import type { ColumnId } from "../grid/columns";
 import { Icon } from "../shell/icons";
 import type { View } from "../view";
-import { type Details, fetchDetails } from "./details";
+import { type Details, fetchDetails, unitsLeft } from "./details";
 import { CodesEdit, type DetailEditing, NotesEdit, ResourcesEdit } from "./DetailsEdit";
 import { type LinkEditing, LogicList, READ_ONLY_LINKS } from "./Logic";
 import { type Logic, logicOf } from "./links";
@@ -351,7 +351,7 @@ export function Inspector({
   const fixed = fixedField;
   const constraint = rows.constraint[i] ?? "";
   const resources = details && "details" in details ? details.details : null;
-  const resourceCount = resources ? resources.resources.length + resources.roles.length : null;
+  const resourceCount = resources ? resources.assigned.length : null;
   const codeCount = resources ? resources.codes.length + resources.udfs.length : null;
   const unknown =
     details && "failed" in details
@@ -480,12 +480,12 @@ export function Inspector({
             <ResourcesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} known={known} />
           ) : resources && resourceCount ? (
             <ul className="inspector-list">
-              {resources.resources.map((name) => (
-                <li key={`r:${name}`}>{name}</li>
-              ))}
-              {resources.roles.map((name) => (
-                <li key={`o:${name}`}>
-                  {name} <span className="muted">(role)</span>
+              {resources.assigned.map(({ kind, name, fills, remaining, budgeted }) => (
+                <li key={`${kind}:${name}`}>
+                  {name}
+                  {kind === "role" && <span className="muted"> (role)</span>}
+                  {fills.length > 0 && <span className="muted"> as {fills.join(", ")}</span>}
+                  <span className="muted">, {unitsLeft(remaining, budgeted)}</span>
                 </li>
               ))}
             </ul>
