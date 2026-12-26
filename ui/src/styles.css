@@ -3931,15 +3931,19 @@ tr.usage-over td,
 .tool-button:focus-visible,
 .tool-item:focus-visible,
 .chip-remove:focus-visible,
-.menu-item[aria-disabled="true"]:focus-visible,
+.menu-item:focus-visible,
 .inspector-remove:focus-visible,
 .inspector-link:focus-visible,
 .branch-switch:focus-visible,
-.explain-stop:focus-visible {
+.explain-stop:focus-visible,
+.history-entry:focus-visible,
+.history-activity:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .palette-list li.chosen,
-.inspector-option.on {
+.inspector-option.on,
+.history-entry[aria-pressed="true"],
+.wbs-picker li[aria-selected="true"] {
   box-shadow: inset 3px 0 0 var(--focus);
 }
