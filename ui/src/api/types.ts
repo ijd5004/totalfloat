@@ -45,6 +45,9 @@ export type Refused = import("./schemas/summary-1").CliError;
 /** `GET /api/1/fields`: every activity code type with all its values, and every activity user field. */
 export type Fields = Answers["fields-1"];
 
+/** `GET /api/1/assignments`: one activity's resources and roles, each with its units. */
+export type AssignmentsReport = Answers["assignments-1"];
+
 /** `GET /api/1/links`: every relationship, one array per field. */
 export type Links = Answers["links-1"];
 
@@ -102,6 +105,7 @@ export interface Answers {
   "summary-1": import("./schemas/summary-1").TotalfloatSummary1;
   "rows-1": import("./schemas/rows-1").TotalfloatRows1;
   "links-1": import("./schemas/links-1").TotalfloatLinks1;
+  "assignments-1": import("./schemas/assignments-1").TotalfloatAssignments1;
   "wbs-1": import("./schemas/wbs-1").TotalfloatWbs1;
   "explain-1": import("./schemas/explain-1").TotalfloatExplain1;
   "check-1": import("./schemas/check-1").TotalfloatCheck1;
