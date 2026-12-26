@@ -6858,3 +6858,28 @@ fn attribute_edit_set_resolves_relationship_subjects() {
     assert_eq!(rows[0]["subject"]["link_type"], "FS");
     assert_eq!(rows[0]["finish_hours"], 0.0);
 }
+
+/// A link changed through `PROJECT:CODE` ends in the middle of a batch is
+/// seen by the links added after it: the link of the new type is a
+/// duplicate, and one of the old type isn't.
+#[test]
+fn a_batch_sees_a_link_changed_through_qualified_ends() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("edits.json");
+    let batch = |last: &str| {
+        format!(
+            r#"[
+              {{"op": "add_activity", "code": "A9", "name": "New", "wbs": "rel-fs-positive", "duration": "1d"}},
+              {{"op": "change_link", "predecessor": "rel-fs-positive:A1", "successor": "rel-fs-positive:A2", "link_type": "SS"}},
+              {{"op": "add_link", "predecessor": "A1", "successor": "A2", "link_type": "{last}"}}
+            ]"#
+        )
+    };
+    std::fs::write(&path, batch("SS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("duplicate-link"), "{stderr}");
+    std::fs::write(&path, batch("FS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stderr}");
+}

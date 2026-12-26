@@ -3334,6 +3334,8 @@ fn apply_each(
         };
         let mut borrowed = None;
         let line = if let Some(Ends { projects, edit }) = ends {
+            // These edits go round the lookups, so they're built again.
+            lookups.forget();
             if projects.0 == projects.1 {
                 apply(&mut schedules[projects.0], edit, ids)
             } else {

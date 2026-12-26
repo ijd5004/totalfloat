@@ -4692,3 +4692,42 @@ fn lookups_notice_a_schedule_changed_between_edits() {
         Err("circular-logic")
     );
 }
+
+/// An activity renamed outside the batch isn't found by its old code, and is
+/// by its new one, without `forget`.
+#[test]
+fn lookups_never_name_a_renamed_activity_by_its_old_code() {
+    let add = |from: &str, to: &str| {
+        edit(json!({"op": "add_link", "predecessor": from, "successor": to}))
+    };
+    let code = |result: Result<String, super::EditError>| result.map(|_| ()).map_err(|e| e.code);
+    let (mut s, mut ids, mut lookups) = (chain(), ids(), super::Lookups::default());
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "A3"),
+            &mut ids,
+            &mut lookups
+        )),
+        Ok(())
+    );
+    s.activities.get_mut(&ActivityId(4)).unwrap().code = "Z4".into();
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "A4"),
+            &mut ids,
+            &mut lookups
+        )),
+        Err("no-such-activity")
+    );
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "Z4"),
+            &mut ids,
+            &mut lookups
+        )),
+        Ok(())
+    );
+}

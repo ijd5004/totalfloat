@@ -9,9 +9,12 @@ use totalfloat_model::{ActivityId, ProjectId, RelationshipId, RelationshipType, 
 
 /// Lookups for one project, kept across a batch of edits by
 /// [`apply_with`](crate::apply_with). Built on first use, kept current by the
-/// edits that add activities and links, and dropped by any other edit. A
-/// project changed some other way between edits is noticed by its counts and
-/// last IDs, and the lookups are built again.
+/// edits that add activities and links, and dropped by any other edit
+/// through `apply_with`. A project with rows added or removed some other way
+/// is noticed by its counts and last IDs, and the lookups are built again.
+/// A change that keeps those, such as a renamed activity or a link given a
+/// new type, isn't: call [`forget`](Self::forget) after changing the project
+/// without `apply_with`.
 #[derive(Debug, Default)]
 pub struct Lookups {
     held: Option<Held>,
@@ -29,7 +32,9 @@ impl Lookups {
     }
 
     /// Drops the lookups, after an edit that may have changed what they hold.
-    pub(crate) fn forget(&mut self) {
+    /// Call it after changing a project without
+    /// [`apply_with`](crate::apply_with).
+    pub fn forget(&mut self) {
         self.held = None;
     }
 }
@@ -85,9 +90,16 @@ impl Held {
         Self { stamp, codes, next }
     }
 
-    /// The ID of the first activity with this code.
-    pub(crate) fn id_of(&self, code: &str) -> Option<ActivityId> {
-        self.codes.get(code).copied()
+    /// The ID of the first activity with this code. An ID whose activity is
+    /// gone or has another code now is looked up again in `schedule`, so a
+    /// stale entry never names the wrong activity, or one that isn't there.
+    pub(crate) fn id_of(&self, schedule: &Schedule, code: &str) -> Option<ActivityId> {
+        let id = self.codes.get(code).copied()?;
+        if schedule.activities.get(&id).is_some_and(|a| a.code == code) {
+            Some(id)
+        } else {
+            schedule.activity_by_code(code).map(|a| a.id)
+        }
     }
 
     /// Whether a link of this kind already runs from `predecessor` to

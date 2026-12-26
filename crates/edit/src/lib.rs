@@ -3850,7 +3850,7 @@ fn add_activity(
         );
     }
     let taken = match held.as_deref() {
-        Some(held) => held.id_of(code).is_some(),
+        Some(held) => held.id_of(schedule, code).is_some(),
         None => schedule.activity_by_code(code).is_some(),
     };
     if taken {
@@ -4044,7 +4044,7 @@ fn add_link(
     (kind, lag): (Option<LinkType>, Option<Span>),
     held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
-    let find_in = |code: &str| match held.as_deref().and_then(|held| held.id_of(code)) {
+    let find_in = |code: &str| match held.as_deref().and_then(|held| held.id_of(schedule, code)) {
         Some(id) => Ok(id),
         None => find(schedule, code),
     };
@@ -4563,7 +4563,9 @@ pub fn apply(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
 
 /// [`apply`], reusing `lookups` across a batch of edits to one schedule or
 /// several, so a batch that adds many activities and links doesn't scan the
-/// whole schedule for each one. The result is the same as [`apply`]'s.
+/// whole schedule for each one. The result is the same as [`apply`]'s, as
+/// long as a project changed without `apply_with` between edits is followed
+/// by [`Lookups::forget`].
 ///
 /// # Errors
 ///
