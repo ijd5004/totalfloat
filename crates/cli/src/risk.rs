@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use totalfloat_edit::Span;
 use totalfloat_model::{Activity, ActivityId, DateTime, Minutes, Schedule, UdfSubject, UdfValue};
 use totalfloat_risk::{
-    Correlation, Distribution, Estimate, Inputs, Invalid, PROBABILITY_OUTSIDE, Range, RiskError,
-    RiskEvent, Settings, Simulation, check, is_sampled, simulate,
+    CORRELATED_WITHOUT_ESTIMATE, Correlation, Distribution, Estimate, Inputs, Invalid,
+    PROBABILITY_OUTSIDE, Range, RiskError, RiskEvent, Settings, Simulation, check, is_sampled,
+    simulate,
 };
 
 use crate::error::{CliError, exit, parse_date};
@@ -577,14 +578,22 @@ pub fn report(
     if !problems.is_empty() {
         // The simulation's own checks of what did resolve too, so every
         // problem is listed at once. The CLI has named each risk whose
-        // probability is out of range already.
-        if let Err(RiskError::Invalid(found)) = check(schedule, &loaded.schedules, &inputs) {
-            problems.extend(
+        // probability is out of range already, and an activity left without
+        // an estimate may only lack it because the CLI couldn't read it.
+        match check(schedule, &loaded.schedules, &inputs) {
+            Err(RiskError::Invalid(found)) => problems.extend(
                 found
                     .iter()
-                    .filter(|p| p.reason != PROBABILITY_OUTSIDE)
+                    .filter(|p| {
+                        ![PROBABILITY_OUTSIDE, CORRELATED_WITHOUT_ESTIMATE].contains(&p.reason)
+                    })
                     .map(|p| invalid_words(schedule, p)),
-            );
+            ),
+            Err(RiskError::Deterministic(inner)) => problems.push(format!(
+                "the schedule doesn't calculate: {}",
+                crate::schedule::engine_words(schedule, &loaded.schedules, &inner)
+            )),
+            _ => {}
         }
         return Err(refused_inputs(&problems));
     }

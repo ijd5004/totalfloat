@@ -435,4 +435,17 @@ fn risk_events_are_ranked() {
         stderr.contains("R8: A1: there's no number of hours in a week for A1"),
         "{stderr}"
     );
+    // An estimate the CLI can't read doesn't also make A1 a correlated
+    // activity with no estimate.
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "1w", "max": "2w"}},
+            "correlations": [{"activities": ["A1", "A2"], "coefficient": 0.5}]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(
+        stderr.contains("there's no number of hours in a week for A1"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("A1: correlated"), "{stderr}");
 }

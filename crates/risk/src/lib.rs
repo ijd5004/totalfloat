@@ -136,6 +136,11 @@ pub enum RiskError {
 /// own words with the risk's code.
 pub const PROBABILITY_OUTSIDE: &str = "a risk's probability outside 0 to 1";
 
+/// The reason a correlated activity with no estimate is refused, which can
+/// follow from an estimate the CLI couldn't read.
+pub const CORRELATED_WITHOUT_ESTIMATE: &str =
+    "correlated, but has no estimate and there's no default range";
+
 /// One problem with the inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invalid {
@@ -580,10 +585,7 @@ fn plan(
             (Some(e), _) => *e,
             (None, Some(r)) => ranged(a, r),
             (None, None) if group_of.contains_key(&a.id) => {
-                bad(
-                    Some(a.id),
-                    "correlated, but has no estimate and there's no default range",
-                );
+                bad(Some(a.id), CORRELATED_WITHOUT_ESTIMATE);
                 continue;
             }
             (None, None) => continue,
