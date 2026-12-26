@@ -58,7 +58,12 @@ fn both_server_files_start_the_same_command() {
 #[test]
 fn the_marketplace_lists_the_plugin() {
     let root = folder().join("..").join("..");
-    let marketplace = json(&root.join(".agents").join("plugins").join("marketplace.json"));
+    let marketplace = json(
+        &root
+            .join(".agents")
+            .join("plugins")
+            .join("marketplace.json"),
+    );
     let entry = &marketplace["plugins"][0];
     assert_eq!(entry["name"], "totalfloat");
     assert_eq!(entry["source"]["path"], "./plugins/totalfloat");

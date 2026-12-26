@@ -48,7 +48,7 @@ codex plugin marketplace add ijd5004/totalfloat
 codex plugin add totalfloat@totalfloat
 ```
 
-`codex plugin list` then shows `totalfloat@totalfloat` as installed and enabled. Start a new Codex session and ask about a schedule, giving the file's full path, such as "What's the finish date of /home/me/plant.xer?". Codex asks before it runs a TotalFloat tool the first time.
+`codex plugin list` then shows `totalfloat@totalfloat` as installed and enabled. Start a new Codex session and ask about a schedule, giving the file's full path, such as "What's the finish date of /home/me/plant.xer?".
 
 To update, run `codex plugin marketplace upgrade totalfloat`, then `codex plugin add totalfloat@totalfloat` again. To remove it:
 
@@ -59,20 +59,29 @@ codex plugin marketplace remove totalfloat
 
 ### Antigravity
 
-The same plugin works in Antigravity. It runs the `totalfloat` you installed, so install TotalFloat first. Antigravity installs a plugin from a folder, so get the plugin with git and install it from there:
+The same plugin works in Antigravity. It runs the `totalfloat` you installed, so install TotalFloat first. In a terminal:
 
 ```sh
-git clone --depth 1 https://github.com/ijd5004/totalfloat.git
-agy plugin install totalfloat/plugins/totalfloat
+agy plugin install https://github.com/ijd5004/totalfloat/tree/main/plugins/totalfloat
 ```
 
-`agy plugin list` then shows `totalfloat` as enabled, with 1 MCP server. Antigravity keeps its own copy, so you can delete the cloned folder. Start a new conversation and ask about a schedule, giving the file's full path.
+`agy plugin list` then shows `totalfloat` as enabled, with 1 MCP server. Start a new conversation and ask about a schedule, giving the file's full path.
 
-To update, clone the repository again and run `agy plugin install` on the new folder. To remove it, run `agy plugin uninstall totalfloat`.
+To update, run the same `agy plugin install` command again. To remove it, run `agy plugin uninstall totalfloat`.
 
 ### T3 Code
 
-T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. If one of your agents already has TotalFloat, such as Codex with the plugin above, **Found in your agents** lists it, and **Add** copies it. Agent sessions get it when they next start, so start a new thread and ask about a schedule.
+T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. If one of your agents already has TotalFloat, such as Codex with the plugin above, **Found in your agents** lists it, and **Add** copies it. You can also add it to T3 Code's settings file, `~/.t3/userdata/settings.json` by default, under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "totalfloat": { "command": "totalfloat", "args": ["mcp"] }
+  }
+}
+```
+
+Agent sessions get it when they next start, so start a new thread and ask about a schedule.
 
 To remove it, delete the server in **Settings → Tools**.
 
