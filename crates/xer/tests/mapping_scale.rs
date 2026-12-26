@@ -33,7 +33,9 @@ const RESOURCES: u64 = 200;
 // here; the counts code is unchanged.
 // Schedule options gained `leveling` (TF-043), which no file sets, so every
 // project's options print `leveling: Off`.
-const OUTPUT_DIGEST: u64 = 0x0995_301b_c52a_f9ef;
+// The report gained `rounded_lags` (TF-012 item 4), empty here since every
+// lag is 0; the counts were checked unchanged.
+const OUTPUT_DIGEST: u64 = 0x5756_0c9e_6df9_ad20;
 
 /// FNV-1a over everything written, so the output needn't be held in memory.
 struct Digest(u64);
