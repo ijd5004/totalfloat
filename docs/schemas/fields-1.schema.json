@@ -73,6 +73,13 @@
       },
       "type": "array"
     },
+    "notebook_topics": {
+      "description": "The notebook topics a note on an activity can go under, by name, in\ntheir sequence, each name once. XER: `MEMOTYPE.memo_type` of the rows\nwith `task_flag` set.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "schema": {
       "const": "totalfloat.fields/1",
       "type": "string"
@@ -81,7 +88,8 @@
   "required": [
     "schema",
     "activity_codes",
-    "activity_udfs"
+    "activity_udfs",
+    "notebook_topics"
   ],
   "title": "totalfloat.fields/1",
   "type": "object"

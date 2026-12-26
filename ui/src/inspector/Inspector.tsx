@@ -522,7 +522,7 @@ export function Inspector({
       <Collapsed title="Notes" count={resources ? resources.notes.length : null}>
         {later(
           resources && detailEdit ? (
-            <NotesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} />
+            <NotesEdit key={asked.of.id} details={resources} of={edited} edit={detailEdit} topics={fields?.notebook_topics ?? []} />
           ) : resources && resources.notes.length > 0 ? (
             <dl className="inspector-notes">
               {resources.notes.map(({ topic, text }, k) => (
