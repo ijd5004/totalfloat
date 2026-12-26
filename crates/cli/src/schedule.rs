@@ -12,7 +12,7 @@ use totalfloat_engine::{
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, DateTime, FloatPathMode,
-    Leveling, Minutes, ProjectId, RelationshipId, Schedule, StoredResults,
+    LagCalendar, Leveling, Minutes, ProjectId, RelationshipId, Schedule, StoredResults,
 };
 use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
 
@@ -1150,11 +1150,14 @@ fn calendar_hint(error: &EngineError) -> Option<&'static str> {
     }
 }
 
-/// The calendars in use in `schedule` that the engine refuses with
+/// The calendars the engine compiles for `schedule` that it refuses with
 /// `error`, by name, such as `calendar "Weekdays": the recurring workweek
-/// contains no work`; those of another of `schedules` when none of its own
-/// does. `None` for any other refusal: the engine's error doesn't say
-/// which calendar.
+/// contains no work`. They're picked as the engine picks them: each
+/// activity's calendar, or for resource-dependent work its resources'; the
+/// project's when lag counts on it; and, when none of those is refused, the
+/// calendars of the activities in other `schedules` it links to, named with
+/// their project. `None` for any other refusal: the engine's error doesn't
+/// say which calendar.
 #[must_use]
 pub fn calendar_named(
     schedule: &Schedule,
@@ -1164,20 +1167,69 @@ pub fn calendar_named(
     let EngineError::Calendar(wrong) = error else {
         return None;
     };
-    let refused = |s: &Schedule| -> Vec<String> {
-        let mut used: BTreeSet<CalendarId> = s.activities.values().map(|a| a.calendar).collect();
-        used.extend(s.resources.values().filter_map(|r| r.calendar));
-        used.extend(s.project.default_calendar);
-        used.iter()
-            .filter_map(|id| s.calendars.get(id))
+    let broken = |s: &Schedule, id: CalendarId| {
+        s.calendars
+            .get(&id)
             .filter(|c| WorkCalendar::new(c).err() == Some(*wrong))
-            .map(|c| format!("calendar \"{}\"", c.name))
-            .collect()
+            .map(|c| c.name.clone())
     };
-    let names = std::iter::once(schedule)
-        .chain(schedules)
-        .map(refused)
-        .find(|names| !names.is_empty())?;
+    let works_on = |s: &Schedule, a: &Activity| {
+        let mut on: BTreeSet<CalendarId> = BTreeSet::new();
+        if a.activity_type == ActivityType::ResourceDependent {
+            on.extend(
+                s.assignments
+                    .values()
+                    .filter(|x| x.activity == a.id)
+                    .filter_map(|x| s.resources.get(&x.resource?))
+                    .map(|r| r.calendar.unwrap_or(a.calendar)),
+            );
+        }
+        if on.is_empty() {
+            on.insert(a.calendar);
+        }
+        on
+    };
+    let mut own: BTreeSet<CalendarId> = schedule
+        .activities
+        .values()
+        .flat_map(|a| works_on(schedule, a))
+        .collect();
+    if schedule.project.options.lag_calendar == LagCalendar::ProjectDefault
+        && !schedule.relationships.is_empty()
+    {
+        own.extend(schedule.project.default_calendar);
+    }
+    let mut names: Vec<String> = own
+        .into_iter()
+        .filter_map(|id| broken(schedule, id))
+        .map(|name| format!("calendar \"{name}\""))
+        .collect();
+    if names.is_empty() {
+        for link in schedule.relationships.values() {
+            for end in [link.predecessor, link.successor] {
+                if schedule.activities.contains_key(&end) {
+                    continue;
+                }
+                let Some((other, a)) = schedules
+                    .iter()
+                    .find_map(|s| Some((s, s.activities.get(&end)?)))
+                else {
+                    continue;
+                };
+                for id in works_on(other, a) {
+                    if let Some(name) = broken(other, id) {
+                        let named = format!("{}: calendar \"{name}\"", other.project.short_name);
+                        if !names.contains(&named) {
+                            names.push(named);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if names.is_empty() {
+        return None;
+    }
     Some(format!("{}: {wrong}", names.join(", ")))
 }
 
