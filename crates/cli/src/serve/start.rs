@@ -103,10 +103,23 @@ impl App {
     }
 
     /// Shows `view`, opened from the start screen, which is then done.
+    /// Other open pages hear a `view` event, so a tab that opened something
+    /// earlier fetches what it shows again rather than mixing two schedules.
     fn show_opened(&self, view: View) -> Arc<View> {
         let shown = self.show(view);
         if let Some(start) = &self.start {
             start.store(false, Ordering::SeqCst);
+        }
+        if let Some(events) = self.events.get() {
+            let event = serde_json::json!({
+                "schema": "totalfloat.event/1",
+                "event": "view",
+                "label": shown.label(),
+                "branch": null,
+                "head": null,
+            });
+            // None listening is fine.
+            let _ = events.send("view", event.to_string());
         }
         shown
     }

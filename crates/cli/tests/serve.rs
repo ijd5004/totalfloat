@@ -64,8 +64,14 @@ fn exchange(port: u16, request: &str) -> (u16, String, Vec<u8>) {
 
 /// Starts `serve` on `location` and signs in with the link it prints.
 fn serve(location: &str) -> Served {
+    serve_with(&["serve", location])
+}
+
+/// Starts `totalfloat` with `args`, a `serve` command, and signs in with the
+/// link it prints.
+fn serve_with(args: &[&str]) -> Served {
     let mut child = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
-        .args(["serve", location])
+        .args(args)
         // The app is a person's, whatever the environment says.
         .env("TOTALFLOAT_AUTHOR", "Pat")
         .env("TOTALFLOAT_AUTHOR_KIND", "agent")
@@ -1023,6 +1029,21 @@ fn a_history_change_sees_a_move_made_outside_the_server() {
         serde_json::json!({"edits": lengthen("A2", "32h"), "head": stale, "message": "Late"});
     assert_eq!(served.post("/api/1/edit", &edit).0, 409);
     assert_ne!(served.head(), stale);
+}
+
+/// A schedule opened from the start screen reaches every open page as a
+/// `view` event, so a tab that opened something earlier fetches it again.
+#[test]
+fn an_open_from_the_start_screen_tells_every_page() {
+    let served = serve_with(&["serve"]);
+    let mut feed = served.feed();
+    let (status, _, summary) = served.post("/api/1/start/sample", &serde_json::json!({}));
+    assert_eq!(status, 200, "{summary}");
+    let view = feed.next("view", Instant::now() + Duration::from_secs(2));
+    assert_eq!(view["schema"], "totalfloat.event/1");
+    assert_eq!(view["label"], summary["location"]);
+    assert!(view["head"].is_null(), "{view}");
+    assert!(view["branch"].is_null(), "{view}");
 }
 
 #[test]
