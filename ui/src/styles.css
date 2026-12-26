@@ -3891,3 +3891,46 @@ tr.usage-over td,
   text-align: left;
   white-space: nowrap;
 }
+
+/* The start screen, for `serve` with no location. */
+.start-screen {
+  max-width: 34rem;
+  margin: 14vh auto 0;
+  padding: 0 calc(var(--gap) * 3);
+  color: var(--text);
+}
+.start-screen h1 {
+  margin: 0 0 var(--gap);
+  font-size: 22px;
+  font-weight: 600;
+}
+.start-actions {
+  display: flex;
+  gap: var(--gap);
+  margin: calc(var(--gap) * 3) 0;
+}
+.start-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.start-actions button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.start-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.start-note {
+  color: var(--muted);
+}
+.start-failed {
+  color: var(--bad);
+}

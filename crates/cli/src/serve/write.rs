@@ -120,6 +120,16 @@ fn shown(view: &View, changing: bool) -> Result<Shown, CliError> {
             format!("{} is a file, which has no history", file.display()),
             "start one with `totalfloat history init`, then serve the store",
         )),
+        Source::Opened { name, .. } if changing => Err(CliError::new(
+            "read-only",
+            format!("{name} was opened in the page, so changes can't be recorded"),
+            "start a history for the file with `totalfloat history init`, then serve the store",
+        )),
+        Source::Opened { name, .. } => Err(CliError::new(
+            "no-history",
+            format!("{name} was opened in the page, which gives it no history"),
+            "start one with `totalfloat history init`, then serve the store",
+        )),
     }
 }
 
