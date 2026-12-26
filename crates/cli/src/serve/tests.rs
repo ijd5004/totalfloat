@@ -2126,21 +2126,7 @@ mod after_an_edit {
             assert!(shown.rows() == fresh.rows(), "file {index}: rows");
             assert!(shown.links() == fresh.links(), "file {index}: links");
             assert!(shown.wbs() == fresh.wbs(), "file {index}: wbs");
-            let (kept, read) = (shown.held().unwrap(), fresh.held().unwrap());
-            assert!(kept.snapshot == read.snapshot, "file {index}: snapshot");
-            let (was, is) = (&kept.read, &read.read);
-            assert!(was.raw.source() == is.raw.source(), "file {index}: bytes");
-            assert!(
-                was.diagnostics.details == is.diagnostics.details
-                    && was.diagnostics.counts == is.diagnostics.counts,
-                "file {index}: diagnostics"
-            );
-            assert!(kept.read.schedules == read.read.schedules, "file {index}");
-            assert!(
-                kept.calculated.schedules == read.calculated.schedules,
-                "file {index}"
-            );
-            assert!(kept.critical == read.critical, "file {index}");
+            same_held(&shown, &fresh, index);
             if stands {
                 stood += 1;
             } else {
@@ -2151,6 +2137,27 @@ mod after_an_edit {
             "view after an edit: {stood} stood on the edit, {again} calculated again, {skipped} skipped"
         );
         assert!(stood > 0);
+    }
+
+    /// What the next edit is measured against, in the view after an edit and
+    /// in one opened afresh: the same snapshot, file, mapping and
+    /// calculation. Asserts without printing content; `index` names the file.
+    fn same_held(shown: &View, fresh: &View, index: usize) {
+        let (kept, read) = (shown.held().unwrap(), fresh.held().unwrap());
+        assert!(kept.snapshot == read.snapshot, "file {index}: snapshot");
+        let (was, is) = (&kept.read, &read.read);
+        assert!(was.raw.source() == is.raw.source(), "file {index}: bytes");
+        assert!(
+            was.diagnostics.details == is.diagnostics.details
+                && was.diagnostics.counts == is.diagnostics.counts,
+            "file {index}: diagnostics"
+        );
+        assert!(was.schedules == is.schedules, "file {index}");
+        assert!(
+            kept.calculated.schedules == read.calculated.schedules,
+            "file {index}"
+        );
+        assert!(kept.critical == read.critical, "file {index}");
     }
 
     fn fixture(name: &str) -> String {
