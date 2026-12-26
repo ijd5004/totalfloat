@@ -116,6 +116,9 @@ pub enum RiskError {
     /// Iterations or threads of zero.
     #[error("a simulation needs at least one iteration and one thread")]
     NoIterations,
+    /// The project has no activities, so it has no finish to simulate.
+    #[error("the project has no activities, so there's no finish to simulate")]
+    NoActivities,
     /// The schedule doesn't calculate as it is.
     #[error("the schedule doesn't calculate: {0}")]
     Deterministic(EngineError),
@@ -298,13 +301,11 @@ pub fn simulate(
         .flat_map(|e| &e.impacts)
         .filter_map(|(id, _)| Some((*id, schedule.activities.get(id)?.remaining_duration)))
         .collect();
-    let deterministic_finish =
-        deterministic
-            .project
-            .network_finish
-            .ok_or(RiskError::Deterministic(EngineError::InvalidInput(
-                "no activities",
-            )))?;
+    // The engine gives every project with activities a finish.
+    let deterministic_finish = deterministic
+        .project
+        .network_finish
+        .ok_or(RiskError::NoActivities)?;
     let plan = Plan {
         draws,
         events,
