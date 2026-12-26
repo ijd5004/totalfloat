@@ -155,15 +155,6 @@ fn the_published_api_schemas_match_the_types() {
     }
 }
 
-/// Temporary: prints the generated schemas so they can be written from CI.
-#[test]
-fn print_the_generated_schemas() {
-    for (name, generated) in published() {
-        println!("@@BEGIN {name}\n{generated}@@END {name}");
-    }
-    panic!("temporary: prints the generated schemas");
-}
-
 #[test]
 fn every_column_has_one_entry_per_activity() {
     let loaded = crate::loaded::Loaded::new(
