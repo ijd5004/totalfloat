@@ -109,7 +109,10 @@ fn missed_tasks_and_the_baseline_execution_index_read_the_baseline() {
     let report: Value = serde_json::from_str(&ok(&args)).unwrap();
     let missed = check_of(&report, "dcma-11-missed-tasks");
     assert_eq!(missed["outcome"], "fail", "{missed}");
-    assert_eq!((&missed["offenders"], &missed["population"]), (&2.into(), &3.into()));
+    assert_eq!(
+        (&missed["offenders"], &missed["population"]),
+        (&2.into(), &3.into())
+    );
     assert_eq!(missed["listed"], serde_json::json!(["A", "D"]));
     assert_eq!(
         missed["measure"],
@@ -125,7 +128,10 @@ fn missed_tasks_and_the_baseline_execution_index_read_the_baseline() {
     // The text report shows both.
     let human = ok(&["check", text(&current), "--baseline", text(&previous)]);
     assert!(human.contains("FAIL Missed tasks: 66.7%"), "{human}");
-    assert!(human.contains("FAIL Baseline execution index: 0.67"), "{human}");
+    assert!(
+        human.contains("FAIL Baseline execution index: 0.67"),
+        "{human}"
+    );
     // Without a baseline, both are n/a.
     let plain: Value = serde_json::from_str(&ok(&["check", text(&current), "--json"])).unwrap();
     assert_eq!(check_of(&plain, "dcma-11-missed-tasks")["outcome"], "n/a");
