@@ -611,21 +611,28 @@ fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError
 /// `schedule` calculated with the other projects loaded, without leveling.
 /// For total float, on the longest path: the activity's critical path drag
 /// (docs/rules/TF-046-critical-path-drag.md).
-/// The activity's drag for `total_float` on the longest path, or why the
-/// calculation without its remaining work was refused; the rest of the
+/// The activity's drag for `total_float` on the longest path, or else why
+/// the calculation without its remaining work was refused; the rest of the
 /// explanation stands either way.
 fn drag_for(
     field: Field,
     calculated: Option<&totalfloat_engine::ActivityResult>,
     (schedule, schedules): (&Schedule, &[Schedule]),
     activity: ActivityId,
-) -> Result<Option<Minutes>, String> {
+) -> (Option<Minutes>, Option<String>) {
     let on_path = calculated.is_some_and(|a| a.values.on_longest_path == Some(true));
     if field != Field::TotalFloat || !on_path {
-        return Ok(None);
+        return (None, None);
     }
-    drag_of(schedule, &schedule.project.options, schedules, activity)
-        .map_err(|e| format!("the project without its remaining work was refused: {e}"))
+    match drag_of(schedule, &schedule.project.options, schedules, activity) {
+        Ok(drag) => (drag, None),
+        Err(e) => (
+            None,
+            Some(format!(
+                "the project without its remaining work was refused: {e}"
+            )),
+        ),
+    }
 }
 
 fn plain(
@@ -741,10 +748,7 @@ pub fn report_on(
         .unwrap_or_default();
     let (resource_aware_float_hours, on_resource_critical_path, leveled_critical) =
         leveled_facts(calculated.filter(|_| field.is_leveled()));
-    let (drag, drag_refused) = match drag_for(field, calculated, (schedule, schedules), target.id) {
-        Ok(drag) => (drag, None),
-        Err(why) => (None, Some(why)),
-    };
+    let (drag, drag_refused) = drag_for(field, calculated, (schedule, schedules), target.id);
     let report = Report {
         resource_aware_float_hours,
         on_resource_critical_path,
