@@ -89,6 +89,9 @@ fn drag_stays_within_the_remaining_duration_on_every_corpus_file() {
         }
     }
     eprintln!("drag: {counts:?}");
-    assert!(counts.projects > 0, "the corpus has projects that calculate");
+    assert!(
+        counts.projects > 0,
+        "the corpus has projects that calculate"
+    );
     assert!(counts.with_drag > 0, "some activities hold the finish back");
 }
