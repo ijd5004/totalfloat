@@ -140,6 +140,14 @@ The dates are the ones `schedule --level` gives, so with `--project` only that p
 
 An assignment with units but no dates to spread them over is listed under `not_spread`, with why. In JSON, `limits` gives the limit over time in units per hour: the first entry, with `from` null, is the limit in force before any change, and each later one starts on its `from`. `--json` gives `totalfloat.usage/1` ([schema](../schemas/usage-1.schema.json)), as does MCP `usage` and `GET /api/1/usage`.
 
+## Critical path drag
+
+`drag_hours` gives each activity's critical path drag: what the activity's remaining work adds to the project's finish, in working hours on its calendar, never more than its remaining duration ([TF-046](../rules/TF-046-critical-path-drag.md)). It ranks the places to look for time on the longest path. In a network of finish-to-start links on one calendar, with no constraints or expected finishes and float measured from the project's finish, an activity with work running beside it, such as work with an 8-hour float, has a drag no larger than that float. Activities off the longest path have zero drag, and finished work, level of effort and WBS summaries have none. TotalFloat calculates the project again for each activity on the longest path, without leveling, so the column is worked out only when you name it, and `all` leaves it out.
+
+```sh
+totalfloat query plant-scheduled.xer --columns code,name,total_float_hours,drag_hours --limit 5
+```
+
 ## Export to a spreadsheet
 
 `--csv` prints every matching activity as CSV, with the columns asked for: one header row of column names, then a row per activity. `--xlsx FILE` writes the same rows as an Excel workbook in a new file, one sheet with a header row, numbers as numbers. Both export every match, so `--limit` and `--offset` can't be given with them. Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading `'` in CSV; in a workbook it's always stored as text. Edits made in the exported sheet can be read back with `edit --from-sheet` ([Edit in a spreadsheet](edit.md#edit-in-a-spreadsheet)); the `'` is taken off again.

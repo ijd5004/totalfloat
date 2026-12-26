@@ -166,7 +166,39 @@ U.S. Department of Defense. *Earned Value Management System Interpretation Guide
 | `baselines` | §3.3 Guideline 8, pp. 23–25; §6.2 Guideline 29, pp. 67–69 | Sets up the time-phased performance measurement baseline and keeps it reconciled under change control. |
 | `relationships`, `float` | §3.1 Guideline 6, pp. 18–21 | The schedule should be a networked integrated master schedule that shows the sequence and interdependencies of the work and yields critical and driving paths. |
 
+### Reference works
+
+<a id="wikipedia-drag"></a>
+#### Wikipedia, Critical path drag
+
+Wikipedia contributors. "Critical path drag." *Wikipedia, The Free Encyclopedia*. Revision 1383496446, last edited 3 November 2026. <https://en.wikipedia.org/wiki/Critical_path_drag>
+
+- **Access:** free. The text is licensed under CC BY-SA 4.0; we cite it and write our rule in our own words. Checked 2026-12-25.
+- **What it is:** an encyclopedia article on the drag metric that Stephen Devaux introduced in *Total Project Control* (Wiley, 1999), which it cites. We haven't read the book; the article is the source we read. Devaux's article "The Drag Efficient" (*Defense AT&L*, January–February 2012), also cited there, couldn't be fetched when this entry was written.
+
+| Capability | Where | Summary |
+|---|---|---|
+| `float` | Definition; Computing drag | Drag is how much time an activity on the critical path adds to the project's duration: the most it could be shortened before another path sets the finish or its duration reaches zero. With finish-to-start links alone, it is the activity's remaining duration when nothing runs beside it, and otherwise the lesser of that and the least total float of the work running beside it. Activities off the critical path have float, so they add nothing to the duration. |
+| `relationships`, `float` | Computing drag | With start-to-start, finish-to-finish and start-to-finish links and lags, the article says working drag out gets complicated, and gives a quick rule for an activity with start-to-start successors. |
+| `float` | Drag cost | Drag cost is drag times the cost of each unit of project time. |
+
 ### Papers
+
+<a id="lyaschenko-2024"></a>
+#### Lyaschenko (2024), Critical Path Drag and Activity Spread
+
+Lyaschenko, Alex. "Project Delivery Plan Optimisation Metrics: Critical Path Drag and Activity Spread." *PM World Journal* 13, no. 10 (October/November 2024). <https://pmworldlibrary.net/wp-content/uploads/2024/11/pmwj146-OctNov2024-Lyaschenko-Project-Delivery-Plan-Optimisation-Metrics.pdf>
+
+- **Access:** free to read online; © 2024 Alex Lyaschenko. Read 2026-12-26. Pages below are the paper's own (of 24).
+- **What it is:** a paper on Devaux's drag metric that restates its definitions from *Total Project Control* and works through cases the textbook formula doesn't cover: several calendars, start-to-start and finish-to-finish logic, lags and resource limits.
+
+| Capability | Where | Summary |
+|---|---|---|
+| `float` | pp. 3–5 | Devaux's two definitions: the time an activity adds to the project, and the time saved by shortening or removing it. Drag is zero off the critical path, the duration with nothing in parallel, and otherwise the lesser of the duration and the least float of parallel work. Drags don't add up across activities. |
+| `float`, `calendars` | pp. 5–9 | With several calendars, work off the critical path can still shorten the project, and a drag measured in working days differs from one measured in elapsed time. Drag is worked out by setting the activity's duration to zero and comparing, and is best given in the unit of the activity's duration and float; a separate elapsed drag gives the change in calendar time. Whether the project's start or finish date is compared matters for work not yet started. |
+| `relationships`, `float` | pp. 10–12 | Through finish-to-finish and start-to-start logic, removing an activity can lengthen the project. Under the first definition its drag is zero; under the second it is negative. |
+| `relationships`, `float` | pp. 15–16 | Drag on a lag is a property of the link and is measured separately, by setting the lag to zero. |
+| `resource-leveling`, `float` | pp. 16–18 | Drag worked out without resource limits can mislead on a schedule that has them. |
 
 <a id="kelley-walker-1959"></a>
 #### Kelley and Walker (1959), Critical-Path Planning and Scheduling
@@ -568,3 +600,5 @@ MPXJ, a Java library that reads and writes project files. Repository: <https://g
 | [wiest-1963](#wiest-1963) |  |  |  | ✓ |  |  |  |  |  | ✓ |
 | [harris-pack-1989](#harris-pack-1989) |  |  |  |  |  |  |  |  |  | ✓ |
 | [neumann-schwindt-zimmermann-2003-preview](#neumann-schwindt-zimmermann-2003-preview) |  |  |  |  |  |  |  |  |  | ✓ |
+| [wikipedia-drag](#wikipedia-drag) | ✓ |  |  | ✓ |  |  |  |  |  |  |
+| [lyaschenko-2024](#lyaschenko-2024) | ✓ |  | ✓ | ✓ |  |  |  |  |  | ✓ |

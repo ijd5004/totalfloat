@@ -8,7 +8,7 @@ use clap::ValueEnum;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, ScheduleResult,
+    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, ScheduleResult, drag_of,
     explain_with_results, schedule_with_projects,
 };
 use totalfloat_model::{
@@ -84,6 +84,16 @@ pub struct Report {
     /// (TF-032).
     #[serde(skip_serializing_if = "Option::is_none")]
     true_total_float_hours: Option<f64>,
+    /// For `total_float`, an unfinished activity on the longest path: its
+    /// critical path drag, in working hours on its calendar
+    /// (docs/rules/TF-046-critical-path-drag.md). Absent when a calculation
+    /// without its remaining work is refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drag_hours: Option<f64>,
+    /// Why drag isn't given for an activity that would have it, for the
+    /// text.
+    #[serde(skip)]
+    drag_refused: Option<String>,
     /// One chain, or for total float one for each date it compares, and for
     /// `leveled` one each for the leveled start, the leveled finish, the
     /// leveled late start and the leveled late finish.
@@ -559,6 +569,15 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
         };
         let _ = writeln!(out, "{float}; {path}; {critical}");
     }
+    if let Some(hours) = report.drag_hours {
+        let _ = writeln!(
+            out,
+            "Drag {} working hours on this activity's calendar (TF-046).",
+            rounded(hours)
+        );
+    } else if let Some(why) = &report.drag_refused {
+        let _ = writeln!(out, "Drag isn't given: {why} (TF-046).");
+    }
     if let Some(hours) = report.true_total_float_hours {
         let _ = writeln!(
             out,
@@ -590,6 +609,32 @@ fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError
 }
 
 /// `schedule` calculated with the other projects loaded, without leveling.
+/// For total float, on the longest path: the activity's critical path drag
+/// (docs/rules/TF-046-critical-path-drag.md).
+/// The activity's drag for `total_float` on the longest path, or else why
+/// the calculation without its remaining work was refused; the rest of the
+/// explanation stands either way.
+fn drag_for(
+    field: Field,
+    calculated: Option<&totalfloat_engine::ActivityResult>,
+    (schedule, schedules): (&Schedule, &[Schedule]),
+    activity: ActivityId,
+) -> (Option<Minutes>, Option<String>) {
+    let on_path = calculated.is_some_and(|a| a.values.on_longest_path == Some(true));
+    if field != Field::TotalFloat || !on_path {
+        return (None, None);
+    }
+    match drag_of(schedule, &schedule.project.options, schedules, activity) {
+        Ok(drag) => (drag, None),
+        Err(e) => (
+            None,
+            Some(format!(
+                "the project without its remaining work was refused: {e}"
+            )),
+        ),
+    }
+}
+
 fn plain(
     loaded: &Loaded,
     schedule: &Schedule,
@@ -703,6 +748,7 @@ pub fn report_on(
         .unwrap_or_default();
     let (resource_aware_float_hours, on_resource_critical_path, leveled_critical) =
         leveled_facts(calculated.filter(|_| field.is_leveled()));
+    let (drag, drag_refused) = drag_for(field, calculated, (schedule, schedules), target.id);
     let report = Report {
         resource_aware_float_hours,
         on_resource_critical_path,
@@ -722,6 +768,8 @@ pub fn report_on(
         leveling: crate::schedule::leveling_name(leveling),
         total_float_hours: hours(total_float),
         true_total_float_hours: hours(calculated.and_then(|a| a.true_total_float)),
+        drag_hours: hours(drag),
+        drag_refused,
         chains: explanations
             .iter()
             .zip(&fields)
@@ -830,6 +878,8 @@ mod tests {
             leveling: None,
             total_float_hours: None,
             true_total_float_hours: None,
+            drag_hours: None,
+            drag_refused: None,
             chains: vec![chain(100), chain(5), chain(2)],
             calendar_warnings: Vec::new(),
             resource_aware_float_hours: None,

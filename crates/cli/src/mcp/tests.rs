@@ -282,6 +282,32 @@ async fn query_compares_with_a_baseline_file() {
 }
 
 #[tokio::test]
+async fn query_gives_drag_when_asked() {
+    // TF-046: the column is calculated over MCP as on the command line.
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let args = json!({"handle": handle, "columns": ["code", "drag_hours"]});
+    let (failed, doc) = call(&client, "query", args).await;
+    assert!(!failed, "{doc}");
+    let rows = doc["rows"].as_array().unwrap();
+    assert!(!rows.is_empty(), "{doc}");
+    // Both activities are unfinished work on the longest path, so each has a
+    // number.
+    for row in rows {
+        assert!(
+            row["drag_hours"].as_f64().is_some_and(|h| h >= 0.0),
+            "{row}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row["drag_hours"].as_f64().is_some_and(|h| h > 0.0)),
+        "{doc}"
+    );
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn variance_compares_two_open_schedules() {
     let client = client().await;
     let (now, was) = (open(&client, LINKED).await, open(&client, LINKED).await);
