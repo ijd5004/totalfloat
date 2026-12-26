@@ -279,6 +279,31 @@ fn the_text_report() {
     insta::assert_snapshot!(stdout);
 }
 
+/// A portfolio with no EPS node and no project says so in text (#303).
+#[test]
+fn an_empty_portfolio_says_it_places_no_project() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("empty.portfolio.toml"),
+        "schema = \"totalfloat.portfolio/1\"\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run(
+        directory.path(),
+        &["portfolio", "show", "empty.portfolio.toml"],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "empty.portfolio.toml places no project\n");
+    let (code, stdout, stderr) = run(
+        directory.path(),
+        &["portfolio", "show", "empty.portfolio.toml", "--json"],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["nodes"], Value::Array(Vec::new()));
+    assert_eq!(report["projects"], Value::Array(Vec::new()));
+}
+
 #[test]
 fn the_json_follows_its_schema() {
     let directory = files();
