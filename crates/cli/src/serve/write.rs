@@ -391,7 +391,7 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
         author: None,
         propose: body.propose,
     };
-    let (report, raw, calculation) = as_person(|| {
+    let (report, raw, afterwards) = as_person(|| {
         edit::edit_store_calculated(
             (&shown.store, Some(branch.as_str()), Some(head)),
             &body.edits,
@@ -401,11 +401,14 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
     })?;
     // The edited file isn't needed here; it's freed on another thread.
     crate::aside::drop_later(raw);
-    let after = calculation
-        .zip(report.recorded())
-        .map(|(calculation, recorded)| After {
+    let edit::Afterwards { calculation, read } = afterwards;
+    let after = report
+        .recorded()
+        .filter(|_| calculation.is_some() || read.is_some())
+        .map(|recorded| After {
             head: recorded.id.clone(),
             calculation,
+            read,
         });
     let mut response = json(&report);
     // A check that newly fails refuses the batch: nothing is recorded.

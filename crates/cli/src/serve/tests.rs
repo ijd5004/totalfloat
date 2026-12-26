@@ -2104,7 +2104,7 @@ mod after_an_edit {
                 (options, Some(held)),
                 (asked, false),
             );
-            let Ok((report, _, calculation)) = edited else {
+            let Ok((report, _, afterwards)) = edited else {
                 skipped += 1;
                 continue;
             };
@@ -2112,11 +2112,14 @@ mod after_an_edit {
                 skipped += 1;
                 continue;
             };
-            let after = calculation.map(|calculation| crate::serve::view::After {
+            let stands = afterwards.calculation.is_some();
+            // The file read back beside storing it, as the store holds it.
+            assert!(afterwards.read.is_some(), "file {index}: read back");
+            let after = Some(crate::serve::view::After {
                 head: recorded.id.clone(),
-                calculation,
+                calculation: afterwards.calculation,
+                read: afterwards.read,
             });
-            let stands = after.is_some();
             let shown = View::open_after(&store, after).unwrap();
             let fresh = View::open(&store).unwrap();
             assert_eq!(shown.stands_on_an_edit(), stands, "file {index}");
