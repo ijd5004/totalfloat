@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
+use totalfloat_calendar::{CalendarError, WorkCalendar};
 use totalfloat_engine::{
     ActivityResult, Calculated, DateField, DateProvenance, EngineError, ScheduleResult,
     schedule_open_together, schedule_reusing,
 };
 use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, ActivityType, DateTime, FloatPathMode, Leveling, Minutes,
-    ProjectId, RelationshipId, Schedule, StoredResults,
+    Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, DateTime, FloatPathMode,
+    Leveling, Minutes, ProjectId, RelationshipId, Schedule, StoredResults,
 };
 use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
 
@@ -1079,6 +1080,16 @@ fn engine_refused(schedule: &Schedule, schedules: &[Schedule], error: EngineErro
             LOOP_HINT,
         );
     }
+    if let (Some(named), Some(hint)) = (
+        calendar_named(schedule, schedules, &error),
+        calendar_hint(&error),
+    ) {
+        return CliError::new(
+            "schedule-refused",
+            format!("project {project}: {named}"),
+            hint,
+        );
+    }
     let external = error.is_external_link();
     refused(project, error, (schedules.len(), external))
 }
@@ -1122,15 +1133,62 @@ pub fn engine_hint<'a>(error: &EngineError, otherwise: &'a str) -> &'a str {
     if matches!(error, EngineError::Cycle(_)) {
         LOOP_HINT
     } else {
-        otherwise
+        calendar_hint(error).unwrap_or(otherwise)
     }
 }
 
+/// What to do about a calendar the engine refused (TF-013 item 9).
+fn calendar_hint(error: &EngineError) -> Option<&'static str> {
+    match error {
+        EngineError::Calendar(CalendarError::EmptyWeek) => Some(
+            "give the calendar working time in its week; working exceptions alone don't make one",
+        ),
+        EngineError::Calendar(CalendarError::InvalidIntervals) => {
+            Some("correct the calendar's shifts, so each ends after it starts and none overlap")
+        }
+        _ => None,
+    }
+}
+
+/// The calendars in use in `schedule` that the engine refuses with
+/// `error`, by name, such as `calendar "Weekdays": the recurring workweek
+/// contains no work`; those of another of `schedules` when none of its own
+/// does. `None` for any other refusal: the engine's error doesn't say
+/// which calendar.
+#[must_use]
+pub fn calendar_named(
+    schedule: &Schedule,
+    schedules: &[Schedule],
+    error: &EngineError,
+) -> Option<String> {
+    let EngineError::Calendar(wrong) = error else {
+        return None;
+    };
+    let refused = |s: &Schedule| -> Vec<String> {
+        let mut used: BTreeSet<CalendarId> = s.activities.values().map(|a| a.calendar).collect();
+        used.extend(s.resources.values().filter_map(|r| r.calendar));
+        used.extend(s.project.default_calendar);
+        used.iter()
+            .filter_map(|id| s.calendars.get(id))
+            .filter(|c| WorkCalendar::new(c).err() == Some(*wrong))
+            .map(|c| format!("calendar \"{}\"", c.name))
+            .collect()
+    };
+    let names = std::iter::once(schedule)
+        .chain(schedules)
+        .map(refused)
+        .find(|names| !names.is_empty())?;
+    Some(format!("{}: {wrong}", names.join(", ")))
+}
+
 /// The engine's `error` on `schedule`, in words: a loop by its activities'
-/// Activity IDs ([`loop_named`]), anything else as the engine says it.
+/// Activity IDs ([`loop_named`]), a calendar by its name
+/// ([`calendar_named`]), anything else as the engine says it.
 #[must_use]
 pub fn engine_words(schedule: &Schedule, schedules: &[Schedule], error: &EngineError) -> String {
-    loop_named(schedule, schedules, error).unwrap_or_else(|| error.to_string())
+    loop_named(schedule, schedules, error)
+        .or_else(|| calendar_named(schedule, schedules, error))
+        .unwrap_or_else(|| error.to_string())
 }
 
 fn differences(lines: &mut Vec<String>, changes: &Changes) {

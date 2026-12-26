@@ -3971,6 +3971,40 @@ fn a_loop_is_named_by_its_activity_ids() {
     }
 }
 
+/// A calendar the engine refuses is named, with what to do about it: here a
+/// week with no working time and three working exceptions (TF-013 item 9,
+/// issue #305).
+#[test]
+fn a_refused_calendar_is_named() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[(
+            "CALENDAR",
+            "100",
+            "clndr_data",
+            "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))(0||Exceptions()((0||0(d|46034)((0||0(s|08:00|f|17:00)())))(0||1(d|46036)((0||0(s|08:00|f|17:00)())))(0||2(d|46038)((0||0(s|08:00|f|17:00)())))))))",
+        )],
+    );
+    let named =
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work";
+    let hint =
+        "give the calendar working time in its week; working exceptions alone don't make one";
+    let (code, stdout, _) = run(&["schedule", &file, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+    assert_eq!(doc["error"]["message"], named, "{stdout}");
+    assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    let (code, stdout, stderr) = run(&["explain", &file, "A2"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert_eq!(
+        stderr,
+        format!("error[schedule-refused]: {named}\n  hint: {hint}\n")
+    );
+}
+
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
 /// project the file doesn't hold, `--project` when the file has others, and
 /// nothing more when it has none.
