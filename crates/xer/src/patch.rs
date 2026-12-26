@@ -1536,7 +1536,7 @@ impl<'a> Patcher<'a> {
             ),
         ];
         for (field, was, is) in pairs {
-            if was.is_some() || !is.is_some_and(|c| c.date.is_none()) {
+            if was.is_some() || is.is_none_or(|c| c.date.is_some()) {
                 continue;
             }
             let table = &self.raw.tables()[at.table];
