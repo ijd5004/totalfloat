@@ -597,11 +597,11 @@ fn tasks(
             .whole("UID", "a task's UID")?
             .ok_or_else(|| bad("a task's UID", ""))?;
         // Project's own summary row isn't a task.
-        if uid == 0 || task.flag("IsNull") {
+        if uid == 0 || task.yes_no("IsNull", "a task's IsNull")? {
             continue;
         }
         let name = one_line(task.text_of("Name").unwrap_or("Unnamed task"));
-        if task.text_of("Active") == Some("0") {
+        if !task.yes_no_or("Active", "a task's Active", true)? {
             notes.add("inactive-task", "an inactive task was left out", &name);
             continue;
         }
@@ -961,6 +961,7 @@ fn resources(
         for resource in list.all("Resource") {
             // Read here so an unreadable one is refused; `read_resource` and
             // `limits_of` read them again.
+            resource.whole("UID", "a resource's UID")?;
             resource.whole("Type", "a resource's Type")?;
             resource.whole("CalendarUID", "a resource's CalendarUID")?;
             if resource.number("UID").is_some_and(|uid| uid > 0)
@@ -1136,7 +1137,7 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     let date = data_date(&root, title, &mut notes)?;
     project.data_date = Some(date);
     project.planned_start = optional_date(&root, "StartDate")?.or(Some(date));
-    if root.text_of("ScheduleFromStart") == Some("0") {
+    if !root.yes_no_or("ScheduleFromStart", "the project's ScheduleFromStart", true)? {
         notes.add(
             "schedule-from-finish",
             "the file schedules back from its finish date, and TotalFloat schedules forward",
@@ -1515,6 +1516,19 @@ mod tests {
                 ),
                 "a resource's CalendarUID",
             ),
+            (task("<Active>x</Active>"), "a task's Active"),
+            (task("<IsNull>x</IsNull>"), "a task's IsNull"),
+            (
+                task("").replace("<StartDate>", "<ScheduleFromStart>x</ScheduleFromStart><StartDate>"),
+                "the project's ScheduleFromStart",
+            ),
+            (
+                task("").replace(
+                    "</Project>",
+                    "<Resources><Resource><UID>x</UID><Name>Crew</Name></Resource></Resources></Project>",
+                ),
+                "a resource's UID",
+            ),
             (
                 staffed("", "<TaskUID>x</TaskUID><ResourceUID>1</ResourceUID>"),
                 "an assignment's TaskUID",
@@ -1544,6 +1558,20 @@ mod tests {
         ] {
             read(&text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
         }
+        // `false` is a no as `0` is: an inactive task is left out, and a
+        // project scheduled from its finish keeps its finish date.
+        let inactive = read(&plan(
+            "<Task><UID>1</UID><Name>A</Name><Active>false</Active></Task>\
+             <Task><UID>2</UID><Name>B</Name></Task>",
+        ))
+        .unwrap();
+        assert_eq!(inactive.schedule.activities.len(), 1);
+        let from_finish = read(&task("").replace(
+            "<StartDate>",
+            "<ScheduleFromStart>false</ScheduleFromStart><FinishDate>2026-03-20T17:00:00</FinishDate><StartDate>",
+        ))
+        .unwrap();
+        assert!(from_finish.schedule.project.must_finish_by.is_some());
         let milestone = read(&task("<Milestone>true</Milestone>")).unwrap();
         let only = milestone.schedule.activities.values().next().unwrap();
         assert!(
