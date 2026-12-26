@@ -329,6 +329,37 @@ fn the_critical_path_test_needs_only_the_delayed_forward_pass() {
     );
 }
 
+/// A schedule near the latest date the engine works with: delaying A1 600
+/// days takes the forward pass past it, so neither the forward pass alone nor
+/// the whole calculation gives a finish, and the check says `n/a`.
+#[test]
+fn the_critical_path_test_is_n_a_when_the_delayed_forward_pass_fails() {
+    use totalfloat_engine::{network_finish_reusing, schedule};
+
+    let mut s = chain(5);
+    s.project.planned_start = Some(at("9999-01-04 08:00"));
+    s.project.data_date = s.project.planned_start;
+    let options = s.project.options.clone();
+    assert!(schedule(&s, &options).is_ok(), "as the file is");
+    let mut delayed = s.clone();
+    let a1 = activity(&mut delayed, 1);
+    a1.remaining_duration = Minutes(a1.remaining_duration.get() + 600 * DAY);
+    assert!(
+        network_finish_reusing(&delayed, &options, &[], None).is_err(),
+        "delayed, the forward pass alone"
+    );
+    assert!(
+        schedule(&delayed, &options).is_err(),
+        "delayed, calculated whole"
+    );
+    let result = check(&s, "dcma-12-critical-path-test");
+    assert_eq!(result.outcome, Outcome::NotApplicable, "{result:?}");
+    assert_eq!(
+        result.measure, "the delayed schedule can't be calculated",
+        "{result:?}"
+    );
+}
+
 #[test]
 fn the_critical_path_test_needs_a_calculable_schedule() {
     let mut s = chain(5);

@@ -281,14 +281,7 @@ impl Facts<'_> {
     }
 
     fn day(&self, activity: &Activity) -> f64 {
-        let calendar = self.schedule.calendars.get(&activity.calendar);
-        let day = calendar.and_then(|c| c.hours_per_period.day);
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "minutes in a day are far below 2^52"
-        )]
-        day.filter(|day| day.get() > 0)
-            .map_or(self.thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+        day_minutes(self.schedule, activity, self.thresholds)
     }
 
     fn days(&self, activity: &Activity, span: Minutes) -> f64 {
@@ -523,7 +516,7 @@ impl Facts<'_> {
         let (Some(target), Some(finish)) = (target, result.project.network_finish) else {
             return not_applicable(head, "no unfinished work on the longest path");
         };
-        let delay = minutes_of_days(TEST_DELAY_DAYS, self.day(target));
+        let delay = critical_path_test_delay(self.schedule, target, self.thresholds).get();
         let mut delayed = self.schedule.clone();
         if let Some(a) = delayed.activities.get_mut(&target.id) {
             a.remaining_duration = Minutes(a.remaining_duration.get() + delay);
@@ -860,6 +853,33 @@ fn finish_test(
     offenders: Offenders,
 ) -> Check {
     finish(head, outcome, measure, offenders, 1)
+}
+
+/// The minutes in a day of `activity`'s calendar, or `thresholds.hours_per_day`
+/// for a calendar that gives none.
+fn day_minutes(schedule: &Schedule, activity: &Activity, thresholds: &Thresholds) -> f64 {
+    let calendar = schedule.calendars.get(&activity.calendar);
+    let day = calendar.and_then(|c| c.hours_per_period.day);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "minutes in a day are far below 2^52"
+    )]
+    day.filter(|day| day.get() > 0)
+        .map_or(thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+}
+
+/// How long the critical path test (check 12) delays `activity`: 600 days of
+/// its calendar, in minutes.
+#[must_use]
+pub fn critical_path_test_delay(
+    schedule: &Schedule,
+    activity: &Activity,
+    thresholds: &Thresholds,
+) -> Minutes {
+    Minutes(minutes_of_days(
+        TEST_DELAY_DAYS,
+        day_minutes(schedule, activity, thresholds),
+    ))
 }
 
 fn minutes_of_days(days: i64, day_minutes: f64) -> i64 {

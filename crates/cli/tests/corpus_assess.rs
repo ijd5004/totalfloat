@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use totalfloat_check::{Thresholds, assess, assess_calculated};
+use totalfloat_check::{Thresholds, assess, assess_calculated, critical_path_test_delay};
 use totalfloat_engine::schedule_reusing;
 
 #[test]
@@ -106,8 +106,11 @@ fn the_forward_pass_alone_gives_the_network_finish_on_every_corpus_file() {
                         .get(&a.id)
                         .is_some_and(|r| r.values.on_longest_path == Some(true))
             });
-            if let Some(a) = target.and_then(|t| delayed.activities.get_mut(&t.id)) {
-                a.remaining_duration = Minutes(a.remaining_duration.get() + 600 * 480);
+            if let Some(t) = target {
+                // The delay check 12 gives, in the target calendar's days.
+                let delay = critical_path_test_delay(schedule, t, &Thresholds::default());
+                let a = delayed.activities.get_mut(&t.id).unwrap();
+                a.remaining_duration = Minutes(a.remaining_duration.get() + delay.get());
             }
             for (case, s, previous) in [
                 ("as calculated", schedule, None),
