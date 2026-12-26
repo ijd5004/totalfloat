@@ -1523,8 +1523,15 @@ fn driving_path<'a>(
     let result = schedule_with_projects(schedule, &schedule.project.options, all).map_err(|e| {
         CliError::new(
             "schedule-refused",
-            format!("project {}: {e}", schedule.project.id.0),
-            "a driving path needs a calculated schedule; listing predecessors works without one",
+            format!(
+                "project {}: {}",
+                schedule.project.id.0,
+                crate::schedule::engine_words(schedule, all, &e)
+            ),
+            crate::schedule::engine_hint(
+                &e,
+                "a driving path needs a calculated schedule; listing predecessors works without one",
+            ),
         )
     })?;
     let mut seen = BTreeSet::from([target.id]);

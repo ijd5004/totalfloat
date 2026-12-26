@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- `schedule`, `explain`, `query --driving-path-to`, `risk` and `attribute` name a loop through relationships by its activities' Activity IDs, such as `relationships make a loop: A1010 -> A1020 -> A1030 -> A1010`, with a hint to remove or reverse one of them. Before, the message listed internal task IDs, such as `ActivityId(1)`, and the hint suggested scheduling another project.
 - `new --edits`, `edit --edits` and `risk --inputs` read a JSON file saved with a UTF-8 byte-order mark, as Windows PowerShell 5 and some editors save one. Before, they refused it with "expected value at line 1 column 1".
 - When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.
 - An XER `TASK` row with a negative `target_drtn_hr_cnt` or `remain_drtn_hr_cnt` is left out, and its project is refused with the row and value named ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md) item 8). Before, a negative original duration was read without a word, and a negative remaining duration was refused without naming the activity.
