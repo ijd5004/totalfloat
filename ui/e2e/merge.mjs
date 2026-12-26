@@ -121,7 +121,7 @@ try {
   totalfloat("edit", store, "--name", "A1=Mobilise", "-m", "Rename");
   totalfloat("edit", store, "--add", `A5;Synthetic activity 5;${wbs};1d`, "--link", "A4>A5", "-m", "Handover");
 
-  server = spawn(bin, ["serve", store], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", store], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

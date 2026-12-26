@@ -82,7 +82,7 @@ let server;
 try {
   copyFileSync(join(repo, "fixtures/xer/two-projects.xer"), join(dir, "plant.xer"));
 
-  server = spawn(bin, ["serve", join(dir, "plant.xer")], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", join(dir, "plant.xer")], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

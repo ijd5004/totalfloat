@@ -25,6 +25,7 @@ mod feed;
 mod filters;
 mod find;
 mod layouts;
+mod recent;
 mod shelf;
 mod start;
 mod view;
@@ -38,7 +39,9 @@ type Params = BTreeMap<String, String>;
 /// What every handler shares: the location served, the view of it shown now,
 /// and a turn for changes, which are made one at a time.
 pub struct App {
-    location: PathBuf,
+    /// The location served: empty for a start screen's app until a schedule
+    /// on disk is opened from it.
+    location: RwLock<PathBuf>,
     /// The portfolio file served, if `serve` was given one.
     portfolio: Option<PathBuf>,
     view: RwLock<Arc<View>>,
@@ -47,11 +50,11 @@ pub struct App {
     /// waits its turn rather than splitting them.
     risk_running: Arc<std::sync::atomic::AtomicBool>,
     /// For `serve` with no location, which opens schedules from its start
-    /// screen: whether the start screen is still to be shown. `None` when
-    /// `serve` was given a location.
-    start: Option<std::sync::atomic::AtomicBool>,
+    /// screen. `None` when `serve` was given a location.
+    start: Option<start::StartState>,
     /// The server's events, once it's listening, for a start screen's open
-    /// to tell other pages the schedule shown has changed.
+    /// to tell other pages the schedule shown has changed, and for a store
+    /// opened from it to announce changes.
     events: std::sync::OnceLock<totalfloat_server::Events>,
 }
 
@@ -61,7 +64,7 @@ impl App {
         let view = Arc::new(view);
         assess_aside(&view);
         App {
-            location,
+            location: RwLock::new(location),
             portfolio: None,
             view: RwLock::new(view),
             writing: tokio::sync::Mutex::new(()),
@@ -80,6 +83,22 @@ impl App {
             Err(poisoned) => *poisoned.into_inner() = Arc::clone(&view),
         }
         view
+    }
+
+    /// The location served now.
+    fn location(&self) -> PathBuf {
+        match self.location.read() {
+            Ok(location) => location.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Serves `location` from now on.
+    fn set_location(&self, location: &Path) {
+        match self.location.write() {
+            Ok(mut served) => location.clone_into(&mut served),
+            Err(poisoned) => location.clone_into(&mut poisoned.into_inner()),
+        }
     }
 
     /// The view now. A request keeps the one it started with.
@@ -142,6 +161,7 @@ pub fn api(app: Arc<App>) -> Router {
         .route("/api/1/portfolio/open", post(portfolio_open))
         .route("/api/1/start", get(start::get))
         .route("/api/1/start/sample", post(start::sample_post))
+        .route("/api/1/start/recent", post(start::recent_post))
         .route(
             "/api/1/start/open",
             post(start::open).layer(axum::extract::DefaultBodyLimit::max(start::MOST_BYTES)),
@@ -239,6 +259,9 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
             if !view.writable() {
                 print_line(&format!("{} is shown read-only.", view.label()));
             }
+            if !is_portfolio(location) {
+                start::remember(location);
+            }
             app_of(location, view)?
         }
         None => (Arc::new(start::app()?), None),
@@ -263,7 +286,10 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
     }
     // The feed looks at the store on its own thread until the server stops.
     let (stop, stopping) = std::sync::mpsc::channel::<()>();
-    let watcher = feed.map(|feed| std::thread::spawn(move || feed.run(&app, &events, &stopping)));
+    let watcher = feed.map(|feed| {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || feed.run(&app, &events, &stopping))
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -280,6 +306,7 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
     if let Some(watcher) = watcher {
         let _ = watcher.join();
     }
+    start::stop_following(&app);
     print_line("Stopped.");
     Ok(exit::OK)
 }

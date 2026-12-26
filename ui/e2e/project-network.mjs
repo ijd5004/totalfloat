@@ -113,7 +113,7 @@ try {
   writeFileSync(join(dir, "plan.tfs"), plan(2000));
   execFileSync(bin, ["import", join(dir, "plan.tfs"), "-o", join(dir, "plan.xer")], { cwd: dir, stdio: "inherit" });
 
-  server = spawn(bin, ["serve", join(dir, "plan.xer")], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", join(dir, "plan.xer")], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

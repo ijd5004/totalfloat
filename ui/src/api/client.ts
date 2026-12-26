@@ -249,6 +249,10 @@ export class Api {
   async openSample(): Promise<Summary> {
     return (await this.post<Summary>("/api/1/start/sample", {})).answer;
   }
+  /** Opens a schedule from the start screen's list of those opened lately, as `serve` opens it; answers its summary. */
+  async openRecent(location: string): Promise<Summary> {
+    return (await this.post<Summary>("/api/1/start/recent", { location })).answer;
+  }
   /** Sends a file picked in the page, an XER or MS Project XML file, and shows it read-only; answers its summary. */
   async openFile(name: string, contents: Blob): Promise<Summary> {
     const path = withQuery("/api/1/start/open", { name });

@@ -1,16 +1,19 @@
 //! The start screen: `totalfloat serve` with no location starts the app on a
-//! screen that opens an XER or MS Project XML file picked in the page, or the
-//! built-in sample. Each is shown read-only, as a file `serve` is given is.
+//! screen that opens an XER or MS Project XML file picked in the page, the
+//! built-in sample, or a schedule `serve` opened lately. A file is shown
+//! read-only, as a file `serve` is given is; a history store's branch takes
+//! changes, and the app follows the store from then on.
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
 use serde::Serialize;
 
-use super::{App, Params, View, blocking, checked, json};
+use super::{App, Params, View, blocking, checked, json, recent};
 use crate::error::CliError;
 
 /// The largest file the page may send: 512 MiB.
@@ -32,8 +35,59 @@ pub struct Start {
     /// it yet.
     showing: bool,
     /// The app opens schedules from its start screen: `serve` was started
-    /// with no location.
+    /// with no location, and no history store has been opened from it yet.
     opens_files: bool,
+    /// The schedules `serve` opened lately, latest first, at most 10. Empty
+    /// when the app doesn't open files.
+    recent: Vec<Recent>,
+}
+
+/// A schedule `serve` opened lately.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct Recent {
+    /// Its location as `serve` takes it: a file, a store, or a store's point
+    /// after `@`.
+    location: String,
+    /// Its file's name, with a store's point after `@`, for showing.
+    name: String,
+    /// `file` for a plain file, which opens read-only, or `store` for a
+    /// history store.
+    kind: &'static str,
+    /// Whether the file or store is still there.
+    found: bool,
+}
+
+/// What a start screen's app holds beyond any other app's.
+pub struct StartState {
+    /// The start screen is still to be shown.
+    showing: AtomicBool,
+    /// The list of schedules opened lately, if there's a place for it.
+    recent: Option<PathBuf>,
+    /// Once a store is opened: what stops its feed, and the feed's thread.
+    following: Mutex<Option<Following>>,
+}
+
+/// A feed following a store opened from the start screen.
+type Following = (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>);
+
+/// Remembers `location`, which `serve` was given, in the list of schedules
+/// opened lately. A list that can't be written is left as it was.
+pub fn remember(location: &Path) {
+    if let Some(file) = recent::file() {
+        let _ = recent::remember(&file, location);
+    }
+}
+
+/// Stops the feed of a store opened from the start screen, if one runs.
+pub fn stop_following(app: &App) {
+    let following = app
+        .start
+        .as_ref()
+        .and_then(|start| start.following.lock().ok()?.take());
+    if let Some((stop, thread)) = following {
+        drop(stop);
+        let _ = thread.join();
+    }
 }
 
 /// The app for `serve` with no location: the sample is held as its view, so
@@ -43,9 +97,38 @@ pub struct Start {
 ///
 /// What reading the sample refuses, which would be a bug.
 pub fn app() -> Result<App, CliError> {
-    let mut app = App::new(std::path::PathBuf::new(), sample()?);
-    app.start = Some(AtomicBool::new(true));
+    app_with(recent::file())
+}
+
+/// [`app`], with the list of schedules opened lately at `recent`.
+///
+/// # Errors
+///
+/// As [`app`].
+pub fn app_with(recent: Option<PathBuf>) -> Result<App, CliError> {
+    let mut app = App::new(PathBuf::new(), sample()?);
+    app.start = Some(StartState {
+        showing: AtomicBool::new(true),
+        recent,
+        following: Mutex::new(None),
+    });
     Ok(app)
+}
+
+/// The locations in the list, with their kinds and whether they're there.
+fn listed(file: Option<&Path>) -> Vec<Recent> {
+    let Some(file) = file else {
+        return Vec::new();
+    };
+    recent::read(file)
+        .into_iter()
+        .map(|entry| Recent {
+            found: entry.path.is_file(),
+            location: entry.location,
+            name: entry.name,
+            kind: entry.kind.as_str(),
+        })
+        .collect()
 }
 
 /// The sample's view.
@@ -90,16 +173,22 @@ fn read(name: &str, bytes: Vec<u8>) -> Result<totalfloat_xer::RawXer, CliError> 
 }
 
 impl App {
-    /// Whether the start screen opens schedules: `serve` had no location.
+    /// Whether the start screen opens schedules: `serve` had no location,
+    /// and no store has been opened from it, which the app now follows.
     fn opens_files(&self) -> bool {
-        self.start.is_some()
+        self.start.as_ref().is_some_and(|start| {
+            start
+                .following
+                .lock()
+                .is_ok_and(|following| following.is_none())
+        })
     }
 
     /// Whether the start screen is still to be shown.
     fn showing_start(&self) -> bool {
         self.start
             .as_ref()
-            .is_some_and(|start| start.load(Ordering::SeqCst))
+            .is_some_and(|start| start.showing.load(Ordering::SeqCst))
     }
 
     /// Shows `view`, opened from the start screen, which is then done.
@@ -108,15 +197,16 @@ impl App {
     fn show_opened(&self, view: View) -> Arc<View> {
         let shown = self.show(view);
         if let Some(start) = &self.start {
-            start.store(false, Ordering::SeqCst);
+            start.showing.store(false, Ordering::SeqCst);
         }
         if let Some(events) = self.events.get() {
+            let point = shown.point();
             let event = serde_json::json!({
                 "schema": "totalfloat.event/1",
                 "event": "view",
                 "label": shown.label(),
-                "branch": null,
-                "head": null,
+                "branch": point.as_ref().map(|(branch, _)| branch),
+                "head": point.as_ref().map(|(_, head)| head),
             });
             // None listening is fine.
             let _ = events.send("view", event.to_string());
@@ -124,7 +214,8 @@ impl App {
         shown
     }
 
-    /// Refuses to open anything when `serve` was given a location.
+    /// Refuses to open anything when `serve` was given a location, or once a
+    /// store opened from the start screen is followed.
     fn check_opens_files(&self) -> Result<(), CliError> {
         if self.opens_files() {
             return Ok(());
@@ -140,20 +231,117 @@ impl App {
     }
 }
 
+/// Starts following the store `view` reads, before `app` shows it, so
+/// changes made to it from the CLI or MCP show in the page, as they do for a
+/// store `serve` is given. The caller holds `app.writing` until `view` is
+/// shown, so the feed looks only once it is. Nothing changes when this fails.
+fn follow(app: &Arc<App>, view: &View) -> Result<(), CliError> {
+    let Some(start) = &app.start else {
+        return Ok(());
+    };
+    let Some(feed) = super::feed::Feed::of(view)? else {
+        return Ok(());
+    };
+    let events = app.events.get().cloned().unwrap_or_default();
+    let (stop, stopping) = std::sync::mpsc::channel::<()>();
+    let followed = Arc::clone(app);
+    let thread = std::thread::Builder::new()
+        .name("feed".to_owned())
+        .spawn(move || feed.run(&followed, &events, &stopping))
+        .map_err(|e| {
+            CliError::new(
+                "serve-failed",
+                format!("the store can't be followed: {e}"),
+                "start `totalfloat serve` with the store named instead",
+            )
+        })?;
+    if let Ok(mut following) = start.following.lock() {
+        *following = Some((stop, thread));
+    }
+    Ok(())
+}
+
 /// `GET /api/1/start`.
 pub async fn get(State(app): State<Arc<App>>) -> Response {
     json(&Start {
         schema: "totalfloat.start/1",
         showing: app.showing_start(),
         opens_files: app.opens_files(),
+        recent: if app.opens_files() {
+            let file = app.start.as_ref().and_then(|start| start.recent.clone());
+            tokio::task::spawn_blocking(move || listed(file.as_deref()))
+                .await
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
     })
+}
+
+/// What `POST /api/1/start/recent` takes: a location from the list.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecentBody {
+    location: String,
+}
+
+/// `POST /api/1/start/recent` with `{"location": …}`: opens a schedule from
+/// the list as `serve` would open it, and answers its summary. A store's
+/// branch takes changes, and the app follows the store from then on.
+pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
+    blocking(move || {
+        // Opens from the start screen take turns with each other and with
+        // writes, so the location and the view change together.
+        let _turn = app.writing.blocking_lock();
+        app.check_opens_files()?;
+        let body: RecentBody = serde_json::from_slice(&body).map_err(|e| {
+            CliError::new(
+                "bad-body",
+                format!("the open request doesn't fit: {e}"),
+                "send {\"location\": …}, a location `GET /api/1/start` lists",
+            )
+        })?;
+        let locations = app
+            .start
+            .as_ref()
+            .and_then(|start| start.recent.as_deref())
+            .map(recent::read)
+            .unwrap_or_default();
+        let Some(location) = locations
+            .into_iter()
+            .find(|listed| listed.location == body.location)
+            .map(|listed| PathBuf::from(listed.location))
+        else {
+            return Err(CliError::new(
+                "not-recent",
+                format!(
+                    "{} isn't in the list of schedules opened lately",
+                    body.location
+                ),
+                "`GET /api/1/start` lists them",
+            ));
+        };
+        let view = View::open(&location)?;
+        follow(&app, &view)?;
+        app.set_location(&location);
+        let shown = app.show_opened(view);
+        if let Some(file) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {
+            let _ = recent::remember(file, &location);
+        }
+        Ok(json(&shown.summary().in_portfolio(None)))
+    })
+    .await
 }
 
 /// `POST /api/1/start/sample`: shows the sample, and answers its summary.
 pub async fn sample_post(State(app): State<Arc<App>>) -> Response {
     blocking(move || {
+        let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
-        let view = app.show_opened(sample()?);
+        let sample = sample()?;
+        // Nothing is read from disk, so nothing is followed or written back.
+        app.set_location(Path::new(""));
+        let view = app.show_opened(sample);
         Ok(json(&view.summary().in_portfolio(None)))
     })
     .await
@@ -167,6 +355,7 @@ pub async fn open(
     body: axum::body::Bytes,
 ) -> Response {
     blocking(move || {
+        let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
         let params = checked(params, &["name"])?;
         let name = params
@@ -183,6 +372,7 @@ pub async fn open(
             })?
             .to_owned();
         let raw = read(&name, body.to_vec())?;
+        app.set_location(Path::new(""));
         let view = app.show_opened(View::opened(name, raw));
         Ok(json(&view.summary().in_portfolio(None)))
     })

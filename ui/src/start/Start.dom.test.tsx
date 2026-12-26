@@ -18,12 +18,18 @@ interface Asked {
  * A server whose start screen is `showing`, recording requests; opening a
  * file named `refused.xer` is refused as not a schedule.
  */
-function serving(showing: boolean): { api: Api; asked: Asked[] } {
+const RECENT = [
+  { location: "/work/plant.tfdb", name: "plant.tfdb", kind: "store", found: true },
+  { location: "/work/old/gone.xer", name: "gone.xer", kind: "file", found: false },
+  { location: "/work/plan.xer", name: "plan.xer", kind: "file", found: true },
+];
+
+function serving(showing: boolean, recent: typeof RECENT = []): { api: Api; asked: Asked[] } {
   const asked: Asked[] = [];
   const api = new Api("token", (url, init) => {
     asked.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
     if (String(url) === "/api/1/start") {
-      const state = { schema: "totalfloat.start/1", showing, opens_files: true };
+      const state = { schema: "totalfloat.start/1", showing, opens_files: true, recent };
       return Promise.resolve(new Response(JSON.stringify(state), { status: 200 }));
     }
     if (String(url).includes("refused.xer")) {
@@ -92,6 +98,40 @@ describe("the start screen", () => {
     expect(alert.textContent).toContain("pick a Primavera P6 .xer export");
     expect(screen.queryByText("the app")).toBeNull();
     expect(screen.getByRole("button", { name: "Open a schedule…" })).toHaveProperty("disabled", false);
+  });
+
+  it("lists the schedules opened lately and opens one", async () => {
+    const { api, asked } = serving(true, RECENT);
+    render(
+      <Start api={api}>
+        <p>the app</p>
+      </Start>,
+    );
+    const list = await screen.findByRole("region", { name: "Opened lately" });
+    const entries = Array.from(list.querySelectorAll("button"));
+    expect(entries.map((b) => b.textContent)).toEqual([
+      "plant.tfdbhistory",
+      "gone.xernot found",
+      "plan.xerread-only",
+    ]);
+    expect(entries.map((b) => b.disabled)).toEqual([false, true, false]);
+    const store = screen.getByTitle("/work/plant.tfdb");
+    fireEvent.click(store);
+    await screen.findByText("the app");
+    const sent = asked.find((a) => a.url === "/api/1/start/recent");
+    expect(sent?.method).toBe("POST");
+    expect(JSON.parse(String(sent?.body))).toEqual({ location: "/work/plant.tfdb" });
+  });
+
+  it("shows no list when nothing was opened lately", async () => {
+    const { api } = serving(true);
+    render(
+      <Start api={api}>
+        <p>the app</p>
+      </Start>,
+    );
+    await screen.findByRole("button", { name: "Open a schedule…" });
+    expect(screen.queryByRole("region", { name: "Opened lately" })).toBeNull();
   });
 
   it("shows the app at once when serve was given a schedule", async () => {
