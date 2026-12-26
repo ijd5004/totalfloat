@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    Calculated, ScheduleResult, activity_calendar, out_of_sequence_with_projects,
-    schedule_with_projects_reusing,
+    Calculated, ScheduleResult, activity_calendar, network_finish_reusing,
+    out_of_sequence_with_projects, schedule_with_projects_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Calendar, ConstraintType, Date, DateTime,
@@ -529,11 +529,12 @@ impl Facts<'_> {
             a.remaining_duration = Minutes(a.remaining_duration.get() + delay);
         }
         let options = &delayed.project.options;
-        // Only the target and what follows it move forward, so the forward
-        // pass takes the rest from the project's own calculation.
-        let moved = schedule_with_projects_reusing(&delayed, options, projects, self.calculated)
+        // The network finish comes from the forward pass, so only that pass
+        // runs. Only the target and what follows it move forward, so it takes
+        // the rest from the project's own calculation.
+        let moved = network_finish_reusing(&delayed, options, projects, self.calculated)
             .ok()
-            .and_then(|r| r.result().project.network_finish);
+            .flatten();
         let Some(moved) = moved else {
             return not_applicable(head, "the delayed schedule can't be calculated");
         };

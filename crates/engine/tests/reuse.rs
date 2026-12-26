@@ -10,7 +10,8 @@
 mod network;
 
 use totalfloat_engine::{
-    Calculated, EngineError, ScheduleResult, schedule_open_together, schedule_reusing,
+    Calculated, EngineError, ScheduleResult, network_finish_reusing, schedule_open_together,
+    schedule_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, Constraint, ConstraintType,
@@ -393,6 +394,49 @@ fn reusing_a_calculation_gives_the_full_result_for_every_edit() {
     // Most edits reach only part of the network.
     assert!(local * 2 > cases, "{local} of {cases} reused something");
     assert!(skipped < 20, "{skipped} variants refused");
+}
+
+/// The network finish from the forward pass alone is the full calculation's,
+/// with or without a calculation to take from, wherever the full one
+/// succeeds; where the forward pass fails, so does the full calculation.
+#[test]
+fn the_forward_pass_alone_gives_the_full_calculation_s_network_finish() {
+    let (mut cases, mut later_failed) = (0, 0);
+    for seed in 0..12 {
+        let base = varied(seed);
+        for (variant, options) in variants(&base).iter().enumerate() {
+            let mut s = base.clone();
+            s.project.options = options.clone();
+            let Ok(before) = schedule_reusing(&s, options, (&[], None), None) else {
+                continue;
+            };
+            let mut random = Random(seed * 100 + u64::try_from(variant).unwrap());
+            for (case, edit) in EDITS {
+                let mut after = s.clone();
+                edit(&mut after, &mut random);
+                let options = if *case == "options" {
+                    &after.project.options
+                } else {
+                    options
+                };
+                let full = schedule_open_together(&after, options, &[], None);
+                for previous in [Some(&before), None] {
+                    let alone = network_finish_reusing(&after, options, &[], previous);
+                    match (&alone, &full) {
+                        (Ok(finish), Ok(full)) => {
+                            assert_eq!(*finish, full.project.network_finish, "{case}");
+                        }
+                        (Ok(_), Err(_)) => later_failed += 1,
+                        (Err(_), Err(_)) => {}
+                        (Err(e), Ok(_)) => panic!("{case}: only the forward pass failed: {e}"),
+                    }
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert!(cases > 2_000, "{cases} cases");
+    eprintln!("{cases} cases, {later_failed} where a pass after the forward pass failed");
 }
 
 #[test]

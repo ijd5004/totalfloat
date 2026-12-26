@@ -344,5 +344,25 @@ pub fn schedule_with_projects_reusing(
     schedule_reusing(schedule, options, (projects, opened), previous)
 }
 
+/// The project's network finish, [`ProjectResult::network_finish`], as
+/// [`schedule_with_projects_reusing`] gives it, from the forward pass alone.
+/// The passes after it, which can fail where the forward pass succeeded,
+/// aren't run, so this gives a finish wherever the forward pass succeeds.
+/// `None` for a project with no activities to calculate.
+///
+/// # Errors
+///
+/// What the forward pass refuses, as [`schedule_with_projects`] does.
+pub fn network_finish_reusing(
+    schedule: &Schedule,
+    options: &ScheduleOptions,
+    projects: &[Schedule],
+    previous: Option<&Calculated>,
+) -> Result<Option<totalfloat_model::DateTime>, EngineError> {
+    let opened = cpm::stored_finish(schedule, projects);
+    let previous = previous.and_then(|p| Some((p.kept.as_ref()?, &p.result)));
+    cpm::network_finish_reusing(schedule, options, (projects, opened), previous)
+}
+
 #[cfg(test)]
 mod tests;
