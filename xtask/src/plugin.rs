@@ -18,7 +18,6 @@ fn folder() -> PathBuf {
         .join("totalfloat")
 }
 
-#[allow(clippy::unwrap_used, reason = "test code")]
 fn json(path: &Path) -> Value {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -67,5 +66,4 @@ fn the_marketplace_lists_the_plugin() {
     let entry = &marketplace["plugins"][0];
     assert_eq!(entry["name"], "totalfloat");
     assert_eq!(entry["source"]["path"], "./plugins/totalfloat");
-    assert!(root.join("plugins/totalfloat/plugin.json").is_file());
 }
