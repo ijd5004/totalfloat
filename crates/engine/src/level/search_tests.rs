@@ -224,6 +224,121 @@ fn any_load() -> impl Strategy<Value = Vec<u32>> {
     proptest::collection::vec(0_u32..90, 14)
 }
 
+/// The starts the search and a minute-by-minute search find for one
+/// activity on two resources: its hours, its curve, typed spread or even
+/// spread, its rate in tenths of a unit an hour, the tenths already placed
+/// on each resource on each of the first fourteen days, how many minutes
+/// after Monday 08:00 the search starts, whether it and resource 2 work
+/// seven days, and whether it uses resource 2.
+#[allow(clippy::too_many_arguments, reason = "the randomized test's inputs")]
+fn searches(
+    hours: i64,
+    (kind, points, stretches): (u8, &[u32], &[(u32, u32)]),
+    rate: u32,
+    loads: (&[u32], &[u32]),
+    offset: i64,
+    seven: bool,
+    two: bool,
+) -> (Option<DateTime>, Option<DateTime>) {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    resource(
+        &mut s,
+        2,
+        Some(if seven { SEVEN_DAY } else { FIVE_DAY }),
+        Some(1.5),
+    );
+    task(&mut s, 1, hours).calendar = if seven { SEVEN_DAY } else { FIVE_DAY };
+    let mut curve = [0.0; CURVE_POINTS];
+    for (point, value) in curve.iter_mut().zip(points) {
+        *point = f64::from(*value);
+    }
+    curve[20] += 1.0;
+    s.resource_curves.insert(
+        ResourceCurveId(1),
+        ResourceCurve {
+            id: ResourceCurveId(1),
+            name: "Any".to_owned(),
+            default: false,
+            points: curve,
+            source: None,
+        },
+    );
+    #[allow(clippy::cast_precision_loss, reason = "small numbers")]
+    let units = hours as f64 * f64::from(rate) / 10.0;
+    let assignment = assign(&mut s, 1, 1, Some(1), units);
+    match kind {
+        0 => {}
+        1 => assignment.curve = Some(ResourceCurveId(1)),
+        _ => {
+            assignment.typed_spread = Some(TypedSpread {
+                remaining: stretches
+                    .iter()
+                    .map(|&(u, w)| SpreadSegment {
+                        units: f64::from(u),
+                        work: Minutes(i64::from(w)),
+                    })
+                    .collect(),
+                ..TypedSpread::default()
+            });
+        }
+    }
+    if two {
+        assign(&mut s, 2, 1, Some(2), units / 2.0);
+    }
+    let mut pool = Pool::new(&[&s]).unwrap();
+    let calendar = leveling_of(&s, &pool, 1);
+    let used = uses(&s, &s.activities[&ActivityId(1)]);
+    let mover = Mover {
+        uses: &used,
+        calendar: &calendar,
+        duration: Minutes(hours * 60),
+        zero_task: false,
+        data_date: s.project.data_date,
+    };
+    let mut profile = Profile::default();
+    for (resource, load) in [(1, loads.0), (2, loads.1)] {
+        for (n, tenths) in load.iter().enumerate() {
+            let d = day("2026-01-05")
+                .checked_add_days(i32::try_from(n).unwrap())
+                .unwrap();
+            profile.add(&Demand::from([(
+                (d, ResourceId(resource)),
+                f64::from(*tenths) / 10.0,
+            )]));
+        }
+    }
+    let from = at("2026-01-05 08:00").checked_add(Minutes(offset)).unwrap();
+    let window = (from, at("2026-01-26 00:00"));
+    let found = mover.search(window, &profile, &mut pool).unwrap();
+    let brute = minute_by_minute(&mover, window, &profile, &mut pool);
+    (found, brute)
+}
+
+/// TF-043, items 8 and 12: started at Friday 09:33, the activity puts
+/// 10.8 × 387/720 = 5.805 units on resource 1 beside the 2.2 placed there,
+/// 8.005 in all, which rounds to 8.01 and is over the limit of 8. Summed in
+/// floating point it comes to 8.004999999999999, which once rounded to 8.00
+/// and fit, so the minute-by-minute search found 09:33 where the search
+/// found 09:34 (#257).
+#[test]
+fn a_total_half_a_hundredth_over_the_limit_is_over() {
+    let (found, brute) = searches(
+        12,
+        (2, &[0; CURVE_POINTS], &[(1, 71)]),
+        9,
+        (
+            &[0, 0, 0, 0, 0, 0, 0, 0, 45, 9, 44, 22, 0, 0],
+            &[0, 0, 5, 46, 50, 22, 79, 65, 72, 65, 75, 69, 68, 60],
+        ),
+        7036,
+        true,
+        true,
+    );
+    assert_eq!(brute, Some(at("2026-01-16 09:34")));
+    assert_eq!(found, brute);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -239,65 +354,15 @@ proptest! {
         seven in any::<bool>(),
         two in any::<bool>(),
     ) {
-        let mut s = project();
-        resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
-        resource(&mut s, 2, Some(if seven { SEVEN_DAY } else { FIVE_DAY }), Some(1.5));
-        task(&mut s, 1, hours).calendar = if seven { SEVEN_DAY } else { FIVE_DAY };
-        let mut curve = [0.0; CURVE_POINTS];
-        for (point, value) in curve.iter_mut().zip(&points) {
-            *point = f64::from(*value);
-        }
-        curve[20] += 1.0;
-        s.resource_curves.insert(ResourceCurveId(1), ResourceCurve {
-            id: ResourceCurveId(1),
-            name: "Any".to_owned(),
-            default: false,
-            points: curve,
-            source: None,
-        });
-        #[allow(clippy::cast_precision_loss, reason = "small numbers")]
-        let units = hours as f64 * f64::from(rate) / 10.0;
-        let assignment = assign(&mut s, 1, 1, Some(1), units);
-        match kind {
-            0 => {}
-            1 => assignment.curve = Some(ResourceCurveId(1)),
-            _ => {
-                assignment.typed_spread = Some(TypedSpread {
-                    remaining: stretches
-                        .iter()
-                        .map(|&(u, w)| SpreadSegment {
-                            units: f64::from(u),
-                            work: Minutes(i64::from(w)),
-                        })
-                        .collect(),
-                    ..TypedSpread::default()
-                });
-            }
-        }
-        if two {
-            assign(&mut s, 2, 1, Some(2), units / 2.0);
-        }
-        let mut pool = Pool::new(&[&s]).unwrap();
-        let calendar = leveling_of(&s, &pool, 1);
-        let used = uses(&s, &s.activities[&ActivityId(1)]);
-        let mover = Mover {
-            uses: &used,
-            calendar: &calendar,
-            duration: Minutes(hours * 60),
-            zero_task: false,
-            data_date: s.project.data_date,
-        };
-        let mut profile = Profile::default();
-        for (resource, load) in [(1, &loads.0), (2, &loads.1)] {
-            for (n, tenths) in load.iter().enumerate() {
-                let d = day("2026-01-05").checked_add_days(i32::try_from(n).unwrap()).unwrap();
-                profile.add(&Demand::from([((d, ResourceId(resource)), f64::from(*tenths) / 10.0)]));
-            }
-        }
-        let from = at("2026-01-05 08:00").checked_add(Minutes(offset)).unwrap();
-        let window = (from, at("2026-01-26 00:00"));
-        let found = mover.search(window, &profile, &mut pool).unwrap();
-        let brute = minute_by_minute(&mover, window, &profile, &mut pool);
+        let (found, brute) = searches(
+            hours,
+            (kind, &points, &stretches),
+            rate,
+            (&loads.0, &loads.1),
+            offset,
+            seven,
+            two,
+        );
         prop_assert_eq!(found, brute);
     }
 }

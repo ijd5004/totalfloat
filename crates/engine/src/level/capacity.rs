@@ -88,9 +88,17 @@ pub fn resource_limit(
 /// on a resource needs no room on it.
 pub(crate) const NONE: f64 = 1e-9;
 
+/// How far, as a share of a value, floating-point error can leave it below
+/// a half hundredth it is exactly: summing and spreading units loses a few
+/// units in the last place, which is far less than this.
+const SLIP: f64 = 1e-12;
+
 /// A value to hundredths, as limits and demand are compared (TF-043, item 12).
+/// A half hundredth rounds away from zero, and so does a value floating-point
+/// error left just short of one: 2.2 plus 5.805 sums to 8.004999999999999,
+/// and rounds to 8.01 as 8.005 does.
 pub(crate) fn rounded(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
+    (value * 100.0 * (1.0 + SLIP)).round() / 100.0
 }
 
 /// Whether `units` more, on top of `placed`, stay within `limit`, each
