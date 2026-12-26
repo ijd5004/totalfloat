@@ -932,27 +932,35 @@ impl Server {
         let mappings = Arc::clone(&self.mappings);
         let (session, projects) = Self::run(move || {
             let path = PathBuf::from(path);
-            let store = match crate::location::locate(&path) {
-                crate::location::Located::Store { path, at } => {
-                    let opened = crate::history::open(&path)?;
+            let (store, raw) = match crate::location::locate(&path) {
+                crate::location::Located::Store { path: file, at } => {
+                    let opened = crate::history::open(&file)?;
                     // A bare store keeps the branch checked out now, so the
                     // handle records there after a switch to another branch.
                     let (at, head) = match at {
                         Some(at) => {
-                            let head = crate::history::resolve_point(&opened, &path, Some(&at))?;
+                            let head = crate::history::resolve_point(&opened, &file, Some(&at))?;
                             (at, head)
                         }
                         None => crate::history::branch_head(&opened, None)?,
                     };
-                    Some(StorePoint {
-                        path,
+                    // The file at that changeset, whatever moves meanwhile.
+                    let changeset = opened
+                        .changeset(&head)
+                        .map_err(crate::history::store_error)?;
+                    let bytes = opened
+                        .blob(&changeset.snapshot)
+                        .map_err(crate::history::store_error)?;
+                    let raw = crate::error::read_xer_bytes(bytes, &file)?;
+                    let point = StorePoint {
+                        path: file,
                         at: Some(at),
                         head: head.to_string(),
-                    })
+                    };
+                    (Some(point), raw)
                 }
-                crate::location::Located::File(_) => None,
+                crate::location::Located::File(_) => (None, crate::location::read(&path)?),
             };
-            let raw = crate::location::read(&path)?;
             let bytes = raw.source().len();
             let loaded = Self::load(&mappings, raw);
             let projects = loaded
@@ -2181,7 +2189,8 @@ impl Server {
 
     #[tool(
         description = "Branches for what-ifs: create (at the head or `at` a point), switch, \
-        list or delete. Edits record on the checked-out branch. Example: {\"store\": \
+        list or delete. An open handle records on the branch it was opened at; after a \
+        switch, open the store again to edit the newly checked-out branch. Example: {\"store\": \
         \"/data/plant.tfdb\", \"action\": \"create\", \"name\": \"what-if/steel-late\"}."
     )]
     async fn history_branch(
