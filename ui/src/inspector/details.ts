@@ -4,7 +4,7 @@
 // `task_id` is the activity's. Resources and roles come from
 // `GET /api/1/assignments`, with their units.
 
-import type { Api, AssignmentsReport, Fields, QueryParams } from "../api";
+import { type Api, ApiError, type AssignmentsReport, type Fields, type QueryParams } from "../api";
 
 /**
  * A resource on the activity, or a role on it with no resource: a row of
@@ -163,7 +163,9 @@ export async function fetchDetails(
   of: { id: number; code: string },
   fields: Fields | null,
 ): Promise<Details | null> {
-  const [answer, held] = await Promise.all([api.query(detailsQuery(of.code, fields)), api.assignments(of.id)]);
+  // An activity gone from the server is not found by either.
+  const gone = (error: unknown) => (error instanceof ApiError && error.code === "no-such-activity" ? null : Promise.reject(error));
+  const [answer, held] = await Promise.all([api.query(detailsQuery(of.code, fields)), api.assignments(of.id).catch(gone)]);
   const row = answer.rows.find((r) => (r as Record<string, unknown>).id === of.id) as Record<string, unknown> | undefined;
-  return row ? detailsOf(row, fields, held.assignments) : null;
+  return row && held ? detailsOf(row, fields, held.assignments) : null;
 }

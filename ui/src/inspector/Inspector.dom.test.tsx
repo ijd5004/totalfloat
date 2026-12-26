@@ -13,7 +13,7 @@ import { Inspector, type InspectorEditing } from "./Inspector";
 
 afterEach(cleanup);
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** A1 → A2 (FS, driving) and A2 → A3 (SS +1 day); A1 → A3 (FF). */
 const LINKS: Links = {
@@ -83,14 +83,15 @@ function server() {
     }
     if (url.pathname.endsWith("/assignments")) {
       const id = Number(url.searchParams.get("id"));
-      const assignments =
-        id === 2
-          ? [
-              { id: 11, resource: "CREW-1", role: null, budgeted_units: 24, remaining_units: 16 },
-              { id: 12, resource: "CRANE", role: "PM", budgeted_units: 8, remaining_units: 8 },
-              { id: 13, resource: null, role: "PM", budgeted_units: 4, remaining_units: null },
-            ]
-          : [];
+      // Only A2 is on the server.
+      if (id !== 2) {
+        return Promise.resolve(json({ schema: "totalfloat.error/1", error: { code: "no-such-activity", message: `no activity has task_id ${id}`, hint: "" } }, 404));
+      }
+      const assignments = [
+        { id: 11, resource: "CREW-1", role: null, budgeted_units: 24, remaining_units: 16 },
+        { id: 12, resource: "CRANE", role: "PM", budgeted_units: 8, remaining_units: 8 },
+        { id: 13, resource: null, role: "PM", budgeted_units: 4, remaining_units: null },
+      ];
       return Promise.resolve(json({ schema: "totalfloat.assignments/1", activity: id, assignments }));
     }
     if (url.pathname.endsWith("/edit")) {
@@ -233,7 +234,7 @@ describe("the inspector", () => {
 
   it("says when the details didn't find the activity, rather than that it has none", async () => {
     const { api } = server();
-    // A1's query answers only A3 and A2.
+    // A1's query answers only A3 and A2, and its assignments aren't found.
     const { view } = viewOn(1);
     render(<Inspector api={api} view={view} links={LINKS} fields={FIELDS} edit={READ_ONLY} onClose={() => {}} />);
     await settle();
