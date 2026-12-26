@@ -1,84 +1,17 @@
 //! Tests for critical path drag, from `docs/rules/TF-046-critical-path-drag.md`.
 use super::*;
+use crate::tests::{at, calendar, edge};
 use std::collections::BTreeMap;
 use totalfloat_model::*;
 
-fn at(text: &str) -> DateTime {
-    text.parse().unwrap()
-}
-
-/// A calendar working `start` to `finish` minutes on `days` (0 is Monday).
-fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
-    Calendar {
-        id: CalendarId(id),
-        name: format!("Authored calendar {id}"),
-        kind: CalendarType::Global,
-        project: None,
-        base: None,
-        is_default: false,
-        hours_per_period: HoursPerPeriod::default(),
-        work_week: WorkWeek(std::array::from_fn(|i| {
-            if days.contains(&i) {
-                vec![
-                    WorkInterval::new(
-                        TimeOfDay::from_minutes(start).unwrap(),
-                        TimeOfDay::from_minutes(finish).unwrap(),
-                    )
-                    .unwrap(),
-                ]
-            } else {
-                vec![]
-            }
-        })),
-        exceptions: BTreeMap::new(),
-        source: None,
-    }
-}
-
 /// Activities 1, 2, … with these durations in minutes, on a calendar that
-/// works every minute, from Monday 2026-01-05 08:00. Calendar 2 works
-/// weekdays 08:00 to 16:00.
+/// works every minute, from Monday 2026-01-05 08:00, as the engine's other
+/// tests build them. Calendar 2 works weekdays 08:00 to 16:00.
 fn network(durations: &[i64]) -> Schedule {
-    let mut project = Project::new(ProjectId(1), "AUTHORED");
-    project.planned_start = Some(at("2026-01-05 08:00"));
-    project.data_date = project.planned_start;
-    project.default_calendar = Some(CalendarId(1));
-    let mut s = Schedule::new(project);
-    s.calendars
-        .insert(CalendarId(1), calendar(1, &[0, 1, 2, 3, 4, 5, 6], 0, 1440));
+    let mut s = crate::tests::network(durations);
     s.calendars
         .insert(CalendarId(2), calendar(2, &[0, 1, 2, 3, 4], 480, 960));
-    for (i, d) in durations.iter().enumerate() {
-        let id = ActivityId(u64::try_from(i).unwrap() + 1);
-        let mut a = Activity::new(
-            id,
-            ProjectId(1),
-            WbsId(1),
-            CalendarId(1),
-            format!("A{}", id.0),
-            "Authored task",
-        );
-        a.remaining_duration = Minutes(*d);
-        a.original_duration = Minutes(*d);
-        s.activities.insert(id, a);
-    }
     s
-}
-
-fn edge(s: &mut Schedule, id: u64, a: u64, b: u64, kind: RelationshipType, lag: i64) {
-    s.relationships.insert(
-        RelationshipId(id),
-        Relationship {
-            id: RelationshipId(id),
-            predecessor: ActivityId(a),
-            successor: ActivityId(b),
-            predecessor_project: s.project.id,
-            successor_project: s.project.id,
-            kind,
-            lag: Minutes(lag),
-            source: None,
-        },
-    );
 }
 
 fn drags(s: &Schedule) -> BTreeMap<u64, Option<i64>> {
@@ -151,6 +84,22 @@ fn drag_is_working_time_on_the_activitys_calendar() {
     }
     edge(&mut s, 1, 1, 2, RelationshipType::FinishToStart, 0);
     assert_eq!(drags(&s), BTreeMap::from([(1, Some(2400)), (2, Some(480))]));
+}
+
+#[test]
+fn drag_counts_only_working_time_on_the_activitys_calendar() {
+    // TF-046, item 2. A works Monday to Friday on calendar 2, and B, working
+    // every minute, runs beside it to Thursday 16:00; C follows both. Without
+    // A, C finishes a day earlier on the clock, Thursday 17:00 for Friday
+    // 17:00, which is A's 8 working hours on Friday.
+    let mut s = network(&[2400, 4800, 60]);
+    s.activities.get_mut(&ActivityId(1)).unwrap().calendar = CalendarId(2);
+    edge(&mut s, 1, 1, 3, RelationshipType::FinishToStart, 0);
+    edge(&mut s, 2, 2, 3, RelationshipType::FinishToStart, 0);
+    assert_eq!(
+        drags(&s),
+        BTreeMap::from([(1, Some(480)), (2, Some(0)), (3, Some(60))])
+    );
 }
 
 #[test]

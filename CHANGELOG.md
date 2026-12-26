@@ -4,7 +4,7 @@
 
 ### Added
 
-- `query --columns drag_hours` gives each activity's critical path drag: how many working hours the project would finish earlier without its remaining work. `explain --field total_float` gives it for an activity on the longest path, as `drag_hours` in JSON. The MCP `query` and `explain` tools give it too ([TF-046](docs/rules/TF-046-critical-path-drag.md)).
+- `query --columns drag_hours` gives each activity's critical path drag: what its remaining work adds to the project's finish, in working hours on its calendar. `explain --field total_float` gives it for an activity on the longest path, as `drag_hours` in JSON. The MCP `query` and `explain` tools give it too ([TF-046](docs/rules/TF-046-critical-path-drag.md)).
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).

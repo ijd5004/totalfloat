@@ -291,13 +291,19 @@ async fn query_gives_drag_when_asked() {
     assert!(!failed, "{doc}");
     let rows = doc["rows"].as_array().unwrap();
     assert!(!rows.is_empty(), "{doc}");
+    // Both activities are unfinished work on the longest path, so each has a
+    // number.
     for row in rows {
-        let drag = &row["drag_hours"];
         assert!(
-            drag.is_null() || drag.as_f64().is_some_and(|h| h >= 0.0),
+            row["drag_hours"].as_f64().is_some_and(|h| h >= 0.0),
             "{row}"
         );
     }
+    assert!(
+        rows.iter()
+            .any(|row| row["drag_hours"].as_f64().is_some_and(|h| h > 0.0)),
+        "{doc}"
+    );
     client.cancel().await.unwrap();
 }
 

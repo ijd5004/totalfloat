@@ -111,7 +111,7 @@
           "longest_path": { "type": ["boolean", "null"] },
           "float_path": { "type": ["integer", "null"] },
           "float_path_order": { "type": ["integer", "null"], "description": "The activity's place on its float path, counting from the earliest." },
-          "drag_hours": { "type": ["number", "null"], "description": "Critical path drag: the working hours on the activity's calendar that the project's finish would come earlier without its remaining work, never more than its remaining duration (TF-046). Zero off the longest path, null for finished work, level of effort and WBS summaries. Calculated only when asked for; not in `all`." },
+          "drag_hours": { "type": ["number", "null"], "description": "Critical path drag: what the activity's remaining work adds to the project's finish, in working hours on its calendar, never more than its remaining duration (TF-046). Zero off the longest path, null for finished work, level of effort and WBS summaries. Calculated only when asked for; not in `all`." },
           "link_type": { "enum": ["FS", "SS", "FF", "SF", null] },
           "link_lag_hours": { "type": ["number", "null"] },
           "depth": { "type": ["integer", "null"], "description": "Links from the target of --driving-path-to." },
