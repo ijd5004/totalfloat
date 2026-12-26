@@ -874,6 +874,7 @@ mod tests {
             leveling: None,
             total_float_hours: None,
             true_total_float_hours: None,
+            drag_hours: None,
             chains: vec![chain(100), chain(5), chain(2)],
             calendar_warnings: Vec::new(),
             resource_aware_float_hours: None,
