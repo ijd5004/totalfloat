@@ -144,9 +144,7 @@ fn explain_gives_drag_with_total_float_on_the_longest_path() {
     let file = plant("drag-explain");
     let human = ok(&["explain", text(&file), "A", "--field", "total_float"]);
     assert!(
-        human.contains(
-            "Drag 8 hours: without its remaining work the project would finish 8 working hours earlier (TF-046)."
-        ),
+        human.contains("Drag 8 working hours on this activity's calendar (TF-046)."),
         "{human}"
     );
     let json = ok(&[
