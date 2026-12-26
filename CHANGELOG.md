@@ -9,6 +9,7 @@
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
 - `totalfloat serve` with no file starts on a start screen: **Open a schedule…** shows an XER or MS Project XML file picked in the browser, and **Open the sample** shows a built-in schedule, both read-only. See [Starting without a file](docs/guide/serve.md#starting-without-a-file).
+- The start screen lists the last 10 files and stores `serve` opened, and opens one with a click: a file read-only, a history store taking changes. The list is kept in TotalFloat's data folder, or in `TOTALFLOAT_DATA_DIR`. See [Starting without a file](docs/guide/serve.md#starting-without-a-file).
 
 ### Fixed
 

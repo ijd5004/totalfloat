@@ -178,7 +178,7 @@ fn catch_up(app: &App) -> Result<bool, CliError> {
     let Ok(_turn) = app.writing.try_lock() else {
         return Ok(false);
     };
-    if let Some(view) = super::moved(&app.location, &app.current(), None)? {
+    if let Some(view) = super::moved(&app.location(), &app.current(), None)? {
         app.show(view);
     }
     Ok(true)

@@ -28,7 +28,11 @@ totalfloat serve
 
 With no file or store named, the app starts on a start screen. **Open a schedule…** picks a Primavera P6 `.xer` export, or a file saved from MS Project as XML, and shows it. **Open the sample** shows a small built-in schedule. Either is read-only: the page sends the file to the server on your computer, nothing is written to disk, and layouts and named filters can't be saved for it. To make changes, start a history with `totalfloat history init` and serve the store. A file that isn't a schedule is refused with the reason, and the start screen stays. A server started with a file or store named shows it straight away and opens nothing else.
 
-`GET /api/1/start` says whether the start screen is to be shown (`totalfloat.start/1`, [schema](../schemas/start-1.schema.json)). `POST /api/1/start/open?name=plant.xer`, with the file as the body, shows it, and `POST /api/1/start/sample` shows the sample; each answers the new summary. A file may be up to 512 MiB.
+**Opened lately** lists the last 10 files and stores `serve` was started with or opened from this list, latest first. A file opens read-only. A history store opens as `serve` opens it: its branch takes changes, and the app serves that store until it stops, as it serves a store named to `serve`. An entry whose file is gone is shown as not found and can't be opened. A portfolio isn't listed, nor is a file picked in the page, since the server never learns where it is.
+
+The list is `recent.json` in TotalFloat's data folder on your computer: `%APPDATA%\TotalFloat` on Windows, `~/Library/Application Support/TotalFloat` on macOS, and `$XDG_DATA_HOME/totalfloat` (by default `~/.local/share/totalfloat`) on Linux. Set `TOTALFLOAT_DATA_DIR` to use another folder. Delete the file to clear the list. A list that can't be read or written is skipped, and `serve` carries on.
+
+`GET /api/1/start` says whether the start screen is to be shown, and lists the schedules opened lately (`totalfloat.start/1`, [schema](../schemas/start-1.schema.json)). `POST /api/1/start/open?name=plant.xer`, with the file as the body, shows it, `POST /api/1/start/sample` shows the sample, and `POST /api/1/start/recent` with `{"location": …}` opens a location from the list; each answers the new summary. A location that isn't on the list is refused with `not-recent`. A file may be up to 512 MiB.
 
 An agent can open the same app for you: in Claude Desktop, ask it to show you the schedule, and its `open_app` tool opens your browser on it. That app stops when Claude Desktop closes. [Using TotalFloat from an agent](../agents.md#showing-the-schedule) has the details.
 
@@ -37,7 +41,7 @@ An agent can open the same app for you: in Claude Desktop, ask it to show you th
 - Only this computer can reach the server: it listens on `127.0.0.1`, which other machines can't connect to.
 - The link holds a secret made new each time `serve` starts. Opening it signs that browser in, and every request after needs that sign-in. Treat the link like a password, and stop the server when you're done: the link stops working with it.
 - Other web pages open in the same browser can't use the app. The server answers only requests addressed to `127.0.0.1` or `localhost` on its port, refuses changes sent from any other site, and gives other sites no access to its answers.
-- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served.
+- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served. The only other file `serve` writes is the list of schedules opened lately, in your own data folder.
 - Every change is recorded in the store's history under your name, the same way a change from the command line is. Nothing is deleted: a change you regret can be taken out with a revert, which is recorded too.
 
 ## Keys

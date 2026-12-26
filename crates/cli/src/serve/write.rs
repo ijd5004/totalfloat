@@ -234,11 +234,11 @@ async fn change_after(
     let task = tokio::spawn(async move {
         let _turn = app.writing.lock().await;
         let view = app.current();
-        let location = app.location.clone();
+        let location = app.location();
         // A portfolio's location is its file, not a schedule, and a start
-        // screen's app has none; their views never change, so there's
-        // nothing to follow.
-        let follows = app.portfolio.is_none() && app.start.is_none();
+        // screen's app has none until it opens one on disk; their views
+        // never change, so there's nothing to follow.
+        let follows = app.portfolio.is_none() && !location.as_os_str().is_empty();
         let done = tokio::task::spawn_blocking(move || {
             let (answer, after) = work(&view);
             if !follows {

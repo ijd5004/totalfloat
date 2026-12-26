@@ -3928,6 +3928,47 @@ tr.usage-over td,
   opacity: 0.5;
   cursor: default;
 }
+.start-recent h2 {
+  margin: 0 0 calc(var(--gap) / 2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.start-recent ul {
+  margin: 0 0 calc(var(--gap) * 2);
+  padding: 0;
+  list-style: none;
+}
+.start-recent button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.start-recent button:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+.start-recent button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.start-recent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.start-recent-where {
+  flex: none;
+  color: var(--muted);
+}
 .start-note {
   color: var(--muted);
 }

@@ -3,7 +3,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 
-import type { Api } from "../api";
+import type { Api, StartState } from "../api";
 import { StartScreen } from "./StartScreen";
 
 interface Props {
@@ -13,23 +13,24 @@ interface Props {
 }
 
 export function Start({ api, children }: Props) {
-  const [showing, setShowing] = useState<boolean | null>(null);
+  const [state, setState] = useState<StartState | null>(null);
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
     let live = true;
     api
       .start()
       .then((start) => {
-        if (live) setShowing(start.showing);
+        if (live) setState(start);
       })
       // A server that can't say shows the app, which reports what's wrong.
       .catch(() => {
-        if (live) setShowing(false);
+        if (live) setOpened(true);
       });
     return () => {
       live = false;
     };
   }, [api]);
-  if (showing === null) return null;
-  if (showing) return <StartScreen api={api} onOpened={() => setShowing(false)} />;
-  return <>{children}</>;
+  if (opened || state?.showing === false) return <>{children}</>;
+  if (state === null) return null;
+  return <StartScreen api={api} recent={state.recent} onOpened={() => setOpened(true)} />;
 }

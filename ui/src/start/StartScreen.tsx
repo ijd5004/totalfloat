@@ -1,19 +1,22 @@
 // The start screen, for `totalfloat serve` with no location: open an XER
-// or MS Project XML file picked here, or the built-in sample. Either is
-// shown read-only; the file is sent to the local server and nothing is
-// written to disk.
+// or MS Project XML file picked here, the built-in sample, or a schedule
+// `serve` opened lately. A picked file or the sample is shown read-only; the
+// file is sent to the local server and nothing is written to disk. A history
+// store from the list opens as `serve` opens it, taking changes.
 
 import { useRef, useState } from "react";
 
-import { type Api, failure } from "../api";
+import { type Api, type StartState, failure } from "../api";
 
 interface Props {
   api: Api;
+  /** The schedules `serve` opened lately, latest first. */
+  recent: StartState["recent"];
   /** Called once a schedule is open, to show it. */
   onOpened: () => void;
 }
 
-export function StartScreen({ api, onOpened }: Props) {
+export function StartScreen({ api, recent, onOpened }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ message: string; hint: string } | null>(null);
@@ -59,6 +62,28 @@ export function StartScreen({ api, onOpened }: Props) {
           event.currentTarget.value = "";
         }}
       />
+      {recent.length > 0 && (
+        <section className="start-recent" aria-labelledby="start-recent-heading">
+          <h2 id="start-recent-heading">Opened lately</h2>
+          <ul>
+            {recent.map((item) => (
+              <li key={item.location}>
+                <button
+                  type="button"
+                  disabled={busy !== null || !item.found}
+                  title={item.location}
+                  onClick={() => void open(item.name, () => api.openRecent(item.location))}
+                >
+                  <span className="start-recent-name">{item.name}</span>
+                  <span className="start-recent-where">
+                    {item.found ? (item.kind === "store" ? "history, takes changes" : "read-only") : "not found"}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="start-note">
         A Primavera P6 .xer export or a file saved from MS Project as XML. It's shown read-only. To make changes, start
         a history for it with <code>totalfloat history init</code> and serve that.

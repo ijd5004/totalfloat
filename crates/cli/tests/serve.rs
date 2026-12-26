@@ -66,6 +66,8 @@ fn exchange(port: u16, request: &str) -> (u16, String, Vec<u8>) {
 fn serve(location: &str) -> Served {
     let mut child = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
         .args(["serve", location])
+        // The list of schedules opened lately goes in a folder of the tests'.
+        .env("TOTALFLOAT_DATA_DIR", env!("CARGO_TARGET_TMPDIR"))
         // The app is a person's, whatever the environment says.
         .env("TOTALFLOAT_AUTHOR", "Pat")
         .env("TOTALFLOAT_AUTHOR_KIND", "agent")
@@ -522,8 +524,10 @@ fn rows_match_the_published_schema() {
 #[cfg(unix)]
 #[test]
 fn ctrl_c_stops_it_cleanly() {
+    let data = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
         .args(["serve", FIXTURE, "--port", "0"])
+        .env("TOTALFLOAT_DATA_DIR", data.path())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -548,6 +552,14 @@ fn ctrl_c_stops_it_cleanly() {
         rest.last().map(String::as_str),
         Some("Stopped."),
         "{rest:?}"
+    );
+    // The file served is remembered for the start screen, by its full path.
+    let recent: Vec<std::path::PathBuf> =
+        serde_json::from_slice(&std::fs::read(data.path().join("recent.json")).unwrap()).unwrap();
+    assert_eq!(
+        recent,
+        [std::path::absolute(FIXTURE).unwrap()],
+        "the list of schedules opened lately"
     );
 }
 
