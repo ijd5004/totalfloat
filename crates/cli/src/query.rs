@@ -1,7 +1,8 @@
 //! `totalfloat query`: find activities without reading the whole schedule.
 //!
 //! Values are the results stored in the file, except `--driving-path-to`, which
-//! needs the engine's driving links. Results are paged by default, so a large
+//! needs the engine's driving links, and `drag_hours`, which the engine
+//! calculates. Results are paged by default, so a large
 //! schedule never lands whole in an agent's context.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -17,11 +18,11 @@ mod earned;
 mod percent;
 
 use totalfloat_calendar::WorkCalendar;
-use totalfloat_engine::schedule_with_projects;
+use totalfloat_engine::{drag, schedule_with_projects};
 use totalfloat_model::{
     Activity, ActivityCode, ActivityId, ActivityStatus, ActivityType, Constraint, ConstraintType,
-    CriticalDefinition, DateTime, Minutes, Relationship, RelationshipType, Resource, Schedule,
-    UdfSubject, UdfTypeId, UdfValue, WbsId,
+    CriticalDefinition, DateTime, Minutes, ProjectId, Relationship, RelationshipType, Resource,
+    Schedule, UdfSubject, UdfTypeId, UdfValue, WbsId,
 };
 
 use crate::error::{CliError, exit, parse_date};
@@ -220,6 +221,8 @@ pub struct Query {
     #[arg(long, conflicts_with_all = ["usage", "csv", "xlsx"])]
     pub by_cost_account: bool,
     /// Columns to return, or `all`. On the command line, separate them with commas.
+    /// `drag_hours`, each activity's critical path drag, is calculated only when
+    /// named, and `all` leaves it out.
     #[arg(long, value_delimiter = ',')]
     pub columns: Vec<String>,
     /// Rows to return. Zero gives just the count. MCP caps this at 200.
@@ -534,6 +537,11 @@ const BASELINE_COLUMNS: [&str; 6] = [
     "finish_variance_hours",
     "duration_variance_hours",
 ];
+
+/// Columns the engine calculates when they're asked for, left out of `all`:
+/// `drag_hours`, each activity's critical path drag in working hours on its
+/// calendar (docs/rules/TF-046-critical-path-drag.md).
+const CALCULATED_COLUMNS: [&str; 1] = ["drag_hours"];
 
 /// Values an error names before saying how many more there are.
 const MAX_HINTED: usize = 30;
@@ -1602,13 +1610,17 @@ fn columns(query: &Query) -> Result<Vec<String>, CliError> {
                 "give --baseline FILE, or baseline over MCP",
             ));
         }
-        if !COLUMNS.contains(&name.as_str()) && !BASELINE_COLUMNS.contains(&name.as_str()) {
+        if ![&COLUMNS[..], &BASELINE_COLUMNS, &CALCULATED_COLUMNS]
+            .iter()
+            .any(|list| list.contains(&name.as_str()))
+        {
             return Err(CliError::new(
                 "no-such-column",
                 format!("there's no column {name}"),
                 format!(
-                    "columns: {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline also {}",
+                    "columns: {}, {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline also {}",
                     COLUMNS.join(", "),
+                    CALCULATED_COLUMNS.join(", "),
                     BASELINE_COLUMNS.join(", ")
                 ),
             ));
@@ -1847,11 +1859,16 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
     };
     let earning = names.iter().any(|n| earned::COLUMNS.contains(&n.as_str()));
     let baseline = baseline(query, (schedules, &selected), earning)?;
+    let drags = if names.iter().any(|n| n == "drag_hours") {
+        drags(schedules, &found, loaded)?
+    } else {
+        Drags::new()
+    };
     let (rows, earned_value_total) = rows(
         &names,
         &found,
         query,
-        (&resources, baseline.as_ref()),
+        (&resources, baseline.as_ref(), &drags),
         &every,
     );
     Ok(Report {
@@ -1869,12 +1886,37 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
     })
 }
 
+/// Each activity's critical path drag, by project and activity.
+type Drags = BTreeMap<(ProjectId, ActivityId), Option<Minutes>>;
+
+/// The drag of every activity in the projects `found` comes from
+/// (docs/rules/TF-046-critical-path-drag.md).
+fn drags(all: &[Schedule], found: &[Found<'_>], loaded: &Loaded) -> Result<Drags, CliError> {
+    let mut projects: BTreeMap<ProjectId, &Schedule> = BTreeMap::new();
+    for f in found {
+        projects.entry(f.schedule.project.id).or_insert(f.schedule);
+    }
+    let mut drags = Drags::new();
+    for (project, schedule) in projects {
+        loaded.refuse_incomplete(schedule)?;
+        let each = drag(schedule, &schedule.project.options, all).map_err(|e| {
+            CliError::new(
+                "schedule-refused",
+                format!("project {}: {e}", project.0),
+                "drag needs a schedule the engine can calculate; leave the drag_hours column out",
+            )
+        })?;
+        drags.extend(each.into_iter().map(|(id, d)| ((project, id), d)));
+    }
+    Ok(drags)
+}
+
 /// The page of rows, and earned value over every match if a column asks for it.
 fn rows(
     names: &[String],
     found: &[Found<'_>],
     query: &Query,
-    (resources, baseline): (&Assigned<'_>, Option<&Baseline>),
+    (resources, baseline, drags): (&Assigned<'_>, Option<&Baseline>, &Drags),
     every: &[&Schedule],
 ) -> (Vec<Map<String, Value>>, Option<earned::Total>) {
     let asks = |columns: &[&str]| names.iter().any(|n| columns.contains(&n.as_str()));
@@ -1949,6 +1991,11 @@ fn rows(
                         _ if percent::COLUMNS.contains(&name.as_str()) => {
                             percent::cell(name, f.activity, totals.get(&f.activity.id))
                         }
+                        _ if name == "drag_hours" => drags
+                            .get(&(f.schedule.project.id, f.activity.id))
+                            .copied()
+                            .flatten()
+                            .map_or(Value::Null, hours),
                         _ => cell(f, name, resources),
                     };
                     (name.clone(), value)

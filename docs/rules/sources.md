@@ -166,6 +166,22 @@ U.S. Department of Defense. *Earned Value Management System Interpretation Guide
 | `baselines` | §3.3 Guideline 8, pp. 23–25; §6.2 Guideline 29, pp. 67–69 | Sets up the time-phased performance measurement baseline and keeps it reconciled under change control. |
 | `relationships`, `float` | §3.1 Guideline 6, pp. 18–21 | The schedule should be a networked integrated master schedule that shows the sequence and interdependencies of the work and yields critical and driving paths. |
 
+### Reference works
+
+<a id="wikipedia-drag"></a>
+#### Wikipedia, Critical path drag
+
+Wikipedia contributors. "Critical path drag." *Wikipedia, The Free Encyclopedia*. Revision 1383496446, last edited 3 November 2026. <https://en.wikipedia.org/wiki/Critical_path_drag>
+
+- **Access:** free. The text is licensed under CC BY-SA 4.0; we cite it and write our rule in our own words. Checked 2026-12-25.
+- **What it is:** an encyclopedia article on the drag metric that Stephen Devaux introduced in *Total Project Control* (Wiley, 1999), which it cites. We haven't read the book; the article is the source we read. Devaux's article "The Drag Efficient" (*Defense AT&L*, January–February 2012), also cited there, couldn't be fetched when this entry was written.
+
+| Capability | Where | Summary |
+|---|---|---|
+| `float` | Definition; Computing drag | Drag is how much time an activity on the critical path adds to the project's duration: the most it could be shortened before another path sets the finish or its duration reaches zero. With finish-to-start links alone, it is the activity's remaining duration when nothing runs beside it, and otherwise the lesser of that and the least total float of the work running beside it. Activities off the critical path have float, so they add nothing to the duration. |
+| `relationships`, `float` | Computing drag | With start-to-start, finish-to-finish and start-to-finish links and lags, the article says working drag out gets complicated, and gives a quick rule for an activity with start-to-start successors. |
+| `float` | Drag cost | Drag cost is drag times the cost of each unit of project time. |
+
 ### Papers
 
 <a id="kelley-walker-1959"></a>
@@ -568,3 +584,4 @@ MPXJ, a Java library that reads and writes project files. Repository: <https://g
 | [wiest-1963](#wiest-1963) |  |  |  | ✓ |  |  |  |  |  | ✓ |
 | [harris-pack-1989](#harris-pack-1989) |  |  |  |  |  |  |  |  |  | ✓ |
 | [neumann-schwindt-zimmermann-2003-preview](#neumann-schwindt-zimmermann-2003-preview) |  |  |  |  |  |  |  |  |  | ✓ |
+| [wikipedia-drag](#wikipedia-drag) | ✓ |  |  | ✓ |  |  |  |  |  |  |

@@ -25,6 +25,8 @@ A chain stops at a link to another project ([TF-030](../rules/TF-030-links-to-ot
 
 Where a calendar gap leaves time that total float doesn't count ([TF-032](../rules/TF-032-float-across-calendar-gaps.md)), `total_float` gives the true value as well, and `check` lists those activities.
 
+For an unfinished activity on the longest path, `total_float` also gives its critical path drag, such as `Drag 8 hours: without its remaining work the project would finish 8 working hours earlier (TF-046).` With `--json` it's `drag_hours` ([TF-046](../rules/TF-046-critical-path-drag.md)).
+
 With `--level`, or `--level time-limited`, `explain` calculates and levels the projects as `schedule --level` does (with `--project`, only that project is opened), and explains the activity's leveled start and leveled finish, and its leveled late start and finish ([TF-043](../rules/TF-043-resource-leveling.md), items 18, 23 and 27), and gives its resource-aware float and whether it's on the resource critical path ([Level resources](leveling.md#resource-aware-float-and-the-resource-critical-path)). `--field leveled_start`, `leveled_finish`, `leveled_late_start` or `leveled_late_finish` explains one of them. A start leveling delayed names the resource that had no room, the first day it had none, the work using it that day, and the work that handed the resource on to it, whose leveled finish the chain then follows (TF-043, item 27):
 
 ```sh

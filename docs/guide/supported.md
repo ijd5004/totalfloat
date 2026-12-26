@@ -51,6 +51,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 - Total float (start, finish or smallest) and free float.
 - Critical by a total-float threshold or by the longest path, with driving relationships.
 - Multiple float paths, numbered by total or free float.
+- Critical path drag for each activity on the longest path (`query --columns drag_hours`, and `explain --field total_float`, [TF-046](../rules/TF-046-critical-path-drag.md)).
 - Tracing logic: predecessors, successors, the driving path to an activity, and [why a date is what it is](explain.md).
 
 ## Resources and costs

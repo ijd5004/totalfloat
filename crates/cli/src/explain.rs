@@ -8,7 +8,7 @@ use clap::ValueEnum;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, ScheduleResult,
+    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, ScheduleResult, drag_of,
     explain_with_results, schedule_with_projects,
 };
 use totalfloat_model::{
@@ -84,6 +84,12 @@ pub struct Report {
     /// (TF-032).
     #[serde(skip_serializing_if = "Option::is_none")]
     true_total_float_hours: Option<f64>,
+    /// For `total_float`, an unfinished activity on the longest path: its
+    /// critical path drag, how many working hours on its calendar the
+    /// project's finish would come earlier without its remaining work
+    /// (docs/rules/TF-046-critical-path-drag.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drag_hours: Option<f64>,
     /// One chain, or for total float one for each date it compares, and for
     /// `leveled` one each for the leveled start, the leveled finish, the
     /// leveled late start and the leveled late finish.
@@ -559,6 +565,21 @@ fn human(report: &Report, explanations: &[Explanation]) -> String {
         };
         let _ = writeln!(out, "{float}; {path}; {critical}");
     }
+    if let Some(hours) = report.drag_hours {
+        let _ = if hours > 0.0 {
+            writeln!(
+                out,
+                "Drag {} hours: without its remaining work the project would finish {} working hours earlier (TF-046).",
+                rounded(hours),
+                rounded(hours)
+            )
+        } else {
+            writeln!(
+                out,
+                "Drag 0 hours: without its remaining work the project would finish no earlier (TF-046)."
+            )
+        };
+    }
     if let Some(hours) = report.true_total_float_hours {
         let _ = writeln!(
             out,
@@ -590,6 +611,27 @@ fn field_for(field: Option<Field>, leveling: Leveling) -> Result<Field, CliError
 }
 
 /// `schedule` calculated with the other projects loaded, without leveling.
+/// For total float, on the longest path: the activity's critical path drag
+/// (docs/rules/TF-046-critical-path-drag.md).
+fn drag_for(
+    field: Field,
+    calculated: Option<&totalfloat_engine::ActivityResult>,
+    (schedule, schedules): (&Schedule, &[Schedule]),
+    activity: ActivityId,
+) -> Result<Option<Minutes>, CliError> {
+    let on_path = calculated.is_some_and(|a| a.values.on_longest_path == Some(true));
+    if field != Field::TotalFloat || !on_path {
+        return Ok(None);
+    }
+    drag_of(schedule, &schedule.project.options, schedules, activity).map_err(|e| {
+        CliError::new(
+            "schedule-refused",
+            format!("project {}: {e}", schedule.project.id.0),
+            "drag needs every calculation with an activity's work taken away to succeed",
+        )
+    })
+}
+
 fn plain(
     loaded: &Loaded,
     schedule: &Schedule,
@@ -703,6 +745,7 @@ pub fn report_on(
         .unwrap_or_default();
     let (resource_aware_float_hours, on_resource_critical_path, leveled_critical) =
         leveled_facts(calculated.filter(|_| field.is_leveled()));
+    let drag = drag_for(field, calculated, (schedule, schedules), target.id)?;
     let report = Report {
         resource_aware_float_hours,
         on_resource_critical_path,
@@ -722,6 +765,7 @@ pub fn report_on(
         leveling: crate::schedule::leveling_name(leveling),
         total_float_hours: hours(total_float),
         true_total_float_hours: hours(calculated.and_then(|a| a.true_total_float)),
+        drag_hours: hours(drag),
         chains: explanations
             .iter()
             .zip(&fields)
