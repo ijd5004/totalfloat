@@ -279,3 +279,34 @@ fn task_codes(raw: &RawXer) -> BTreeMap<&str, &str> {
     }
     codes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::reason;
+
+    /// A lag is read to the nearest minute (TF-012 item 4), so the reason one
+    /// wasn't read names the limit it passed.
+    #[test]
+    fn a_lag_that_isn_t_read_says_why() {
+        let too_precise = format!("0.{}1", "0".repeat(38));
+        assert_eq!(
+            reason("lag_hr_cnt", Some(&too_precise)),
+            format!(
+                "lag_hr_cnt is `0.{}…` hours, which has more than 38 decimal places",
+                "0".repeat(38)
+            )
+        );
+        assert_eq!(
+            reason("lag_hr_cnt", Some("99999999999999999999.004")),
+            "lag_hr_cnt is `99999999999999999999.004` hours, which is too large"
+        );
+        assert_eq!(
+            reason("target_drtn_hr_cnt", Some("0.01")),
+            "target_drtn_hr_cnt is `0.01` hours, which isn't a whole number of minutes"
+        );
+        assert_eq!(
+            reason("lag_hr_cnt", Some("8h")),
+            "lag_hr_cnt is `8h`, which isn't a number of hours"
+        );
+    }
+}

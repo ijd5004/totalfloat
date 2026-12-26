@@ -39,14 +39,20 @@ fn export_precision_recognition_is_exact_at_the_tokens_scale() {
     }
 }
 
+/// TF-012 items 4 and 7: an empty lag is zero, a fraction of a minute is the
+/// nearest minute, and a lag that isn't a number of hours, or has more than
+/// 38 decimal places, or is too large, leaves its relationship out.
 #[test]
 fn empty_relationship_lag_is_zero_but_malformed_lag_is_omitted() {
-    for (token, accepted) in [
-        ("", true),
-        ("0.016667", true),
-        ("bad", false),
-        (" ", false),
-        ("0.01", false),
+    let too_precise = format!("0.{}1", "0".repeat(38));
+    for (token, lag) in [
+        ("", Some(0)),
+        ("0.016667", Some(1)),
+        ("0.01", Some(1)),
+        ("bad", None),
+        (" ", None),
+        (too_precise.as_str(), None),
+        ("99999999999999999999.004", None),
     ] {
         let mut raw = fixture();
         let t = raw.table_index("TASKPRED").unwrap();
@@ -56,17 +62,57 @@ fn empty_relationship_lag_is_zero_but_malformed_lag_is_omitted() {
         assert_eq!(
             schedules[0]
                 .relationships
-                .contains_key(&m::RelationshipId(1001)),
-            accepted,
+                .get(&m::RelationshipId(1001))
+                .map(|r| r.lag.get()),
+            lag,
             "{token}"
         );
-        if token.is_empty() {
-            assert_eq!(
-                schedules[0].relationships[&m::RelationshipId(1001)].lag,
-                m::Minutes::ZERO
-            );
-            assert!(!report.omitted.contains(&RowRef { table: t, row: 0 }));
-        }
+        let row = RowRef { table: t, row: 0 };
+        assert_eq!(report.omitted.contains(&row), lag.is_none(), "{token}");
+        assert_eq!(
+            report.rounded_lags.contains_key(&row),
+            token == "0.01",
+            "{token}"
+        );
+    }
+}
+
+/// TF-012 item 4: each lag that is a fraction of a minute is read as the
+/// nearest minute, half a minute away from zero, with a warning that names
+/// its row and no values.
+#[test]
+fn a_fraction_of_a_minute_is_read_as_the_nearest_minute_with_a_warning() {
+    let raw = raw::read(include_bytes!("../../../../fixtures/xer/sub-minute-lags.xer").as_slice())
+        .unwrap();
+    let (schedules, report) = to_model(&raw);
+    let lags: Vec<(u64, i64)> = schedules[0]
+        .relationships
+        .values()
+        .map(|r| (r.id.0, r.lag.get()))
+        .collect();
+    assert_eq!(lags, [(1, 60), (2, 158), (3, 149), (4, -149)]);
+    assert!(report.omitted.is_empty());
+    let table = raw.table_index("TASKPRED").unwrap();
+    let rounded: Vec<(usize, i64)> = report
+        .rounded_lags
+        .iter()
+        .map(|(row, minutes)| {
+            assert_eq!(row.table, table);
+            (row.row, minutes.get())
+        })
+        .collect();
+    assert_eq!(rounded, [(1, 158), (2, 149), (3, -149)]);
+    assert_eq!(report.counts[&DiagnosticKind::RoundedValue], 3);
+    let warnings: Vec<&Diagnostic> = report
+        .details
+        .iter()
+        .filter(|d| d.kind == DiagnosticKind::RoundedValue)
+        .collect();
+    assert_eq!(warnings.len(), 3);
+    for (warning, row) in warnings.iter().zip(1..) {
+        assert_eq!(warning.source, Some(RowRef { table, row }));
+        assert_eq!(warning.field, "lag_hr_cnt");
+        assert!(!warning.message.contains("2.64"), "{}", warning.message);
     }
 }
 

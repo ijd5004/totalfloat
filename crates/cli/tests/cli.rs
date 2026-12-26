@@ -3709,7 +3709,7 @@ const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
 
 /// The refusal TF-012 item 7 gives for the fixture's three unreadable lags.
 const UNREADABLE_LAGS_REFUSAL: &str = "project 1 lost 0 tasks and 3 relationships in mapping, so it isn't the network its stored results came from:
-  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes
+  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `99999999999999999999.004` hours, which is too large
   TASKPRED row 3: relationship 3 from A3 to A4 was left out: lag_hr_cnt is `1,5`, which isn't a number of hours
   TASKPRED row 4: relationship 4 from A4 to A5 was left out: lag_hr_cnt is `8h`, which isn't a number of hours";
 
@@ -3765,6 +3765,80 @@ fn an_edit_keeps_the_refusal_and_its_rows() {
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["error"]["code"], "incomplete-network", "{stdout}");
     assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+}
+
+const SUB_MINUTE_LAGS: &str = "../../fixtures/xer/sub-minute-lags.xer";
+
+/// TF-012 item 4: lags of 2.64, 2.475 and -2.475 hours are read as 158, 149
+/// and -149 minutes, with a warning for each naming the relationship, the
+/// value as written and the minutes used, and the project is calculated.
+#[test]
+fn a_lag_that_is_a_fraction_of_a_minute_is_read_as_the_nearest_minute() {
+    let (code, stdout, _) = run(&["schedule", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let read_as = |row: u32, from: &str, to: &str, lag: &str, minutes: i32| {
+        format!(
+            "TASKPRED row {row}: relationship {row} from {from} to {to}: lag_hr_cnt is `{lag}` hours, which isn't a whole number of minutes, so it's read as {minutes} minutes"
+        )
+    };
+    assert_eq!(
+        doc["rounded_lags"],
+        serde_json::json!([
+            read_as(2, "A2", "A3", "2.64", 158),
+            read_as(3, "A3", "A4", "2.475", 149),
+            read_as(4, "A4", "A5", "-2.475", -149),
+        ])
+    );
+    assert_eq!(doc["rounded_lags_total"], 3);
+    // Each lag counts on its predecessor's calendar: A2 and A3 work 08:00 to
+    // midnight every day, A4 08:00 to 17:00 on weekdays with lunch at 12:00.
+    let early_start = |code: &str| {
+        let activity = doc["projects"][0]["changes"]["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["code"] == code)
+            .unwrap();
+        let field = activity["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == "early_start")
+            .unwrap();
+        field["to"].as_str().unwrap().to_owned()
+    };
+    // A2 finishes 2026-01-13 17:00; 158 minutes later.
+    assert_eq!(early_start("A3"), "2026-01-13 19:38");
+    // A3 finishes 2026-01-14 11:38; 149 minutes later.
+    assert_eq!(early_start("A4"), "2026-01-14 14:07");
+    // A4 finishes 2026-01-15 14:07; 149 working minutes earlier.
+    assert_eq!(early_start("A5"), "2026-01-15 10:38");
+    let (_, human, _) = run(&["schedule", SUB_MINUTE_LAGS]);
+    assert!(
+        human.contains(&format!("warning: {}", read_as(2, "A2", "A3", "2.64", 158))),
+        "{human}"
+    );
+}
+
+/// TF-012 items 4 and 6: a file written from one with rounded lags keeps
+/// each lag as written, since no edit changed it.
+#[test]
+fn a_rounded_lag_keeps_its_spelling_in_a_written_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.xer");
+    let (code, stdout, _) = run(&[
+        "schedule",
+        SUB_MINUTE_LAGS,
+        "-o",
+        out.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let written = std::fs::read_to_string(&out).unwrap();
+    for lag in ["\tPR_FS\t2.64\t", "\tPR_FS\t2.475\t", "\tPR_FS\t-2.475\t"] {
+        assert!(written.contains(lag), "{lag:?} in {written}");
+    }
 }
 
 /// The refusal names each value however many other warnings the file has:
