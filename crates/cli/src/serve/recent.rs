@@ -90,7 +90,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("recent.json");
         std::fs::write(&file, "not json").unwrap();
-        assert!(read(&file).is_empty());
+        assert_eq!(read(&file), Vec::<PathBuf>::new());
         remember(&file, &folder.path().join("plant.tfdb")).unwrap();
         assert_eq!(read(&file), [folder.path().join("plant.tfdb")]);
     }

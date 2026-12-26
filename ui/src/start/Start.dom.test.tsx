@@ -115,8 +115,8 @@ describe("the start screen", () => {
       "plan.xerread-only",
     ]);
     expect(entries.map((b) => b.disabled)).toEqual([false, true, false]);
-    expect(entries[0].title).toBe("/work/plant.tfdb");
-    fireEvent.click(entries[0]);
+    const store = screen.getByTitle("/work/plant.tfdb");
+    fireEvent.click(store);
     await screen.findByText("the app");
     const sent = asked.find((a) => a.url === "/api/1/start/recent");
     expect(sent?.method).toBe("POST");
