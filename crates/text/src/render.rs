@@ -451,7 +451,7 @@ fn role_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
         } else {
             notes.add(
                 "role-short-name-repeated",
-                "roles that share a short name with another; the text writes the first, and names it in their place",
+                "roles that share a short name with another; the text writes the first and names it in their place, and a changed line that names it is refused, as edits can't tell the two apart",
                 &role.short_name,
             );
         }
@@ -523,7 +523,7 @@ fn resource_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
         } else {
             notes.add(
                 "resource-short-name-repeated",
-                "resources that share a short name with another; the text writes the first, and assigns it in their place",
+                "resources that share a short name with another; the text writes the first and assigns it in their place, and a changed line that names it is refused, as edits can't tell the two apart",
                 &resource.short_name,
             );
         }
