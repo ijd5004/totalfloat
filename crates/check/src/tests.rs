@@ -293,6 +293,42 @@ fn the_critical_path_test_moves_the_project_s_own_finish() {
     assert_eq!(result.outcome, Outcome::Pass, "{result:?}");
 }
 
+/// The case where check 12 answers differently since it runs the forward
+/// pass alone. A1 is the first activity on the longest path; its successor
+/// A2 must finish on or before a date in year 1. As the file is, every pass
+/// succeeds. Delayed 600 days, A1's late start falls before year 1, the
+/// earliest date the engine works with, so the backward pass fails, while
+/// the forward pass, which gives the network finish, still succeeds. The
+/// check used to calculate the delayed schedule whole and said `n/a` ("the
+/// delayed schedule can't be calculated"). Now it passes: the finish moves.
+#[test]
+fn the_critical_path_test_needs_only_the_delayed_forward_pass() {
+    use totalfloat_engine::{network_finish_reusing, schedule};
+
+    let mut s = chain(5);
+    activity(&mut s, 2).primary_constraint = Some(Constraint {
+        kind: ConstraintType::FinishOnOrBefore,
+        date: Some(at("0001-03-30 16:00")),
+    });
+    let options = s.project.options.clone();
+    assert!(schedule(&s, &options).is_ok(), "as the file is");
+    let mut delayed = s.clone();
+    let a1 = activity(&mut delayed, 1);
+    a1.remaining_duration = Minutes(a1.remaining_duration.get() + 600 * DAY);
+    assert!(
+        schedule(&delayed, &options).is_err(),
+        "delayed, calculated whole"
+    );
+    let finish = network_finish_reusing(&delayed, &options, &[], None).unwrap();
+    assert!(finish.is_some(), "delayed, the forward pass alone");
+    let result = check(&s, "dcma-12-critical-path-test");
+    assert_eq!(result.outcome, Outcome::Pass, "{result:?}");
+    assert!(
+        result.measure.starts_with("A1 delayed 600 days"),
+        "{result:?}"
+    );
+}
+
 #[test]
 fn the_critical_path_test_needs_a_calculable_schedule() {
     let mut s = chain(5);
