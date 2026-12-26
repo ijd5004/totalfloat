@@ -64,6 +64,7 @@ impl App {
     fn show(&self, view: View) -> Arc<View> {
         let view = Arc::new(view);
         assess_aside(&view);
+        encode_aside(&view);
         match self.view.write() {
             Ok(mut shown) => *shown = Arc::clone(&view),
             Err(poisoned) => *poisoned.into_inner() = Arc::clone(&view),
@@ -93,6 +94,23 @@ fn assess_aside(view: &Arc<View>) {
         .name("assess-held".to_owned())
         .spawn(move || view.assess_held());
     // Without the thread, the first preview assesses it instead.
+    drop(spawned);
+}
+
+/// Encodes a newly shown view's rows, links and WBS on a thread of their own,
+/// while the answer to the change that showed it is on its way: the page
+/// fetches them as soon as it reads that answer. A request that comes sooner
+/// waits for this one encoding rather than making its own.
+fn encode_aside(view: &Arc<View>) {
+    let view = Arc::clone(view);
+    let spawned = std::thread::Builder::new()
+        .name("encode-shown".to_owned())
+        .spawn(move || {
+            view.rows();
+            view.links();
+            view.wbs();
+        });
+    // Without the thread, the page's requests encode them instead.
     drop(spawned);
 }
 
