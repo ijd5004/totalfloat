@@ -209,7 +209,11 @@ impl View {
     /// read-only, with no folder or history.
     pub fn opened(name: String, raw: RawXer) -> View {
         let stored = std::sync::Arc::new(raw.clone());
-        View::new(name.clone(), Source::Opened { name, stored }, (raw, None))
+        View::new(
+            name.clone(),
+            Source::Opened { name, stored },
+            (Loaded::new(raw), None),
+        )
     }
 
     /// The view of `at` in the store at `path`, or its checked-out branch.
