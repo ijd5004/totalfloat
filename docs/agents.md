@@ -71,7 +71,7 @@ To update, run the same `agy plugin install` command again. To remove it, run `a
 
 ### T3 Code
 
-T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. You can also add it to T3 Code's settings file, `~/.t3/userdata/settings.json` by default, under `mcpServers`:
+These steps haven't been tested in T3 Code yet. T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. You can also add it to T3 Code's settings file, `~/.t3/userdata/settings.json` by default, under `mcpServers`:
 
 ```json
 {
