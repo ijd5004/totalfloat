@@ -10,11 +10,12 @@
 mod network;
 
 use totalfloat_engine::{
-    Calculated, EngineError, ScheduleResult, schedule_open_together, schedule_reusing,
+    Calculated, EngineError, ScheduleResult, network_finish_reusing, schedule_open_together,
+    schedule_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, Constraint, ConstraintType,
-    CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar, Minutes,
+    CriticalDefinition, DateTime, FloatPathMode, FloatType, LagCalendar, Leveling, Minutes,
     OutOfSequenceMode, Relationship, RelationshipId, RelationshipType, Schedule, ScheduleOptions,
     WbsId,
 };
@@ -395,6 +396,108 @@ fn reusing_a_calculation_gives_the_full_result_for_every_edit() {
     assert!(skipped < 20, "{skipped} variants refused");
 }
 
+/// The network finish from the forward pass alone is the full calculation's,
+/// with or without a calculation to take from, wherever the full one
+/// succeeds; where the forward pass fails, so does the full calculation.
+#[test]
+fn the_forward_pass_alone_gives_the_full_calculation_s_network_finish() {
+    let (mut cases, mut later_failed) = (0, 0);
+    for seed in 0..12 {
+        let base = varied(seed);
+        for (variant, options) in variants(&base).iter().enumerate() {
+            let mut s = base.clone();
+            s.project.options = options.clone();
+            let Ok(before) = schedule_reusing(&s, options, (&[], None), None) else {
+                continue;
+            };
+            let mut random = Random(seed * 100 + u64::try_from(variant).unwrap());
+            for (case, edit) in EDITS {
+                let mut after = s.clone();
+                edit(&mut after, &mut random);
+                let options = if *case == "options" {
+                    &after.project.options
+                } else {
+                    options
+                };
+                let full = schedule_open_together(&after, options, &[], None);
+                for previous in [Some(&before), None] {
+                    let alone = network_finish_reusing(&after, options, &[], previous);
+                    match (&alone, &full) {
+                        (Ok(finish), Ok(full)) => {
+                            assert_eq!(*finish, full.project.network_finish, "{case}");
+                        }
+                        (Ok(_), Err(_)) => later_failed += 1,
+                        (Err(_), Err(_)) => {}
+                        (Err(e), Ok(_)) => panic!("{case}: only the forward pass failed: {e}"),
+                    }
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert!(cases > 2_000, "{cases} cases");
+    eprintln!("{cases} cases, {later_failed} where a pass after the forward pass failed");
+}
+
+/// Whether the forward pass alone gives `s` the full calculation's network
+/// finish, with and without a calculation to take from: the same finish
+/// where both succeed, and a failure of the forward pass only where the full
+/// calculation fails too. True when the full calculation succeeds.
+fn forward_pass_agrees(
+    s: &Schedule,
+    options: &ScheduleOptions,
+    projects: &[Schedule],
+    what: &str,
+) -> bool {
+    let full = schedule_open_together(s, options, projects, None);
+    let before = schedule_reusing(s, options, (projects, None), None).ok();
+    for previous in [None, before.as_ref()] {
+        match (
+            network_finish_reusing(s, options, projects, previous),
+            &full,
+        ) {
+            (Ok(finish), Ok(full)) => assert_eq!(finish, full.project.network_finish, "{what}"),
+            (Err(e), Ok(_)) => panic!("{what}: only the forward pass failed: {e}"),
+            _ => {}
+        }
+    }
+    full.is_ok()
+}
+
+/// The forward pass alone gives the network finish of a project fed by
+/// another, of leveled schedules, of a schedule with no activities, and of
+/// one of spans only.
+#[test]
+fn the_forward_pass_alone_gives_the_network_finish_of_linked_leveled_empty_and_span_schedules() {
+    let (s, projects) = fed_by_another_project();
+    assert!(forward_pass_agrees(
+        &s,
+        &s.project.options,
+        &projects,
+        "fed by another project"
+    ));
+    for leveling in [Leveling::ResourceLimited, Leveling::TimeLimited] {
+        let mut s = varied(3);
+        s.project.options.leveling = leveling;
+        let options = s.project.options.clone();
+        assert!(forward_pass_agrees(
+            &s,
+            &options,
+            &[],
+            &format!("{leveling:?}")
+        ));
+    }
+    let mut empty = network::generate(10, 5);
+    empty.activities.clear();
+    empty.relationships.clear();
+    forward_pass_agrees(&empty, &empty.project.options, &[], "no activities");
+    let mut spans = network::generate(10, 6);
+    for a in spans.activities.values_mut() {
+        a.activity_type = ActivityType::LevelOfEffort;
+    }
+    forward_pass_agrees(&spans, &spans.project.options, &[], "spans only");
+}
+
 #[test]
 fn a_local_edit_works_out_only_what_it_reaches() {
     // Lengthening an activity by less than its free float moves its own
@@ -419,8 +522,9 @@ fn a_local_edit_works_out_only_what_it_reaches() {
     assert!(worked < 20, "{worked} worked out");
 }
 
-#[test]
-fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
+/// A project of 60 activities, one of which follows an activity of a second
+/// project of 10; and both projects, as a file holds them.
+fn fed_by_another_project() -> (Schedule, [Schedule; 2]) {
     let mut s = network::generate(60, 3);
     let mut other = network::generate(10, 4);
     other.project.id = totalfloat_model::ProjectId(2);
@@ -452,6 +556,12 @@ fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
         },
     );
     let projects = [s.clone(), other];
+    (s, projects)
+}
+
+#[test]
+fn nothing_is_kept_of_a_calculation_fed_by_another_project() {
+    let (s, projects) = fed_by_another_project();
     let options = s.project.options.clone();
     let calculated = schedule_reusing(&s, &options, (&projects, None), None).unwrap();
     assert!(!calculated.reusable());

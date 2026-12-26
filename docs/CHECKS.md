@@ -33,7 +33,7 @@ Float and dates are the values stored in the file, and the engine's where the fi
 | 13 | Critical path length index | (Length + float to the required finish) / length, in elapsed time | | 0.95 | `critical_path_length_index` |
 | 14 | Baseline execution index | Needs a baseline | | n/a | none |
 
-An XER export doesn't hold a baseline, so checks 11 and 14 are `n/a`. Check 13 needs a required finish, `PROJECT.plan_end_date`. Check 8 uses original duration because the file has no baseline duration, and it doesn't apply the source's planning-window filter.
+An XER export doesn't hold a baseline, so checks 11 and 14 are `n/a`. Check 12 delays the first unfinished activity on the engine's longest path that isn't a milestone or a span by 600 days, at its calendar's hours per day, and passes when the project's network finish moves later. The network finish comes from the forward pass, so the delayed schedule is calculated through that pass only. The check is `n/a` when the schedule or that pass can't be calculated. Check 13 needs a required finish, `PROJECT.plan_end_date`. Check 8 uses original duration because the file has no baseline duration, and it doesn't apply the source's planning-window filter.
 
 ## Further checks
 

@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    Calculated, ScheduleResult, activity_calendar, out_of_sequence_with_projects,
-    schedule_with_projects_reusing,
+    Calculated, ScheduleResult, activity_calendar, network_finish_reusing,
+    out_of_sequence_with_projects, schedule_with_projects_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Calendar, ConstraintType, Date, DateTime,
@@ -281,14 +281,7 @@ impl Facts<'_> {
     }
 
     fn day(&self, activity: &Activity) -> f64 {
-        let calendar = self.schedule.calendars.get(&activity.calendar);
-        let day = calendar.and_then(|c| c.hours_per_period.day);
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "minutes in a day are far below 2^52"
-        )]
-        day.filter(|day| day.get() > 0)
-            .map_or(self.thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+        day_minutes(self.schedule, activity, self.thresholds)
     }
 
     fn days(&self, activity: &Activity, span: Minutes) -> f64 {
@@ -523,17 +516,18 @@ impl Facts<'_> {
         let (Some(target), Some(finish)) = (target, result.project.network_finish) else {
             return not_applicable(head, "no unfinished work on the longest path");
         };
-        let delay = minutes_of_days(TEST_DELAY_DAYS, self.day(target));
+        let delay = critical_path_test_delay(self.schedule, target, self.thresholds).get();
         let mut delayed = self.schedule.clone();
         if let Some(a) = delayed.activities.get_mut(&target.id) {
             a.remaining_duration = Minutes(a.remaining_duration.get() + delay);
         }
         let options = &delayed.project.options;
-        // Only the target and what follows it move forward, so the forward
-        // pass takes the rest from the project's own calculation.
-        let moved = schedule_with_projects_reusing(&delayed, options, projects, self.calculated)
+        // The network finish comes from the forward pass, so only that pass
+        // runs. Only the target and what follows it move forward, so it takes
+        // the rest from the project's own calculation.
+        let moved = network_finish_reusing(&delayed, options, projects, self.calculated)
             .ok()
-            .and_then(|r| r.result().project.network_finish);
+            .flatten();
         let Some(moved) = moved else {
             return not_applicable(head, "the delayed schedule can't be calculated");
         };
@@ -859,6 +853,34 @@ fn finish_test(
     offenders: Offenders,
 ) -> Check {
     finish(head, outcome, measure, offenders, 1)
+}
+
+/// The minutes in a day of `activity`'s calendar, or `thresholds.hours_per_day`
+/// for a calendar that gives none.
+fn day_minutes(schedule: &Schedule, activity: &Activity, thresholds: &Thresholds) -> f64 {
+    let calendar = schedule.calendars.get(&activity.calendar);
+    let day = calendar.and_then(|c| c.hours_per_period.day);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "minutes in a day are far below 2^52"
+    )]
+    day.filter(|day| day.get() > 0)
+        .map_or(thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+}
+
+/// How long the critical path test (check 12) delays `activity`: 600 days of
+/// its calendar, in minutes. A calendar that gives no hours per day counts
+/// `thresholds.hours_per_day`.
+#[must_use]
+pub fn critical_path_test_delay(
+    schedule: &Schedule,
+    activity: &Activity,
+    thresholds: &Thresholds,
+) -> Minutes {
+    Minutes(minutes_of_days(
+        TEST_DELAY_DAYS,
+        day_minutes(schedule, activity, thresholds),
+    ))
 }
 
 fn minutes_of_days(days: i64, day_minutes: f64) -> i64 {

@@ -1140,6 +1140,39 @@ pub(crate) fn calculate(
         .map(|(result, _)| result)
 }
 
+/// The latest early finish, leaving span activities out unless there are
+/// only spans: the project's network finish, once the forward pass has given
+/// `early`.
+fn network_finish(early: &[Dates], ctx: &Context<'_>) -> Result<DateTime, EngineError> {
+    early
+        .iter()
+        .zip(&ctx.graph.activities)
+        .filter(|(_, a)| !spans_impl::is_span(a))
+        .map(|(d, _)| d.finish)
+        .max()
+        .or_else(|| early.iter().map(|d| d.finish).max())
+        .ok_or(EngineError::InvalidInput("empty forward pass"))
+}
+
+/// The network finish [`calculate_reusing`] gives, from its forward pass
+/// alone: the passes after it aren't run. `None` with no activities to
+/// calculate.
+pub(crate) fn network_finish_reusing(
+    input: &Schedule,
+    options: &ScheduleOptions,
+    (projects, opened_finish): (&[Schedule], Option<DateTime>),
+    previous: Option<(&Kept, &ScheduleResult)>,
+) -> Result<Option<DateTime>, EngineError> {
+    level_impl::check_options(input, options, (projects, opened_finish))?;
+    let mut ctx = Context::new(input, options, projects)?;
+    if ctx.graph.activities.is_empty() {
+        return Ok(None);
+    }
+    let reuse = previous.and_then(|(kept, result)| ctx.reuse(kept, result, opened_finish));
+    let (early, _) = ctx.early_dates(reuse.as_ref())?;
+    network_finish(&early, &ctx).map(Some)
+}
+
 /// [`calculate`], taking from `previous` what it can, and keeping what
 /// it read and worked out when asked to `keep` it and nothing outside the
 /// project fed it.
@@ -1168,14 +1201,7 @@ pub(crate) fn calculate_reusing(
     }
     let mut reuse = previous.and_then(|(kept, result)| ctx.reuse(kept, result, opened_finish));
     let (mut early, early_changed) = ctx.early_dates(reuse.as_ref())?;
-    let finish = early
-        .iter()
-        .zip(&ctx.graph.activities)
-        .filter(|(_, a)| !spans_impl::is_span(a))
-        .map(|(d, _)| d.finish)
-        .max()
-        .or_else(|| early.iter().map(|d| d.finish).max())
-        .ok_or(EngineError::InvalidInput("empty forward pass"))?;
+    let finish = network_finish(&early, &ctx)?;
     // Float from the opened projects' finish: late dates count back from the
     // latest finish of the projects open together (TF-031). The longest path
     // still runs back from this project's own finish.
