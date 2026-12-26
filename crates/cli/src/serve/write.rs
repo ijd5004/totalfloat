@@ -216,7 +216,8 @@ async fn change(
 }
 
 /// [`change`], where `work` may also give what a recorded edit's calculation
-/// found, so the view after it needn't calculate the new head again.
+/// found and its file read back, so the view after it needn't read and
+/// calculate the new head again.
 async fn change_after(
     app: Arc<App>,
     work: impl FnOnce(&View) -> (Result<Response, CliError>, Option<After>) + Send + 'static,
@@ -361,7 +362,7 @@ pub async fn post_edit(State(app): State<Arc<App>>, body: Bytes) -> Response {
 }
 
 /// The answer to an edit request on `view`, with a recorded edit's
-/// calculation, which the view after it can stand on.
+/// calculation and file read back, which the view after it can stand on.
 fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), CliError> {
     let shown = shown(view, true)?;
     let branch = shown.branch.unwrap_or_default();
@@ -391,7 +392,7 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
         author: None,
         propose: body.propose,
     };
-    let (report, raw, calculation) = as_person(|| {
+    let (report, raw, afterwards) = as_person(|| {
         edit::edit_store_calculated(
             (&shown.store, Some(branch.as_str()), Some(head)),
             &body.edits,
@@ -401,11 +402,14 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
     })?;
     // The edited file isn't needed here; it's freed on another thread.
     crate::aside::drop_later(raw);
-    let after = calculation
-        .zip(report.recorded())
-        .map(|(calculation, recorded)| After {
+    let edit::Afterwards { calculation, read } = afterwards;
+    let after = report
+        .recorded()
+        .filter(|_| calculation.is_some() || read.is_some())
+        .map(|recorded| After {
             head: recorded.id.clone(),
             calculation,
+            read,
         });
     let mut response = json(&report);
     // A check that newly fails refuses the batch: nothing is recorded.

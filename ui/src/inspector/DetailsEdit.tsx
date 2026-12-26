@@ -9,7 +9,7 @@ import { dateText } from "../dates";
 import type { CellProblem } from "../edit/cells";
 import type { Change } from "../edit/editing";
 import { Icon } from "../shell/icons";
-import { type Details, askable } from "./details";
+import { type Details, type Held, askable, unitsLeft, unitsText } from "./details";
 import {
   type DetailKind,
   type Edited,
@@ -198,8 +198,8 @@ export function ResourcesEdit({
   const [name, setName] = useState("");
   const [units, setUnitsText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  // Assignments waiting to be made. A role a resource fills is listed with
-  // the roles, so one can wait to be added under a name already listed.
+  // Assignments waiting to be made. A role can wait to be added with no
+  // resource where a resource fills it.
   const adding = (["resource", "role"] as const).flatMap((k) =>
     waitingNames(waiting, of, k)
       .map((n) => ({ kind: k, name: n, key: detailKey(of.id, k, n) }))
@@ -214,9 +214,7 @@ export function ResourcesEdit({
       setProblem(`${given.message}: ${given.hint}`);
       return;
     }
-    // A role a resource fills is listed with the roles, so a role is checked
-    // only against those waiting: the server refuses one already on it.
-    const on = kind === "resource" ? details.resources : [];
+    const on = details.assigned.filter((h) => h.kind === kind).map((h) => h.name);
     if (holds([...on, ...adding.filter((a) => a.kind === kind).map((a) => a.name)], wanted)) {
       setProblem(`${wanted} is on ${of.code} already`);
       return;
@@ -226,45 +224,56 @@ export function ResourcesEdit({
     setUnitsText("");
     setProblem(null);
   };
-  const row = (k: "resource" | "role", n: string) => {
+  const row = ({ kind: k, name: n, fills, count, budgeted, remaining }: Held) => {
     const key = detailKey(of.id, k, n);
     const removing = waiting.get(key)?.edit.op === (k === "resource" ? "unassign_resource" : "unassign_role");
     const unitsKey = detailKey(of.id, "units", n);
     const unitsWaiting = waiting.get(unitsKey);
-    const unitsShown = unitsWaiting?.edit.op === "set_assignment_units" ? String(unitsWaiting.edit.remaining_units ?? "") : "";
+    const typed = unitsWaiting?.edit.op === "set_assignment_units" ? unitsWaiting.edit.remaining_units : undefined;
+    // Typed as held; shown rounded while it isn't being typed in.
+    const unitsShown = String(typed ?? remaining ?? "");
+    // Units are set on a resource on the activity once; the server refuses one on it twice.
+    const settable = k === "resource" && count === 1;
     return (
       <li key={key} className={`inspector-detail-row${removing ? " removed" : unitsWaiting ? " typed" : ""}`}>
         <span className="inspector-detail-name">
           {n}
           {k === "role" && <span className="muted"> (role)</span>}
+          {fills.length > 0 && <span className="muted"> as {fills.join(", ")}</span>}
+          {!settable && <span className="muted">, {unitsLeft(remaining, budgeted)}</span>}
         </span>
         {removing ? (
           <Removing what={n} onKeep={() => edit.drop(key)} />
         ) : (
           <span className="inspector-link-edit">
-            {k === "resource" && (
-              <CommitInput
-                label={`Remaining units of ${n}`}
-                shown={unitsShown}
-                placeholder="units"
-                size={6}
-                onCommit={(text) => {
-                  const value = unitsOf(text);
-                  if (value === null) {
-                    edit.drop(unitsKey);
+            {settable && (
+              <>
+                <CommitInput
+                  label={`Remaining units of ${n}`}
+                  shown={unitsShown}
+                  display={typed === undefined ? unitsText(remaining) : undefined}
+                  placeholder="units"
+                  size={6}
+                  onCommit={(text) => {
+                    const value = unitsOf(text);
+                    // Empty, or back to what's held: nothing to change.
+                    if (value === null || value === remaining) {
+                      edit.drop(unitsKey);
+                      return null;
+                    }
+                    if (typeof value !== "number") return `${value.message}: ${value.hint}`;
+                    edit.change(setUnits(of, n, value));
                     return null;
-                  }
-                  if (typeof value !== "number") return `${value.message}: ${value.hint}`;
-                  edit.change(setUnits(of, n, value));
-                  return null;
-                }}
-              />
+                  }}
+                />
+                <span className="muted">{budgeted === null ? "left" : `left of ${unitsText(budgeted)}`}</span>
+              </>
             )}
             <button
               type="button"
               className="inspector-remove"
               aria-label={`Unassign ${n}`}
-              title={k === "role" ? "Unassign the role where no resource fills it" : "Unassign it"}
+              title="Unassign it"
               onClick={() => edit.change(k === "resource" ? unassignResource(of, n) : unassignRole(of, n))}
             >
               <Icon name="x" size={14} />
@@ -280,12 +289,11 @@ export function ResourcesEdit({
   };
   return (
     <>
-      {details.resources.length + details.roles.length + adding.length === 0 ? (
+      {details.assigned.length + adding.length === 0 ? (
         <p className="inspector-empty">No resources or roles assigned.</p>
       ) : (
         <ul className="inspector-list inspector-detail-list">
-          {details.resources.map((n) => row("resource", n))}
-          {details.roles.map((n) => row("role", n))}
+          {details.assigned.map(row)}
           {adding.map((a) => (
             <li key={`add:${a.key}`} className="inspector-detail-row typed adding">
               <span className="inspector-detail-name">

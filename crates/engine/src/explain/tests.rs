@@ -445,3 +445,131 @@ fn another_project_s_started_work_gives_its_remaining_late_date() {
     assert_eq!(e.steps[0].date, Some(at("2026-01-05 09:15")));
     assert_eq!(e.steps[1].date, Some(at("2026-01-05 09:15")));
 }
+
+/// Project 1, `OTHER`, with A1 and A2 sharing resource R1 under a limit of
+/// one, and A3, three days with no resources, after A1; and project 2,
+/// `SYN2`, whose A101 follows A2 across a link; with their stored dates
+/// settled, and both leveled together (TF-043, item 19). A1 and A2 have the
+/// same late start and no float, so A1 goes first by its ID (item 6).
+fn leveled_together() -> ([Schedule; 2], Vec<ScheduleResult>) {
+    use crate::level::fixture::{FIVE_DAY, assign, link, project, project_with_id, resource, task};
+    let mut p1 = project();
+    "OTHER".clone_into(&mut p1.project.short_name);
+    resource(&mut p1, 1, Some(FIVE_DAY), Some(1.0));
+    for id in [1, 2] {
+        task(&mut p1, id, 8);
+        assign(&mut p1, id, id, Some(1), 8.0);
+    }
+    task(&mut p1, 3, 24);
+    link(&mut p1, 2, 1, 3, RelationshipType::FinishToStart, 0);
+    let plain = schedule(&p1, &p1.project.options).unwrap();
+    for (id, a) in &mut p1.activities {
+        a.stored = plain.activities[id].values.clone();
+    }
+    let mut p2 = project_with_id(2);
+    "SYN2".clone_into(&mut p2.project.short_name);
+    task(&mut p2, 101, 8);
+    link(&mut p2, 1, 2, 101, RelationshipType::FinishToStart, 0);
+    p2.relationships
+        .get_mut(&RelationshipId(1))
+        .unwrap()
+        .predecessor_project = ProjectId(1);
+    let plain = crate::schedule_with_projects(&p2, &p2.project.options, &[p1.clone()]).unwrap();
+    for (id, a) in &mut p2.activities {
+        a.stored = plain.activities[id].values.clone();
+    }
+    // Project 1 holds the link too, as a file of both projects does.
+    let shared = p2.relationships[&RelationshipId(1)].clone();
+    p1.relationships.insert(shared.id, shared);
+    let plain = crate::schedule_with_projects(&p1, &p1.project.options, &[p2.clone()]).unwrap();
+    for (id, a) in &mut p1.activities {
+        a.stored = plain.activities[id].values.clone();
+    }
+    let all = [p1, p2];
+    let each: Vec<crate::OpenProject<'_>> = all
+        .iter()
+        .map(|s| crate::OpenProject {
+            options: &s.project.options,
+            plain: None,
+        })
+        .collect();
+    let results =
+        crate::level_open_together(&all, &each, totalfloat_model::Leveling::ResourceLimited)
+            .unwrap();
+    (all, results)
+}
+
+/// TF-043, item 19, and TF-030, item 10: A2 waits for A1 on R1, and A101's
+/// leveled start reads A2's leveled finish across the link. Given project
+/// 1's leveled result, the step names A2 and gives that leveled finish;
+/// without it, the step says the stored file doesn't record the date.
+#[test]
+fn a_leveled_date_across_a_link_gives_the_other_project_s_leveled_date() {
+    let ([p1, p2], results) = leveled_together();
+    let all = [p1, p2.clone()];
+    let (r1, r2) = (&results[0], &results[1]);
+    assert_eq!(
+        r1.activities[&ActivityId(2)].leveled_finish,
+        Some(at("2026-01-06 16:00"))
+    );
+    let explained = explain_with_results(
+        (&p2, &all),
+        (r2, &[r1, r2]),
+        ActivityId(101),
+        DateField::LeveledStart,
+    )
+    .unwrap();
+    let last = explained.steps.last().unwrap();
+    assert_eq!(
+        (last.activity, last.field, last.date),
+        (
+            ActivityId(2),
+            DateField::LeveledFinish,
+            Some(at("2026-01-06 16:00"))
+        )
+    );
+    let text = explained.render();
+    assert!(
+        text.contains(
+            "OTHER: A2 leveled finish 2026-01-06 16:00: as project OTHER, leveled with this \
+             one, gives it; the trace ends at the link to another project"
+        ),
+        "{text}"
+    );
+    let without = explain_with_projects((&p2, &all), r2, ActivityId(101), DateField::LeveledStart)
+        .unwrap()
+        .render();
+    assert!(
+        without.contains(
+            "OTHER: A2 leveled finish: as project OTHER gives it, which doesn't record this date"
+        ),
+        "{without}"
+    );
+}
+
+/// TF-043, items 19 and 23: A3 finishes project 1 after A101, so the backward
+/// pass over leveled dates holds A2 to A101's leveled late start across the
+/// link, and the step gives it from project 2's result.
+#[test]
+fn a_leveled_late_date_across_a_link_gives_the_other_project_s_date() {
+    let ([p1, p2], results) = leveled_together();
+    let all = [p1.clone(), p2];
+    let (r1, r2) = (&results[0], &results[1]);
+    let explained = explain_with_results(
+        (&p1, &all),
+        (r1, &[r2]),
+        ActivityId(2),
+        DateField::LeveledLateFinish,
+    )
+    .unwrap();
+    let last = explained.steps.last().unwrap();
+    assert_eq!(last.activity, ActivityId(101), "{}", explained.render());
+    assert_eq!(
+        (last.field, last.date),
+        (
+            DateField::LeveledLateStart,
+            r2.activities[&ActivityId(101)].leveled_late_start
+        )
+    );
+    assert!(last.date.is_some());
+}

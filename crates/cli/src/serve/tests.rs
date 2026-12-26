@@ -105,6 +105,10 @@ fn published() -> Vec<(&'static str, String)> {
             "fields-1",
             generated::<crate::inspect::Fields>("totalfloat.fields/1"),
         ),
+        (
+            "assignments-1",
+            generated::<super::assignments::Report>("totalfloat.assignments/1"),
+        ),
     ]
 }
 
@@ -422,6 +426,38 @@ async fn fields_lists_the_activity_notebook_topics() {
         fields["notebook_topics"],
         serde_json::json!(["Access", "Basis of schedule", "Risks"])
     );
+}
+
+/// `GET /api/1/assignments` gives each of an activity's assignments, with
+/// the role a resource fills and an assignment by role alone each told
+/// apart, and refuses an activity it can't find.
+#[tokio::test]
+async fn assignments_lists_an_activity_s_assignments_with_units() {
+    let file = root().join("fixtures/xer/roles.xer");
+    let (status, answer) = against_mcp::call(&file, "GET", "/api/1/assignments?id=101", None).await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        serde_json::json!({
+            "schema": "totalfloat.assignments/1",
+            "activity": 101,
+            "assignments": [
+                {"id": 801, "resource": "R1", "role": "FOREMAN", "budgeted_units": 0.0, "remaining_units": 0.0},
+                {"id": 802, "resource": null, "role": "SUPER", "budgeted_units": 16.0, "remaining_units": 16.0},
+            ],
+        })
+    );
+    let (_, none) = against_mcp::call(&file, "GET", "/api/1/assignments?id=102", None).await;
+    assert_eq!(none["assignments"], serde_json::json!([]));
+    for (path, status, code) in [
+        ("/api/1/assignments?id=9", 404, "no-such-activity"),
+        ("/api/1/assignments?id=A1", 400, "bad-id"),
+        ("/api/1/assignments", 400, "missing-argument"),
+    ] {
+        let (got, refused) = against_mcp::call(&file, "GET", path, None).await;
+        assert_eq!(got.as_u16(), status, "{path}: {refused}");
+        assert_eq!(refused["error"]["code"], code, "{path}");
+    }
 }
 
 /// `GET /api/1/fields` lists every code value in sequence and every user
@@ -1902,6 +1938,7 @@ mod golden {
             ),
             ("layouts-1", "/api/1/layouts"),
             ("fields-1", "/api/1/fields"),
+            ("assignments-1", "/api/1/assignments?id=2"),
             ("layout-1", "/api/1/layouts/Look%20ahead"),
             ("filters-1", "/api/1/filters"),
             ("filter-1", "/api/1/filters/Critical%20design"),
@@ -2125,7 +2162,7 @@ mod after_an_edit {
                 (options, Some(held)),
                 (asked, false),
             );
-            let Ok((report, _, calculation)) = edited else {
+            let Ok((report, _, afterwards)) = edited else {
                 skipped += 1;
                 continue;
             };
@@ -2133,24 +2170,21 @@ mod after_an_edit {
                 skipped += 1;
                 continue;
             };
-            let after = calculation.map(|calculation| crate::serve::view::After {
+            let stands = afterwards.calculation.is_some();
+            // The file read back beside storing it, as the store holds it.
+            assert!(afterwards.read.is_some(), "file {index}: read back");
+            let after = Some(crate::serve::view::After {
                 head: recorded.id.clone(),
-                calculation,
+                calculation: afterwards.calculation,
+                read: afterwards.read,
             });
-            let stands = after.is_some();
             let shown = View::open_after(&store, after).unwrap();
             let fresh = View::open(&store).unwrap();
             assert_eq!(shown.stands_on_an_edit(), stands, "file {index}");
             assert!(shown.rows() == fresh.rows(), "file {index}: rows");
             assert!(shown.links() == fresh.links(), "file {index}: links");
             assert!(shown.wbs() == fresh.wbs(), "file {index}: wbs");
-            let (kept, read) = (shown.held().unwrap(), fresh.held().unwrap());
-            assert!(kept.read.schedules == read.read.schedules, "file {index}");
-            assert!(
-                kept.calculated.schedules == read.calculated.schedules,
-                "file {index}"
-            );
-            assert!(kept.critical == read.critical, "file {index}");
+            same_held(&shown, &fresh, index);
             if stands {
                 stood += 1;
             } else {
@@ -2161,6 +2195,27 @@ mod after_an_edit {
             "view after an edit: {stood} stood on the edit, {again} calculated again, {skipped} skipped"
         );
         assert!(stood > 0);
+    }
+
+    /// What the next edit is measured against, in the view after an edit and
+    /// in one opened afresh: the same snapshot, file, mapping and
+    /// calculation. Asserts without printing content; `index` names the file.
+    fn same_held(shown: &View, fresh: &View, index: usize) {
+        let (kept, read) = (shown.held().unwrap(), fresh.held().unwrap());
+        assert!(kept.snapshot == read.snapshot, "file {index}: snapshot");
+        let (was, is) = (&kept.read, &read.read);
+        assert!(was.raw.source() == is.raw.source(), "file {index}: bytes");
+        assert!(
+            was.diagnostics.details == is.diagnostics.details
+                && was.diagnostics.counts == is.diagnostics.counts,
+            "file {index}: diagnostics"
+        );
+        assert!(was.schedules == is.schedules, "file {index}");
+        assert!(
+            kept.calculated.schedules == read.calculated.schedules,
+            "file {index}"
+        );
+        assert!(kept.critical == read.critical, "file {index}");
     }
 
     fn fixture(name: &str) -> String {
@@ -2228,6 +2283,35 @@ mod after_an_edit {
             "data_date": "2026-01-07 08:00",
         });
         recorded(&store, progress, true).await;
+    }
+
+    /// What an edit gave for another head, as when the branch moved on
+    /// before the view after it was built, is left out: the view reads the
+    /// head it shows from the store.
+    #[test]
+    fn a_read_back_for_another_head_is_left_out() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = store_of(
+            directory.path(),
+            "one",
+            &fixture("batches/001/rel-fs-positive.xer"),
+        );
+        let other = fixture("curves.xer").into_bytes();
+        let read = crate::history::ReadBack {
+            snapshot: totalfloat_store::BlobHash::of(&other),
+            loaded: crate::loaded::Loaded::new(totalfloat_xer::read(other).unwrap()),
+        };
+        let after = Some(crate::serve::view::After {
+            head: "0".repeat(64),
+            calculation: None,
+            read: Some(read),
+        });
+        let shown = View::open_after(&store, after).unwrap();
+        let fresh = View::open(&store).unwrap();
+        assert_eq!(shown.rows().unwrap(), fresh.rows().unwrap());
+        let (kept, again) = (shown.held().unwrap(), fresh.held().unwrap());
+        assert_eq!(kept.snapshot, again.snapshot);
+        assert_eq!(kept.read.raw.source(), again.read.raw.source());
     }
 
     /// A recorded edit on a file without `TASK.driving_path_flag` shows the
