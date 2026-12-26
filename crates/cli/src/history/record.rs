@@ -466,7 +466,10 @@ mod tests {
         assert_eq!(late.code, "branch-moved");
         // Read back beside storing it, the refusal is the same.
         let late = record_edit_reading(&path, &second, &changed, parts(), (asked, true));
-        assert_eq!(late.unwrap_err().code, "branch-moved");
+        let Err(late) = late else {
+            panic!("an edit from a head the branch moved on from was recorded")
+        };
+        assert_eq!(late.code, "branch-moved");
         // An edit that changes nothing records nothing.
         let (now_head, now_raw) = read_head(&path, None).unwrap();
         assert!(
