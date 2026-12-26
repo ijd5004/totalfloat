@@ -1288,6 +1288,42 @@ pub fn fresh_reusing(
     })
 }
 
+/// [`fresh_reusing`] for schedules that stand for the file mapped, as
+/// [`unwritten_from`] takes them: a recorded edit's edited schedules. The
+/// edits and the results go into the file in one patch. `base` is what the
+/// file maps to, and `edited` the edited schedules, from which a project the
+/// calculation doesn't reach is written as it is.
+///
+/// # Errors
+///
+/// As [`fresh`].
+pub fn fresh_from(
+    file: Parts<'_>,
+    (base, edited): (&[Schedule], &[Schedule]),
+    reach: (Option<u64>, Option<DateTime>),
+    previous: Option<&Kept>,
+) -> Result<Fresh, CliError> {
+    let mut run = calculate_with(file, reach, &Overrides::default(), previous)?;
+    let calculated = run.edited.len();
+    let unreached: Vec<Schedule> = edited
+        .iter()
+        .filter(|s| !run.edited.iter().any(|c| c.project.id == s.project.id))
+        .cloned()
+        .collect();
+    run.edited.extend(unreached);
+    let raw = patch_all(file.0, base, &run.edited);
+    run.edited.truncate(calculated);
+    Ok(Fresh {
+        projects: run.reports,
+        schedules: run.edited,
+        raw: raw.map_err(|(id, e)| refused(id.0, e))?,
+        driving: run.driving,
+        critical: run.critical,
+        longest: run.longest,
+        kept: run.kept,
+    })
+}
+
 /// [`fresh`] without writing the results into the file, for a report that
 /// won't be written: its projects' reports and calculated schedules. Where
 /// writing them could fail, they're written anyway, so a dry run fails as

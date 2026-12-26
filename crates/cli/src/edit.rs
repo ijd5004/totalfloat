@@ -2978,8 +2978,8 @@ impl Calculation {
     }
 }
 
-/// The edited file patched and calculated. A dry run whose `edits` all
-/// [`maps_to_itself`], with no progress as planned, is calculated directly,
+/// The edited file patched and calculated. Edits that all
+/// [`maps_to_itself`], with no progress as planned, are calculated directly,
 /// without mapping the patched file back.
 fn calculated_edits(
     (base, kept): (&Loaded, Option<&schedule::Kept>),
@@ -2987,12 +2987,53 @@ fn calculated_edits(
     reach: (Option<u64>, Option<DateTime>),
     (written, as_planned, edits): (bool, bool, &[Edit]),
 ) -> Result<EditCalculated, CliError> {
-    if !written && !as_planned && edits.iter().all(maps_to_itself) {
-        return unwritten_directly((base, kept), edited, reach);
+    let changed = edited.2;
+    if !as_planned && edits.iter().all(maps_to_itself) {
+        if !written {
+            return unwritten_directly((base, kept), edited, reach);
+        }
+        // Whatever fails goes the full way, which says why as it always has.
+        if let Ok(done) = written_directly((base, kept), edited, reach) {
+            return Ok(done);
+        }
     }
+    through_file((base, kept), changed, reach, written)
+}
+
+/// The edited file patched, mapped and calculated, with the results written
+/// into it unless it won't be `written`: the full path, which each direct
+/// one gives the same answer as.
+fn through_file(
+    (base, kept): (&Loaded, Option<&schedule::Kept>),
+    changed: &[Schedule],
+    reach: (Option<u64>, Option<DateTime>),
+    written: bool,
+) -> Result<EditCalculated, CliError> {
     let patched =
-        patch_all(&base.raw, &base.schedules, edited.2).map_err(|(_, e)| not_written(&e))?;
+        patch_all(&base.raw, &base.schedules, changed).map_err(|(_, e)| not_written(&e))?;
     edited_calculated(patched, reach, written, kept)
+}
+
+/// A recorded edit's file calculated from its edited schedules, which stand
+/// for the patched file mapped, since the edits all [`maps_to_itself`]. The
+/// edits and the results go into the file in one patch, with no mapping
+/// between: [`through_file`] patches it twice and maps it once.
+fn written_directly(
+    (base, kept): (&Loaded, Option<&schedule::Kept>),
+    (schedules, touched, changed): (Vec<Schedule>, &[usize], &[Schedule]),
+    reach: (Option<u64>, Option<DateTime>),
+) -> Result<EditCalculated, CliError> {
+    let mapped = as_mapped(&base.schedules, schedules, touched);
+    let parts = (&base.raw, mapped.as_slice(), &base.diagnostics);
+    let mut fresh = schedule::fresh_from(parts, (&base.schedules, changed), reach, kept)?;
+    let calculation = Calculation::of_whole(&mapped, &mut fresh);
+    Ok((
+        Reports::Made(fresh.projects),
+        fresh.schedules,
+        fresh.raw,
+        calculation,
+        fresh.kept,
+    ))
 }
 
 /// A dry run's edited file calculated without mapping the patched file back
@@ -4567,6 +4608,24 @@ mod tests {
         edits: &[Edit],
         moved_to: Option<totalfloat_model::DateTime>,
     ) -> Result<(crate::loaded::Loaded, Vec<Schedule>), String> {
+        let (schedules, touched, changed) = applied(base, edits, moved_to)?;
+        let patched = totalfloat_xer::patch_all(&base.raw, &base.schedules, &changed)
+            .map_err(|(_, e)| e.to_string())?;
+        let mapped = crate::loaded::Loaded::new(patched);
+        Ok((
+            mapped,
+            super::as_mapped(&base.schedules, schedules, &touched),
+        ))
+    }
+
+    /// `edits` applied to `base` as an edit applies them: every schedule
+    /// edited, the projects the edits touch, and those projects' schedules.
+    /// Why not, when the edits are refused.
+    fn applied(
+        base: &crate::loaded::Loaded,
+        edits: &[Edit],
+        moved_to: Option<totalfloat_model::DateTime>,
+    ) -> Result<(Vec<Schedule>, Vec<usize>, Vec<Schedule>), String> {
         assert!(edits.iter().all(super::maps_to_itself), "{edits:?}");
         let mut refused = BTreeMap::new();
         let found =
@@ -4583,13 +4642,37 @@ mod tests {
             return Err(refusal.message.clone());
         }
         let changed: Vec<Schedule> = touched.iter().map(|i| schedules[*i].clone()).collect();
-        let patched = totalfloat_xer::patch_all(&base.raw, &base.schedules, &changed)
-            .map_err(|(_, e)| e.to_string())?;
-        let mapped = crate::loaded::Loaded::new(patched);
-        Ok((
-            mapped,
-            super::as_mapped(&base.schedules, schedules, &touched),
-        ))
+        Ok((schedules, touched, changed))
+    }
+
+    /// A recorded edit's file written directly, in one patch, against the
+    /// same edit through the full path: the same reports, schedules,
+    /// calculation and file, byte for byte. `what` names the case.
+    fn same_written(direct: &super::EditCalculated, full: &super::EditCalculated, what: &str) {
+        let (super::Reports::Made(a), super::Reports::Made(b)) = (&direct.0, &full.0) else {
+            panic!("{what}: a recorded edit's reports are made as it's calculated");
+        };
+        let json = |reports| serde_json::to_value(reports).unwrap();
+        assert!(json(a) == json(b), "{what}: reports");
+        assert!(direct.1 == full.1, "{what}: calculated schedules");
+        let bytes = |raw: &totalfloat_xer::RawXer| {
+            let mut out = Vec::new();
+            raw.write(&mut out).unwrap();
+            out
+        };
+        assert!(bytes(&direct.2) == bytes(&full.2), "{what}: the file");
+        match (&direct.3, &full.3) {
+            (Some(a), Some(b)) => {
+                assert!(a.driving == b.driving, "{what}: driving");
+                assert!(a.critical == b.critical, "{what}: critical");
+                assert!(a.longest == b.longest, "{what}: longest");
+                assert!(a.counts == b.counts, "{what}: counts");
+                assert!(a.kept.keys().eq(b.kept.keys()), "{what}: kept");
+            }
+            (None, None) => {}
+            _ => panic!("{what}: one kept its calculation and the other didn't"),
+        }
+        assert!(direct.4.keys().eq(full.4.keys()), "{what}: calculations");
     }
 
     /// The edits the corpus test tries on one project: an unstarted and a
@@ -4675,6 +4758,7 @@ mod tests {
         }
         files.sort();
         let (mut checked, mut skipped, mut uncalculated) = (0, 0, 0);
+        let (mut written, mut went_the_full_way) = (0, 0);
         let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
         for (index, file) in files.iter().enumerate() {
             let Ok(raw) = crate::error::read_xer(file) else {
@@ -4703,13 +4787,31 @@ mod tests {
                         mapped.diagnostics.omitted == base.diagnostics.omitted,
                         "file {index}, {kind}"
                     );
+                    // Recorded, it's written in one patch where it can be.
+                    let what = format!("file {index}, {kind}");
+                    let (schedules, touched, changed) = applied(&base, &edits, None).unwrap();
+                    let parts = (schedules, touched.as_slice(), changed.as_slice());
+                    let full = super::through_file((&base, None), &changed, (None, None), true);
+                    match (
+                        super::written_directly((&base, None), parts, (None, None)),
+                        full,
+                    ) {
+                        (Ok(direct), Ok(full)) => {
+                            same_written(&direct, &full, &what);
+                            written += 1;
+                        }
+                        (Err(_), _) => went_the_full_way += 1,
+                        (Ok(_), Err(e)) => {
+                            panic!("{what}: only the full path refused: {}", e.message)
+                        }
+                    }
                     checked += 1;
                     *by_kind.entry(kind).or_default() += 1;
                 }
             }
         }
         eprintln!(
-            "round trip: {checked} edits checked {by_kind:?}, {skipped} refused or unwritable, {uncalculated} files not calculated"
+            "round trip: {checked} edits checked {by_kind:?}, {skipped} refused or unwritable, {uncalculated} files not calculated; recorded: {written} written in one patch, {went_the_full_way} the full way"
         );
         assert!(checked > 0);
     }
@@ -4878,6 +4980,26 @@ mod tests {
                 serde_json::to_value(edited.unwrap().report).unwrap()
             };
             assert_eq!(report(false), report(true), "{fixture} {edits:?}");
+        }
+    }
+
+    /// For each edit kind calculated directly, a recorded edit's file
+    /// written in one patch is the one the full path writes, which patches
+    /// the file, maps it, calculates it and patches it again.
+    #[test]
+    fn a_recorded_edit_written_directly_is_the_one_written_through_the_file() {
+        for (fixture, data_date, edits) in direct_cases() {
+            let edits: Vec<Edit> = serde_json::from_value(edits.clone()).unwrap();
+            let what = format!("{fixture} {edits:?}");
+            let base = calculated(fixture);
+            let moved_to = data_date.map(|d| crate::error::parse_date(d).unwrap());
+            let (schedules, touched, changed) = applied(&base, &edits, moved_to).unwrap();
+            let reach = (None, moved_to);
+            let direct =
+                super::written_directly((&base, None), (schedules, &touched, &changed), reach)
+                    .unwrap_or_else(|e| panic!("{what}: {}", e.message));
+            let full = super::through_file((&base, None), &changed, reach, true).unwrap();
+            same_written(&direct, &full, &what);
         }
     }
 
