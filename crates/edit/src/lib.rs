@@ -3832,7 +3832,7 @@ fn add_activity(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     new: &New<'_>,
-    mut held: Option<&mut lookups::Held>,
+    held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
     let New { code, name, .. } = *new;
     if code.trim().is_empty()
@@ -3924,7 +3924,7 @@ fn add_activity(
     activity.original_duration = duration;
     activity.remaining_duration = duration;
     schedule.activities.insert(id, activity);
-    if let Some(held) = held.as_deref_mut() {
+    if let Some(held) = held {
         held.added_activity(schedule, code, id);
     }
     Ok(format!(
@@ -4042,7 +4042,7 @@ fn add_link(
     ids: &mut NextIds,
     (from, to): (&str, &str),
     (kind, lag): (Option<LinkType>, Option<Span>),
-    mut held: Option<&mut lookups::Held>,
+    held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
     let find_in = |code: &str| match held.as_deref().and_then(|held| held.id_of(code)) {
         Some(id) => Ok(id),
@@ -4107,7 +4107,7 @@ fn add_link(
             source: None,
         },
     );
-    if let Some(held) = held.as_deref_mut() {
+    if let Some(held) = held {
         held.added_link(schedule, (predecessor, successor), kind);
     }
     Ok(format!(
