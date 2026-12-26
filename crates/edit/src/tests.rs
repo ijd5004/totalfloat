@@ -4671,7 +4671,7 @@ fn lookups_notice_a_schedule_changed_between_edits() {
     // added: A1 to A2 to A3 to A4 to B1.
     let (mut s, mut lookups) = (chain(), super::Lookups::default());
     let b1 = edit(
-        json!({"op": "add_activity", "code": "B1", "name": "B", "wbs": "ROOT", "duration": "1d"}),
+        json!({"op": "add_activity", "code": "B1", "name": "B", "wbs": "ROOT", "calendar": "Five day", "duration": "1d"}),
     );
     assert_eq!(
         code(super::apply_with(&mut s, &b1, &mut ids, &mut lookups)),
