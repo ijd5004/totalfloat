@@ -8,8 +8,8 @@ use clap::ValueEnum;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, explain_with_projects,
-    schedule_with_projects,
+    DateField, DateProvenance, ExplainError, ExplainStep, Explanation, ScheduleResult,
+    explain_with_results, schedule_with_projects,
 };
 use totalfloat_model::{
     Activity, ActivityId, CalendarId, FloatType, Leveling, Minutes, RelationshipType, ResourceId,
@@ -662,11 +662,16 @@ pub fn report_on(
         Some(result) => Cow::Borrowed(result),
         None => Cow::Owned(plain(loaded, schedule, schedules)?),
     };
+    // The other projects leveled with this one give the leveled dates its
+    // links read (TF-043, item 19).
+    let others: Vec<&ScheduleResult> = leveled
+        .map(|(_, run)| run.1.values().collect())
+        .unwrap_or_default();
     let fields = dates(field, schedule);
     let explanations = fields
         .iter()
         .map(|&date| {
-            explain_with_projects((schedule, schedules), &result, target.id, date)
+            explain_with_results((schedule, schedules), (&result, &others), target.id, date)
                 .map_err(|e| refused(target, &e))
         })
         .collect::<Result<Vec<_>, _>>()?;
