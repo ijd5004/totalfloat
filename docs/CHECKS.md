@@ -28,12 +28,12 @@ Float and dates are the values stored in the file, and the engine's where the fi
 | 8 | High duration | Original duration over 44 days | Unfinished activities | 5% | `high_duration_days`, `high_duration_percent` |
 | 9 | Invalid dates | Actuals after the data date, or forecasts before it | All activities | 0% | none |
 | 10 | Resources | Work with no resource | Unfinished with work | 0% | `resources_percent` |
-| 11 | Missed tasks | Needs a baseline | | n/a | none |
+| 11 | Missed tasks | Finished after the baseline finish, or not finished, with `--baseline` | Activities whose baseline finish is on or before the data date | 5% | `missed_tasks_percent` |
 | 12 | Critical path test | Delays a longest-path activity 600 days and checks the finish moves | | Finish moves | none |
 | 13 | Critical path length index | (Length + float to the required finish) / length, in elapsed time | | 0.95 | `critical_path_length_index` |
-| 14 | Baseline execution index | Needs a baseline | | n/a | none |
+| 14 | Baseline execution index | Activities finished over activities due, with `--baseline` | Activities whose baseline finish is on or before the data date | 0.95 | `baseline_execution_index` |
 
-An XER export doesn't hold a baseline, so checks 11 and 14 are `n/a`. Check 13 needs a required finish, `PROJECT.plan_end_date`. Check 8 uses original duration because the file has no baseline duration, and it doesn't apply the source's planning-window filter.
+An XER export doesn't hold a baseline, so checks 11 and 14 are `n/a` unless `--baseline` names one: an earlier update or the approved plan, as a file or a history store's point. Activities match by Activity ID. A baseline finish is the baseline activity's actual finish, or else its early finish as the baseline stores it, compared with the current file's data date and actual finishes to the minute. Both checks leave out level of effort, WBS summaries and milestones, as PASEG §10.4.4 says programs typically do, and activities in only one of the two files, and say how many they left out. An activity counts as finished when its status is completed, in both checks. In a file with several projects, a project that pairs with nothing in the baseline gets `n/a` for both, with the reason; a baseline that pairs with none of them is refused. Check 14 counts every finished activity, those that finished before their baseline finish included, as the source's ratio does. Check 13 needs a required finish, `PROJECT.plan_end_date`. Check 8 uses original duration because the file has no baseline duration, and it doesn't apply the source's planning-window filter.
 
 ## Further checks
 

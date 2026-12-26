@@ -312,6 +312,13 @@ enum Command {
         /// TOML file of thresholds (see docs/CHECKS.md).
         #[arg(long)]
         config: Option<PathBuf>,
+        /// A baseline for missed tasks and the baseline execution index: an
+        /// earlier XER file of the same project, or a history store's point. Activities match by Activity ID.
+        #[arg(long)]
+        baseline: Option<String>,
+        /// The baseline's project (`proj_id`), if it has several.
+        #[arg(long)]
+        baseline_project: Option<u64>,
         /// Print a Markdown report.
         #[arg(long, conflicts_with = "json")]
         markdown: bool,
@@ -712,6 +719,8 @@ fn main() -> ExitCode {
             file,
             project,
             config,
+            baseline,
+            baseline_project,
             markdown,
             html,
             json,
@@ -719,7 +728,13 @@ fn main() -> ExitCode {
         }) => (
             check::run(
                 &file,
-                project,
+                (
+                    project,
+                    check::Against {
+                        location: baseline.as_deref(),
+                        project: baseline_project,
+                    },
+                ),
                 config.as_deref(),
                 (document(markdown, html), json),
                 output.as_deref(),

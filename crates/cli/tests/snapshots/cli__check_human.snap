@@ -16,10 +16,10 @@ Project rel-fs-positive (1)
   pass Invalid dates: 0.0%, limit 0% (0 of 2)
   FAIL Resources: 100.0%, limit 0% (2 of 2)
        A1, A2
-  n/a  Missed tasks: the file holds no baseline
+  n/a  Missed tasks: no baseline given
   pass Critical path test: A1 delayed 600 days: finish 2026-01-13 17:00 to 2028-05-02 17:00 (0 of 1)
   n/a  Critical path length index: the project has no required finish date
-  n/a  Baseline execution index: the file holds no baseline
+  n/a  Baseline execution index: no baseline given
   pass Open ends: 0.0%, limit 0% (0 of 2)
   pass Out-of-sequence progress: 0.0%, limit 0% (0 of 1)
   pass Constraints overriding logic: 0.0%, limit 0% (0 of 2)

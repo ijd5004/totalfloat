@@ -27,10 +27,10 @@ expression: first
 <tr><td>High duration</td><td class="pass">pass</td><td>0.0%, limit 5%</td><td>0 of 3</td></tr>
 <tr><td>Invalid dates</td><td class="pass">pass</td><td>0.0%, limit 0%</td><td>0 of 3</td></tr>
 <tr><td>Resources</td><td class="pass">pass</td><td>0.0%, limit 0%</td><td>0 of 2</td></tr>
-<tr><td>Missed tasks</td><td class="na">n/a</td><td>the file holds no baseline</td><td>0 of 0</td></tr>
+<tr><td>Missed tasks</td><td class="na">n/a</td><td>no baseline given</td><td>0 of 0</td></tr>
 <tr class="fail"><td>Critical path test</td><td class="fail">FAIL</td><td>A1 delayed 600 days: finish 2026-01-23 17:00 to 2026-01-23 17:00</td><td>1 of 1</td></tr>
 <tr><td>Critical path length index</td><td class="pass">pass</td><td>1.49, limit 0.95, in elapsed time</td><td>0 of 1</td></tr>
-<tr><td>Baseline execution index</td><td class="na">n/a</td><td>the file holds no baseline</td><td>0 of 0</td></tr>
+<tr><td>Baseline execution index</td><td class="na">n/a</td><td>no baseline given</td><td>0 of 0</td></tr>
 <tr class="fail"><td>Open ends</td><td class="fail">FAIL</td><td>33.3%, limit 0%</td><td>1 of 3</td></tr>
 <tr><td>Out-of-sequence progress</td><td class="pass">pass</td><td>0.0%, limit 0%</td><td>0 of 1</td></tr>
 <tr><td>Constraints overriding logic</td><td class="pass">pass</td><td>0.0%, limit 0%</td><td>0 of 3</td></tr>

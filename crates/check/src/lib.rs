@@ -50,6 +50,10 @@ pub struct Thresholds {
     pub high_duration_percent: f64,
     /// Unfinished activities with work and no resource.
     pub resources_percent: f64,
+    /// Activities due by the data date that missed their baseline finish.
+    pub missed_tasks_percent: f64,
+    /// Baseline execution index, at least.
+    pub baseline_execution_index: f64,
     /// Critical path length index, at least.
     pub critical_path_length_index: f64,
     /// Unfinished activities whose float a calendar gap changes.
@@ -75,6 +79,8 @@ impl Default for Thresholds {
             high_duration_days: 44.0,
             high_duration_percent: 5.0,
             resources_percent: 0.0,
+            missed_tasks_percent: 5.0,
+            baseline_execution_index: 0.95,
             critical_path_length_index: 0.95,
             long_lag_days: 44.0,
             hours_per_day: 8.0,
@@ -232,9 +238,62 @@ fn not_applicable(head: (&'static str, &'static str), why: &str) -> Check {
     finish(head, Outcome::NotApplicable, why.to_owned(), none, 0)
 }
 
+/// What checks 11 and 14 measure against: each activity's finish in a
+/// baseline, an earlier update or the approved plan, by Activity ID.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Baseline {
+    /// Each baseline activity's finish: its actual finish, or else its early
+    /// finish as the baseline stores it, by Activity ID (`task_code`).
+    pub finishes: BTreeMap<String, Option<DateTime>>,
+    /// No project in the baseline pairs with the one checked, so checks 11
+    /// and 14 say so rather than measure.
+    pub unpaired: bool,
+}
+
+impl Baseline {
+    /// The finishes `schedule`, a baseline project, holds, for the
+    /// activities checks 11 and 14 count.
+    #[must_use]
+    pub fn of(schedule: &Schedule) -> Self {
+        Self {
+            finishes: schedule
+                .activities
+                .values()
+                .filter(|a| counted(a))
+                .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
+                .collect(),
+            unpaired: false,
+        }
+    }
+
+    /// The baseline for a project nothing in the baseline file pairs with.
+    #[must_use]
+    pub fn unpaired() -> Self {
+        Self {
+            finishes: BTreeMap::new(),
+            unpaired: true,
+        }
+    }
+}
+
+/// Why checks 11 and 14 can't answer without a baseline.
+const NO_BASELINE: &str = "no baseline given";
+const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
+const UNPAIRED: &str = "no project in the baseline pairs with this one";
+
+/// Activities in both the file and the baseline, each with its baseline
+/// finish.
+type Matched<'a> = Vec<(&'a Activity, Option<DateTime>)>;
+
+/// Activities due by the data date with their baseline finish, the matched
+/// activities that finished, and the note on activities left out.
+type Due<'a> = (Vec<(&'a Activity, DateTime)>, Vec<&'a Activity>, String);
+
 /// What the checks read, once.
 struct Facts<'a> {
     schedule: &'a Schedule,
+    /// The baseline checks 11 and 14 measure against, if one was given.
+    baseline: Option<&'a Baseline>,
     result: Option<&'a ScheduleResult>,
     /// The calculation `result` comes from, for the critical path test to
     /// take from.
@@ -251,6 +310,18 @@ struct Facts<'a> {
     /// The file's other projects, for links to them, or none when the
     /// project ignores relationships to other projects.
     others: &'a [Schedule],
+}
+
+/// Whether checks 11 and 14 count `activity`: they leave out level of
+/// effort, WBS summaries and milestones, as PASEG §10.4.4 says programs
+/// typically do.
+const fn counted(activity: &Activity) -> bool {
+    !is_span(activity) && !activity.activity_type.is_milestone()
+}
+
+/// Whether checks 11 and 14 take `activity` as finished.
+fn is_finished(activity: &Activity) -> bool {
+    activity.status == ActivityStatus::Completed
 }
 
 const fn is_span(activity: &Activity) -> bool {
@@ -552,6 +623,119 @@ impl Facts<'_> {
             Vec::new()
         };
         finish_test(head, outcome, measure, Offenders::written(offenders))
+    }
+
+    /// The activities checks 11 and 14 count, leaving out level of effort,
+    /// WBS summaries and milestones: those in both files, each with its
+    /// baseline finish, and how many activities are in only one of them.
+    /// `None` without a baseline.
+    fn matched(&self) -> Option<(Matched<'_>, usize)> {
+        let baseline = self.baseline?;
+        let mut matched = Vec::new();
+        let mut here = BTreeSet::new();
+        let mut new_since = 0;
+        for a in self.schedule.activities.values().filter(|a| counted(a)) {
+            here.insert(a.code.as_str());
+            if let Some(&finish) = baseline.finishes.get(&a.code) {
+                matched.push((a, finish));
+            } else {
+                new_since += 1;
+            }
+        }
+        let gone_since = baseline
+            .finishes
+            .keys()
+            .filter(|code| !here.contains(code.as_str()))
+            .count();
+        Some((matched, new_since + gone_since))
+    }
+
+    /// The matched activities whose baseline finish is on or before the data
+    /// date, and the measure's note on activities left out.
+    fn due(&self) -> Result<Due<'_>, &'static str> {
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return Err(UNPAIRED);
+        }
+        let Some((matched, unmatched)) = self.matched() else {
+            return Err(NO_BASELINE);
+        };
+        let Some(data_date) = self.schedule.project.data_date else {
+            return Err("the file has no data date");
+        };
+        let due = matched
+            .iter()
+            .filter_map(|&(a, finish)| Some((a, finish.filter(|f| *f <= data_date)?)))
+            .collect::<Vec<_>>();
+        if due.is_empty() {
+            return Err(NONE_DUE);
+        }
+        let finished = matched
+            .iter()
+            .map(|&(a, _)| a)
+            .filter(|a| is_finished(a))
+            .collect();
+        let note = if unmatched == 0 {
+            String::new()
+        } else {
+            format!("; {unmatched} in only one of the file and the baseline, left out")
+        };
+        Ok((due, finished, note))
+    }
+
+    /// DCMA check 11: of the activities due by the data date in the
+    /// baseline, those that finished after their baseline finish or haven't
+    /// finished.
+    fn missed_tasks(&self) -> Check {
+        let head = ("dcma-11-missed-tasks", "Missed tasks");
+        let (due, _, note) = match self.due() {
+            Ok(due) => due,
+            Err(why) => return not_applicable(head, why),
+        };
+        let missed = due.iter().filter(|&&(a, finish)| {
+            !is_finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
+        });
+        let mut check = share_of(
+            head,
+            codes(missed.map(|&(a, _)| a)),
+            due.len(),
+            self.thresholds.missed_tasks_percent,
+        );
+        check.measure.push_str(&note);
+        check
+    }
+
+    /// DCMA check 14: the activities finished over the activities due by the
+    /// data date in the baseline. It lists the due activities that haven't
+    /// finished.
+    fn baseline_execution_index(&self) -> Check {
+        let head = ("dcma-14-bei", "Baseline execution index");
+        let (due, finished, note) = match self.due() {
+            Ok(due) => due,
+            Err(why) => return not_applicable(head, why),
+        };
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "counts of activities are far below 2^52"
+        )]
+        let index = finished.len() as f64 / due.len() as f64;
+        let limit = self.thresholds.baseline_execution_index;
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !is_finished(a));
+        finish(
+            head,
+            outcome,
+            format!(
+                "{index:.2} ({} finished of {} due), limit {limit}{note}",
+                finished.len(),
+                due.len()
+            ),
+            codes(unfinished),
+            due.len(),
+        )
     }
 
     /// (critical path length + float to the required finish) / length.
@@ -875,9 +1059,26 @@ fn minutes_of_days(days: i64, day_minutes: f64) -> i64 {
 /// for links between them.
 #[must_use]
 pub fn assess(schedule: &Schedule, projects: &[Schedule], thresholds: &Thresholds) -> Assessment {
+    assess_against(schedule, projects, thresholds, None)
+}
+
+/// [`assess`], with checks 11 and 14 measured against `baseline` where one
+/// is given.
+#[must_use]
+pub fn assess_against(
+    schedule: &Schedule,
+    projects: &[Schedule],
+    thresholds: &Thresholds,
+    baseline: Option<&Baseline>,
+) -> Assessment {
     let options = &schedule.project.options;
     let calculated = schedule_with_projects_reusing(schedule, options, projects, None).ok();
-    assessed(schedule, projects, thresholds, calculated.as_ref())
+    assessed(
+        schedule,
+        projects,
+        (thresholds, baseline),
+        calculated.as_ref(),
+    )
 }
 
 /// [`assess`], with `calculated` standing for the calculation it makes:
@@ -892,13 +1093,13 @@ pub fn assess_calculated(
     thresholds: &Thresholds,
     calculated: &Calculated,
 ) -> Assessment {
-    assessed(schedule, projects, thresholds, Some(calculated))
+    assessed(schedule, projects, (thresholds, None), Some(calculated))
 }
 
 fn assessed(
     schedule: &Schedule,
     projects: &[Schedule],
-    thresholds: &Thresholds,
+    (thresholds, baseline): (&Thresholds, Option<&Baseline>),
     calculated: Option<&Calculated>,
 ) -> Assessment {
     let options = &schedule.project.options;
@@ -911,6 +1112,7 @@ fn assessed(
     let links = schedule.relationships.values();
     let facts = Facts {
         schedule,
+        baseline,
         result,
         calculated,
         thresholds,
@@ -924,7 +1126,6 @@ fn assessed(
             projects
         },
     };
-    let no_baseline = "the file holds no baseline";
     let checks = std::thread::scope(|scope| {
         // The critical path test calculates the schedule again, which takes
         // longer than the other checks together, so they run beside it. Each
@@ -942,11 +1143,11 @@ fn assessed(
             facts.high_duration(),
             facts.invalid_dates(),
             facts.resources(),
-            not_applicable(("dcma-11-missed-tasks", "Missed tasks"), no_baseline),
+            facts.missed_tasks(),
         ];
         let rest = [
             facts.critical_path_length_index(),
-            not_applicable(("dcma-14-bei", "Baseline execution index"), no_baseline),
+            facts.baseline_execution_index(),
             facts.open_ends(),
             facts.out_of_sequence(),
             facts.constraints_overriding_logic(),
