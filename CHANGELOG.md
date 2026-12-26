@@ -15,6 +15,9 @@
 
 ### Fixed
 
+- When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.
+- An XER `TASK` row with a negative `target_drtn_hr_cnt` or `remain_drtn_hr_cnt` is left out, and its project is refused with the row and value named ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md) item 8). Before, a negative original duration was read without a word, and a negative remaining duration was refused without naming the activity.
+- `import` refuses an MS Project XML file with a link `Type` other than 0 to 3, a `LinkLag` that isn't a number, or an assignment's `Units` that is `NaN` or negative, and names the element and its text. Before, such a link became finish-to-start with no lag, and such units became none or negative units an hour. `export --to msproject` leaves out negative units an hour with a note, so the file it writes reads back.
 - `explain --level`, and the app's **Why** panel under leveling, give the leveled date that a link to another project read, when that project is leveled with this one, such as `SYN1: A1 leveled finish 2026-01-09 17:00: as project SYN1, leveled with this one, gives it`. Before, the step said the other project's file doesn't record the date.
 - The app's **Drives the finish** tag, and `drives_finish` in `/api/1/rows`, show the longest path TotalFloat calculated for an XER exported without `TASK.driving_path_flag`. Before, no activity of such a file had the tag.
 - The app's **Trend** view ends an achieved milestone's line at the update where it was achieved, with a filled dot, as `trend --html` does. Before, the line ran on across every later update.

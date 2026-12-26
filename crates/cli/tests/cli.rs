@@ -3953,6 +3953,57 @@ fn a_reader_that_goes_away_ends_the_command_quietly() {
     assert_eq!(child.wait().unwrap().code(), Some(0));
 }
 
+/// A refusal's hint names the way on: `--ignore-external` for a link to a
+/// project the file doesn't hold, `--project` when the file has others, and
+/// nothing more when it has none.
+#[test]
+fn a_schedule_refusal_s_hint_names_the_way_on() {
+    let hint = |file: &str| {
+        let (code, stdout, _) = run(&["schedule", file, "--json"]);
+        assert_eq!(code, Some(1), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+        doc["error"]["hint"].as_str().unwrap().to_owned()
+    };
+    let external = hint(FIXTURE);
+    assert!(external.contains("--ignore-external"), "{external}");
+    let directory = tempfile::tempdir().unwrap();
+    // A constraint with no date, which the engine refuses.
+    let undated = |task| {
+        [
+            ("TASK", task, "cstr_type", "CS_MSO"),
+            ("TASK", task, "cstr_date", ""),
+        ]
+    };
+    let one = edited(directory.path(), "rel-fs-positive", &undated("2"));
+    assert_eq!(hint(&one), "nothing was changed");
+    let two = edited(directory.path(), "two-projects", &undated("201"));
+    let other = hint(&two);
+    assert!(other.contains("--project"), "{other}");
+    assert!(!other.contains("--ignore-external"), "{other}");
+}
+
+/// A negative activity duration leaves its row out, so the project is
+/// refused as incomplete, and the reason quotes the value.
+#[test]
+fn a_negative_duration_is_refused_with_its_value() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[("TASK", "1", "target_drtn_hr_cnt", "-40")],
+    );
+    let (code, stdout, _) = run(&["schedule", &file, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "incomplete-network", "{stdout}");
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("target_drtn_hr_cnt is `-40` hours, which is negative"),
+        "{message}"
+    );
+}
+
 #[test]
 fn query_explains_bad_input() {
     let error = |args: &[&str], expected: &str| {

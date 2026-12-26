@@ -124,6 +124,16 @@ pub enum EngineError {
     },
 }
 
+impl EngineError {
+    /// Whether this refuses a link to another project (TF-030), which
+    /// [`ScheduleOptions::ignore_external_relationships`] clears by leaving
+    /// such links out.
+    #[must_use]
+    pub fn is_external_link(&self) -> bool {
+        matches!(self, Self::Unsupported(why) if cpm::EXTERNAL_REFUSALS.contains(why))
+    }
+}
+
 /// The relationships in a project that its recorded progress has broken, in ID
 /// order: work that started or finished before its logic allowed. Relationships
 /// to other projects aren't included.

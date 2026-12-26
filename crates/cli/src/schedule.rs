@@ -6,8 +6,8 @@ use std::path::Path;
 
 use serde::Serialize;
 use totalfloat_engine::{
-    ActivityResult, Calculated, DateField, DateProvenance, ScheduleResult, schedule_open_together,
-    schedule_reusing,
+    ActivityResult, Calculated, DateField, DateProvenance, EngineError, ScheduleResult,
+    schedule_open_together, schedule_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, DateTime, FloatPathMode, Leveling, Minutes,
@@ -551,11 +551,27 @@ fn describe(before: &Schedule, after: &Schedule, result: &ScheduleResult) -> Pro
     }
 }
 
-fn refused(project: u64, error: impl std::fmt::Display) -> CliError {
+/// A project that couldn't be calculated or written, in a file of
+/// `projects` projects. The hint names the way on: `--ignore-external` when
+/// the project links to one the file doesn't hold (`external`), and
+/// `--project` when the file has others to schedule.
+fn refused(
+    project: u64,
+    error: impl std::fmt::Display,
+    (projects, external): (usize, bool),
+) -> CliError {
+    let hint = if external {
+        "nothing was changed; --ignore-external calculates each project on its own logic, \
+         without its links to other projects"
+    } else if projects > 1 {
+        "nothing was changed; --project schedules one of the file's other projects"
+    } else {
+        "nothing was changed"
+    };
     CliError::new(
         "schedule-refused",
         format!("project {project}: {error}"),
-        "nothing was changed; schedule a single other project in the file instead",
+        hint,
     )
 }
 
@@ -1048,7 +1064,7 @@ fn settle(
                 .or_else(|| previous.and_then(|kept| kept.get(&project.0)));
             let calculated =
                 schedule_reusing(&schedules[index], &options, (schedules, opened), prior)
-                    .map_err(|e| refused(project.0, e))?;
+                    .map_err(|e| engine_refused(project.0, e, schedules.len()))?;
             let result = calculated.result();
             if let Some(finish) = result.project.network_finish {
                 moved |= finishes.insert(project, finish) != Some(finish);
@@ -1068,6 +1084,12 @@ fn settle(
         ));
     }
     Ok(results)
+}
+
+/// [`refused`], for the engine's `error`.
+fn engine_refused(project: u64, error: EngineError, projects: usize) -> CliError {
+    let external = error.is_external_link();
+    refused(project, error, (projects, external))
 }
 
 fn differences(lines: &mut Vec<String>, changes: &Changes) {
@@ -1234,7 +1256,7 @@ pub fn logged(
     let scheduled = write
         .then(|| {
             patch_all(&loaded.raw, &loaded.schedules, &run.edited)
-                .map_err(|(id, e)| refused(id.0, e))
+                .map_err(|(id, e)| refused(id.0, e, (loaded.schedules.len(), false)))
         })
         .transpose()?;
     let projects = run
@@ -1307,7 +1329,7 @@ pub fn fresh_reusing(
     );
     let run = calculate_with(file, (project, data_date), &Overrides::default(), previous)?;
     let raw = patch_all(&loaded.raw, &loaded.schedules, &run.edited)
-        .map_err(|(id, e)| refused(id.0, e))?;
+        .map_err(|(id, e)| refused(id.0, e, (loaded.schedules.len(), false)))?;
     Ok(Fresh {
         projects: run.reports,
         schedules: run.edited,

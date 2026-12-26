@@ -224,7 +224,7 @@ fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<S
 }
 
 /// Why a required value kept its row out, quoting the value as the file has
-/// it. Hours must be whole minutes (TF-012).
+/// it. Hours must be whole minutes (TF-012), and a duration zero or more.
 fn reason(field: &str, value: Option<&str>) -> String {
     let Some(value) = value else {
         return format!("it has no {field} value");
@@ -242,6 +242,9 @@ fn reason(field: &str, value: Option<&str>) -> String {
         return format!("{field} is `{shown}`, which can't be read");
     }
     match value.parse::<Decimal>() {
+        Ok(hours) if hours.coefficient() < 0 && field != "lag_hr_cnt" => {
+            format!("{field} is `{shown}` hours, which is negative")
+        }
         Ok(hours) if hours.is_whole_minutes() => {
             format!("{field} is `{shown}` hours, which is too large")
         }

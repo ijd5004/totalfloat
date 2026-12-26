@@ -200,6 +200,29 @@ impl Diagnostics {
         Some(minutes)
     }
 
+    /// A required activity duration: [`Self::required_minutes`], and zero or
+    /// more, since a negative duration is damage to the file (TF-012 item 8,
+    /// docs/rules/TF-012-xer-hours-and-whole-minutes.md). Lags may be
+    /// negative and don't come through here.
+    fn required_duration(
+        &mut self,
+        cell: &Cell<'_, Decimal>,
+        source: RowRef,
+        field: &str,
+    ) -> Option<m::Minutes> {
+        let minutes = self.required_minutes(cell, source, field)?;
+        if !minutes.is_negative() {
+            return Some(minutes);
+        }
+        self.warn(
+            DiagnosticKind::SkippedRow,
+            Some(source),
+            field,
+            "required duration is negative; row retained raw",
+        );
+        None
+    }
+
     /// An optional date the schedule is calculated from. Empty means no date, but
     /// a date that can't be read isn't the same, so it leaves the row out, and
     /// the error means that. Stored results stay optional.

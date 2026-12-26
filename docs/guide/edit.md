@@ -209,9 +209,9 @@ totalfloat edit plant.xer --from-sheet activities.xlsx -o plant-edited.xer
 | `code:TYPE` | Sets its value of an activity code type, or takes it off when blank |
 | `udf:FIELD` | Sets its user-defined field value, or takes it off when blank |
 
-Other columns `query` gives, such as dates, floats and costs, are worked out by the schedule, so they're left as they are. Spaces around a value and the kind of line break don't count as changes. Rows can be left out or put in any order; an Activity ID the schedule doesn't have is refused, since re-import doesn't add activities (`import` and `edit --add-activity` do).
+Other columns `query` gives, such as dates, floats and costs, are worked out by the schedule, so they're left as they are. Spaces around a value and the kind of line break don't count as changes. Rows can be left out or put in any order; an Activity ID the schedule doesn't have is refused, since re-import doesn't add activities (`import` and `edit --add` do).
 
-A Relationships sheet, with `predecessor`, `successor`, and if wanted `link_type` (`FS`, `SS`, `FF` or `SF`) and `lag` (`2d`) or `link_lag_hours`, lists the links among the Activities sheet's activities: links it adds are added, a changed lag is changed, and links between those activities that it leaves out are removed. A blank or missing type or lag keeps the link's own; a new link without them is FS with no lag. A lag can be written `+2d`, as `--add-link` takes it.
+A Relationships sheet, with `predecessor`, `successor`, and if wanted `link_type` (`FS`, `SS`, `FF` or `SF`) and `lag` (`2d`) or `link_lag_hours`, lists the links among the Activities sheet's activities: links it adds are added, a changed lag is changed, and links between those activities that it leaves out are removed. A blank or missing type or lag keeps the link's own; a new link without them is FS with no lag. A lag can be written `+2d`, as `--link` takes it.
 
 Every problem is reported at its sheet, row and column, as `Activities row 3 column original_duration_hours`, and nothing changes unless every row is good. The edits come before the run's others, and `--from-sheet` can't be used with `--where` or `--apply`. A file with several projects needs `--project`.
 
