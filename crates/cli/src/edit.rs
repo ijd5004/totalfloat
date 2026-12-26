@@ -5006,15 +5006,25 @@ mod tests {
             let base = calculated(fixture);
             let moved_to = data_date.map(|d| crate::error::parse_date(d).unwrap());
             let (schedules, touched, changed) = applied(&base, &edits, moved_to).unwrap();
-            let reach = (None, moved_to);
-            // Afresh, and taking from the base's calculation, as `serve` does.
-            let kept = crate::schedule::fresh(&base, None, None).unwrap().kept;
-            for previous in [None, Some(&kept)] {
-                let parts = (schedules.clone(), touched.as_slice(), changed.as_slice());
-                let direct = super::written_directly((&base, previous), parts, reach)
-                    .unwrap_or_else(|e| panic!("{what}: {}", e.message));
-                let full = super::through_file((&base, previous), &changed, reach, true).unwrap();
-                same_written(&direct, &full, &what);
+            // Every project, and in a file of several each one alone, as
+            // `--project` asks: the others are written as edited.
+            let mut projects = vec![None];
+            if base.schedules.len() > 1 {
+                projects.extend(base.schedules.iter().map(|s| Some(s.project.id.0)));
+            }
+            for project in projects {
+                let reach = (project, moved_to);
+                let what = format!("{what}, project {project:?}");
+                // Afresh, and taking from the base's calculation, as `serve` does.
+                let kept = crate::schedule::fresh(&base, project, None).unwrap().kept;
+                for previous in [None, Some(&kept)] {
+                    let parts = (schedules.clone(), touched.as_slice(), changed.as_slice());
+                    let direct = super::written_directly((&base, previous), parts, reach)
+                        .unwrap_or_else(|e| panic!("{what}: {}", e.message));
+                    let full =
+                        super::through_file((&base, previous), &changed, reach, true).unwrap();
+                    same_written(&direct, &full, &what);
+                }
             }
         }
     }

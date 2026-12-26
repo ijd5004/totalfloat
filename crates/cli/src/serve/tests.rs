@@ -1670,6 +1670,32 @@ mod feed {
         assert!(Arc::ptr_eq(&now, &app.current()));
     }
 
+    /// The server showing another view and coming back between two looks is
+    /// announced, though the point is the one last announced: a page may
+    /// have loaded the view in between.
+    #[test]
+    fn a_view_shown_again_at_the_same_point_is_announced() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let app = App::new(store.clone(), View::open(&store).unwrap());
+        let events = Events::default();
+        let mut feed = Feed::new(&app).unwrap().unwrap();
+        assert_eq!(
+            tick(&mut feed, &app, &events),
+            Vec::<serde_json::Value>::new()
+        );
+        let (_, head) = app.current().point().unwrap();
+        app.show(View::open(&store).unwrap());
+        app.show(View::open(&store).unwrap());
+        let sent = tick(&mut feed, &app, &events);
+        assert_eq!(kinds(&sent), ["view"], "{sent:?}");
+        assert_eq!(sent[0]["head"], head.as_str());
+        assert_eq!(
+            tick(&mut feed, &app, &events),
+            Vec::<serde_json::Value>::new()
+        );
+    }
+
     #[test]
     fn a_proposal_is_announced_when_made_and_when_decided() {
         let directory = tempfile::tempdir().unwrap();

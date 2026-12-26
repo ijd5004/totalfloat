@@ -150,7 +150,7 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
 const VIEW_TRIES = 3;
 
 /** Everything the shell shows, or why it couldn't be fetched. */
-async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
+export async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
     for (let tries = 1; ; tries++) {
       try {

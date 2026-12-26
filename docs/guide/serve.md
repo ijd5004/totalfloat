@@ -365,7 +365,7 @@ the token as `?session=TOKEN`. Each event's data is a `totalfloat.event/1` docum
 | `changeset` | a changeset was recorded: its log entry, and the branch it's on or proposed for |
 | `proposal` | a proposal was made (`new`) or accepted or rejected (`decided`), with the changeset |
 | `branch` | a branch was `created`, `moved` or `deleted`, with where it points now and before |
-| `view` | the schedule shown is now another point, already calculated: fetch what you show again |
+| `view` | the server shows a new view, already calculated, usually of another point: fetch what you show again unless you show that point |
 
 The schedule is calculated again only when the point served moved; a look at an unchanged store
 reads three small things and nothing more. A page that falls too far behind gets `resync`

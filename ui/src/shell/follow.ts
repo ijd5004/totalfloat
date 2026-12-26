@@ -6,28 +6,24 @@ export function pointOf(branch: string | null | undefined, head: string | null |
 }
 
 /**
- * The point a live feed event names for what's shown: a `view`'s, or the
- * branch shown's new head when it moves. Null for any other event.
- */
-function eventPoint(event: ServerEvent, branch: string | null): string | null {
-  if (event.event === "view") return pointOf(event.branch, event.head);
-  if (event.event === "branch" && event.change === "moved" && branch !== null && event.name === branch) {
-    return pointOf(event.name, event.head);
-  }
-  return null;
-}
-
-/**
  * Whether a live feed event needs what's shown fetched again. `aimed` is the
  * point the latest load shows or is fetching, if known, and `branch` the
- * branch shown. A `view` of that point, or the branch shown moving to it,
- * adds nothing: a page that just recorded an edit is already fetching it.
- * Any other `view` or branch change loads.
+ * branch shown. A `view` of that point adds nothing: a page that just recorded
+ * an edit is already fetching it. The branch shown moving is left to the
+ * `view` event: the server announces every view it shows, and the store can
+ * move before the server shows its new head.
  */
 export function eventLoads(event: ServerEvent, aimed: string | null, branch: string | null): boolean {
-  if (event.event !== "view" && event.event !== "branch") return false;
-  const point = eventPoint(event, branch);
-  return point === null || point !== aimed;
+  switch (event.event) {
+    case "view": {
+      const point = pointOf(event.branch, event.head);
+      return point === null || point !== aimed;
+    }
+    case "branch":
+      return !(event.change === "moved" && branch !== null && event.name === branch);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -47,10 +43,15 @@ export class Following {
   /** Notices skipped while the latest load was out, by point. */
   private readonly skipped = new Set<string>();
 
-  /** A load started, for `point` if what asked for it knows the point. */
+  /**
+   * A load started, for `point` if what asked for it knows the point. It
+   * reads the summary after every notice heard so far, so the notices an
+   * earlier load skipped are this one's to meet no longer.
+   */
   started(point: string | null): void {
     this.aimed = point;
     this.out = true;
+    this.skipped.clear();
   }
 
   /**
@@ -71,7 +72,7 @@ export class Following {
 
   /** A feed notice: whether to load, and for what point. */
   heard(event: ServerEvent): { load: boolean; point: string | null } {
-    const point = eventPoint(event, this.branch);
+    const point = event.event === "view" ? pointOf(event.branch, event.head) : null;
     if (eventLoads(event, this.aimed, this.branch)) return { load: true, point };
     if (point !== null && this.out) this.skipped.add(point);
     return { load: false, point: null };
