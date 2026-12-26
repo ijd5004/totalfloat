@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type Api, ApiError, type Explanation, type Fields, type Layout, type Leveling, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
+import { type Api, ApiError, type At, type Explanation, type Fields, type Layout, type Leveling, type Links, type ProjectWbs, type Rows, type Summary, type Wbs, failure } from "../api";
 import { type Registry, appTakes, bindingOf } from "../commands";
 import { ChangesPanel } from "../edit/ChangesPanel";
 import { type Change, Editing, changesWaiting, latest as latestChanges, wbsNamed } from "../edit/editing";
@@ -74,14 +74,19 @@ const NOTHING: Shown = { summary: null, rows: null, links: null, order: null, na
  * The rows with `level`'s leveled dates; if leveling is refused, as for work
  * that fits nowhere, the plain rows and the refusal.
  */
-async function rowsLeveled(api: Api, level: Leveling): Promise<{ rows: Rows; refused: ApiError | null }> {
-  if (level === "off") return { rows: await api.rows(), refused: null };
+async function rowsLeveled(api: Api, level: Leveling, of: At = {}): Promise<{ rows: Rows; refused: ApiError | null }> {
+  if (level === "off") return { rows: await api.rows(of), refused: null };
   try {
-    return { rows: await api.rows({ level }), refused: null };
+    return { rows: await api.rows({ ...of, level }), refused: null };
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status === 0) throw error;
-    return { rows: await api.rows(), refused: error };
+    if (!(error instanceof ApiError) || error.status === 0 || viewMoved(error)) throw error;
+    return { rows: await api.rows(of), refused: error };
   }
+}
+
+/** Whether a read was refused because the server shows another view now. */
+function viewMoved(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "view-moved";
 }
 
 /**
@@ -141,23 +146,47 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
   { id: "history", command: "view.history", label: "History", name: "History: changes, branches and baselines", keys: ["alt+h"] },
 ];
 
+/** How many times a load starts again when the view moves during it. */
+const VIEW_TRIES = 3;
+
 /** Everything the shell shows, or why it couldn't be fetched. */
 async function fetchShown(api: Api, level: Leveling = "off"): Promise<Shown | ApiError> {
   try {
-    // First, so the rest is of the point it names or a later one: the live
-    // feed's notice of that point is then skipped (`follow.ts`).
-    const summary = await api.summary();
-    // The WBS tree only orders the bands; without it they fall back to code order.
-    const wbs = api.wbs().catch(() => null);
-    // Without them the grid still shows, with no filtering or grouping by codes and fields.
-    const fields = api.fields().catch(() => null);
-    const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level), api.links(), wbs, fields]);
-    return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
+    for (let tries = 1; ; tries++) {
+      try {
+        return await fetchView(api, level);
+      } catch (error) {
+        if (!viewMoved(error) || tries >= VIEW_TRIES) throw error;
+      }
+    }
   } catch (error) {
     return error instanceof ApiError
       ? error
       : new ApiError(0, "unreachable", "The server couldn't be reached.", "Is `totalfloat serve` still running?");
   }
+}
+
+/**
+ * Everything the shell shows, all from the one view the summary came from:
+ * the live feed's notice of its point is then skipped (`follow.ts`). Each
+ * read names that view, and is refused with `view-moved` if the server shows
+ * another by then.
+ */
+async function fetchView(api: Api, level: Leveling): Promise<Shown> {
+  const { summary, view } = await api.summaryShown();
+  const of: At = view ? { view } : {};
+  // Left out if it can't be read, unless the view moved.
+  const optional = <T,>(read: Promise<T>): Promise<T | null> =>
+    read.catch((error: unknown) => {
+      if (viewMoved(error)) throw error;
+      return null;
+    });
+  // The WBS tree only orders the bands; without it they fall back to code order.
+  const wbs = optional(api.wbs(of));
+  // Without them the grid still shows, with no filtering or grouping by codes and fields.
+  const fields = optional(api.fields(of));
+  const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level, of), api.links(of), wbs, fields]);
+  return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
 }
 
 /** The WBS's order, or null for code order if the tree is missing or malformed. */

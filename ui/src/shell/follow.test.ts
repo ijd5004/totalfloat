@@ -45,8 +45,10 @@ describe("eventLoads", () => {
     expect(eventLoads(view("main", null), null, "main")).toBe(true);
   });
 
-  it("leaves the branch shown moving to the view event that follows", () => {
-    expect(eventLoads(branch("moved", "main", "c2"), pointOf("main", "c1"), "main")).toBe(false);
+  it("skips the branch shown moving to the point already fetched, and loads it moving to another", () => {
+    expect(eventLoads(branch("moved", "main", "c2"), pointOf("main", "c2"), "main")).toBe(false);
+    expect(eventLoads(branch("moved", "main", "c2"), pointOf("main", "c1"), "main")).toBe(true);
+    expect(eventLoads(branch("moved", "main", "c2"), null, "main")).toBe(true);
   });
 
   it("loads another branch moving, and any branch made or dropped, for the picker", () => {
@@ -134,9 +136,50 @@ describe("Following", () => {
     expect(following.after("c1").waits).toBe(false);
   });
 
-  it("leaves the branch shown moving to its view notice", () => {
+  it("loads when the branch shown moves to a head no load is for, and skips its view notice", () => {
     const following = showing();
+    const heard = following.heard(branch("moved", "main", "c2"));
+    expect(heard).toEqual({ load: true, point: pointOf("main", "c2") });
+    following.started(heard.point);
+    expect(following.heard(view("main", "c2")).load).toBe(false);
+    expect(following.finished(true, "main", "c2")).toBe(false);
+  });
+
+  it("skips the branch shown moving to the head an edit's load is for", () => {
+    const following = showing();
+    following.started(following.after("c2").point);
     expect(following.heard(branch("moved", "main", "c2")).load).toBe(false);
-    expect(following.heard(view("main", "c2"))).toEqual({ load: true, point: pointOf("main", "c2") });
+    expect(following.finished(true, "main", "c2")).toBe(false);
+  });
+
+  it("loads when the branch shown moves though no view notice follows", () => {
+    // The server showed alt and went back to main between two looks of the
+    // feed, so the page that loaded alt hears only that alt moved.
+    const following = new Following();
+    following.started(null);
+    following.finished(true, "alt", "c1");
+    expect(following.heard(branch("moved", "alt", "c2")).load).toBe(true);
+  });
+
+  it("loads again when the load an edit waited for fails", () => {
+    const following = showing();
+    const heard = following.heard(view("main", "c2"));
+    following.started(heard.point);
+    expect(following.after("c2").waits).toBe(true);
+    expect(following.finished(false, null, null)).toBe(true);
+  });
+
+  it("loads again when the load an edit waited for shows another point", () => {
+    const following = showing();
+    following.started(following.heard(view("main", "c2")).point);
+    expect(following.after("c2").waits).toBe(true);
+    expect(following.finished(true, "alt", "c2")).toBe(true);
+  });
+
+  it("holds when the load an edit waited for shows its point", () => {
+    const following = showing();
+    following.started(following.heard(view("main", "c2")).point);
+    expect(following.after("c2").waits).toBe(true);
+    expect(following.finished(true, "main", "c2")).toBe(false);
   });
 });

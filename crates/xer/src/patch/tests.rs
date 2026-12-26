@@ -97,17 +97,21 @@ fn unchanged_assignments_leave_their_activity_s_totals_as_they_are() {
     let raw = with_assignments();
     let mut s = to_model(&raw).0.remove(0);
     let mut first = s.assignments.values().next().unwrap().clone();
-    let mut second = first.clone();
-    second.id = m::AssignmentId(first.id.0 + 100);
-    second.source = None;
-    first.amounts.budgeted_units = Some(5_000_000_000.0);
-    second.amounts.budgeted_units = Some(0.1);
     let activity = first.activity;
+    // Added and taken away in this order, these units leave about 1.1e-6
+    // behind, which a total rounded to 1e-6 shows.
+    for n in 1..=3 {
+        let mut small = first.clone();
+        small.id = m::AssignmentId(first.id.0 + 100 * n);
+        small.source = None;
+        small.amounts.budgeted_units = Some(0.1);
+        s.assignments.insert(small.id, small);
+    }
+    first.amounts.budgeted_units = Some(5_000_000_000.0);
     s.assignments.insert(first.id, first);
-    s.assignments.insert(second.id, second);
     let raw = raw::read(bytes(&patch(&raw, &s).unwrap())).unwrap();
     let mut s = to_model(&raw).0.remove(0);
-    assert_eq!(s.assignments.len(), 2);
+    assert_eq!(s.assignments.len(), 4);
     s.activities.get_mut(&activity).unwrap().primary_constraint = Some(m::Constraint {
         kind: m::ConstraintType::AsLateAsPossible,
         date: None,
@@ -118,6 +122,25 @@ fn unchanged_assignments_leave_their_activity_s_totals_as_they_are() {
     let cells = changed_cells(&d.removed[0].1, &d.added[0].1);
     let task = raw.table("TASK").unwrap();
     assert_eq!(cells, [task.field_index("cstr_type").unwrap() + 1]);
+}
+
+/// A negative zero, as an edit given `-0.0` sets it, is written `0`, the same
+/// as the zero it maps back to.
+#[test]
+fn a_negative_zero_is_written_as_zero() {
+    assert_eq!(percent(Some(-0.0)).as_deref(), Some("0"));
+    assert_eq!(decimal(Some(-0.0)).as_deref(), Some("0"));
+    let raw = fixture();
+    let mut s = project_one(&raw);
+    s.activities
+        .get_mut(&m::ActivityId(101))
+        .unwrap()
+        .physical_percent_complete = Some(-0.0);
+    let out = patch(&raw, &s).unwrap();
+    let at = row_of(s.activities[&m::ActivityId(101)].source, "activity 101").unwrap();
+    let task = &out.tables()[at.table];
+    let column = task.field_index("phys_complete_pct").unwrap();
+    assert_eq!(task.rows[at.row].get(column), Some("0"));
 }
 
 /// A fixture whose assignment row has every units and cost column.

@@ -814,6 +814,60 @@ mod against_mcp {
         assert_eq!(refused["error"]["code"], "read-only");
     }
 
+    /// Each read of what's shown names its view's number, and a read that
+    /// asks for a view no longer shown is refused, so a page's reads all come
+    /// from one view. A read of another point has no number.
+    #[tokio::test]
+    async fn reads_of_what_s_shown_come_from_the_view_they_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let app = Arc::new(App::new(store.clone(), View::open(&store).unwrap()));
+        let read = |path: String| {
+            let app = Arc::clone(&app);
+            async move {
+                let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+                let response = api(app).oneshot(request).await.unwrap();
+                let number = response
+                    .headers()
+                    .get(crate::serve::VIEW_HEADER)
+                    .map(|v| v.to_str().unwrap().to_owned());
+                let status = response.status();
+                let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (
+                    status,
+                    number,
+                    serde_json::from_slice::<Value>(&bytes).unwrap(),
+                )
+            }
+        };
+        let (status, first, summary) = read("/api/1/summary".to_owned()).await;
+        assert!(status.is_success(), "{summary}");
+        let first = first.unwrap();
+        let (status, number, rows) = read(format!("/api/1/rows?view={first}")).await;
+        assert!(status.is_success(), "{rows}");
+        assert_eq!(number.as_deref(), Some(first.as_str()));
+        let edit = json!({
+            "edits": [{"op": "set_duration", "activity": "A2", "original": "16h"}],
+            "head": summary["head"],
+            "message": "Longer",
+        });
+        let (status, answer) = call_app(&app, "POST", "/api/1/edit", Some(edit)).await;
+        assert!(status.is_success(), "{answer}");
+        let (status, number, refused) = read(format!("/api/1/rows?view={first}")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["error"]["code"], "view-moved");
+        assert_eq!(number, None);
+        let (_, now, _) = read("/api/1/summary".to_owned()).await;
+        let now = now.unwrap();
+        assert_ne!(now, first);
+        let (status, _, links) = read(format!("/api/1/links?view={now}")).await;
+        assert!(status.is_success(), "{links}");
+        let head = summary["head"].as_str().unwrap();
+        let (status, number, old) = read(format!("/api/1/summary?at={head}&view={first}")).await;
+        assert!(status.is_success(), "{old}");
+        assert_eq!(number, None);
+    }
+
     #[tokio::test]
     async fn one_schedule_served_has_no_portfolio() {
         let directory = tempfile::tempdir().unwrap();

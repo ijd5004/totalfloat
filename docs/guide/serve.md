@@ -319,7 +319,9 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
+It doesn't change what the server shows.
+Without `at`, each answer's `x-totalfloat-view` header numbers the view it came from, and each new view shown gets a new number.
+Send the number back as `?view=N` to read from that view only: once the server shows another, the read is refused with `view-moved` (409), and the reads start again from the summary. The app reads this way. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 

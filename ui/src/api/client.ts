@@ -45,6 +45,8 @@ export const SESSION_HEADER = "x-totalfloat-session";
 export const ROWS_ARRIVED = "totalfloat:rows-arrived";
 /** The header that carries the head shown after a change. */
 export const HEAD_HEADER = "x-totalfloat-head";
+/** The header that numbers the view a read of what's shown came from. */
+export const VIEW_HEADER = "x-totalfloat-view";
 
 /** A refusal, as `totalfloat.error/1`, with every problem it lists. */
 export class ApiError extends Error {
@@ -106,9 +108,14 @@ export interface Changed<T> {
   head: string | null;
 }
 
-/** A point in the store's history: a branch, baseline or changeset. */
+/**
+ * A point in the store's history: a branch, baseline or changeset. Or, with
+ * no `at`, the view shown numbered `view`, as the summary's answer gave it: a
+ * read is refused with `view-moved` once the server shows another.
+ */
 export interface At {
   at?: string;
+  view?: string;
 }
 
 /**
@@ -202,6 +209,12 @@ export class Api {
   // ---- What's shown ----
   summary(): Promise<Summary> {
     return this.get("/api/1/summary");
+  }
+  /** The summary, and the number of the view it came from, if the server gave one. */
+  async summaryShown(): Promise<{ summary: Summary; view: string | null }> {
+    const path = "/api/1/summary";
+    const response = await this.send(path, { headers: this.headers() });
+    return { summary: await Api.json<Summary>(response, path), view: response.headers.get(VIEW_HEADER) };
   }
   /** Every activity's fields; with a leveling, also its leveled dates and level float. */
   async rows(point: At & { level?: Leveling } = {}): Promise<Rows> {

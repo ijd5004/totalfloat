@@ -2508,12 +2508,14 @@ pub fn hours(minutes: m::Minutes) -> Option<String> {
 }
 
 /// Percent complete as written: at most 4 decimal places, so binary-float
-/// noise like `0.30000000000000004` is refused rather than written.
+/// noise like `0.30000000000000004` is refused rather than written. A
+/// negative zero is written `0`.
 fn percent(value: Option<f64>) -> Option<String> {
     let Some(v) = value else {
         return Some(String::new());
     };
-    let text = v.to_string();
+    // Adding zero turns -0.0 into 0.0 and leaves every other value as it is.
+    let text = (v + 0.0).to_string();
     let decimals = text.split_once('.').map_or(0, |(_, frac)| frac.len());
     (v.is_finite() && decimals <= 4).then_some(text)
 }
@@ -2526,11 +2528,13 @@ fn opt_hours(value: Option<m::Minutes>) -> Option<String> {
     value.map_or(Some(String::new()), hours)
 }
 
-/// A stored number, as written: empty for none, and refused if it isn't finite.
+/// A stored number, as written: empty for none, `0` for a negative zero, and
+/// refused if it isn't finite.
 pub(crate) fn decimal(value: Option<f64>) -> Option<String> {
     match value {
         None => Some(String::new()),
-        Some(v) if v.is_finite() => Some(v.to_string()),
+        // Adding zero turns -0.0 into 0.0 and leaves every other value as it is.
+        Some(v) if v.is_finite() => Some((v + 0.0).to_string()),
         Some(_) => None,
     }
 }

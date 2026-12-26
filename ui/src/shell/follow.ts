@@ -6,23 +6,28 @@ export function pointOf(branch: string | null | undefined, head: string | null |
 }
 
 /**
+ * The point a live feed event names for what's shown: a `view`'s, or the
+ * branch shown's new head when it moves. Null for any other event.
+ */
+function eventPoint(event: ServerEvent, branch: string | null): string | null {
+  if (event.event === "view") return pointOf(event.branch, event.head);
+  if (event.event === "branch" && event.change === "moved" && branch !== null && event.name === branch) {
+    return pointOf(event.name, event.head);
+  }
+  return null;
+}
+
+/**
  * Whether a live feed event needs what's shown fetched again. `aimed` is the
  * point the latest load shows or is fetching, if known, and `branch` the
- * branch shown. A `view` of that point adds nothing: a page that just recorded
- * an edit is already fetching it. The branch shown moving moves the view too,
- * and the `view` event that follows fetches it.
+ * branch shown. A `view` of that point, or the branch shown moving to it,
+ * adds nothing: a page that just recorded an edit is already fetching it.
+ * Any other `view` or branch change loads.
  */
 export function eventLoads(event: ServerEvent, aimed: string | null, branch: string | null): boolean {
-  switch (event.event) {
-    case "view": {
-      const point = pointOf(event.branch, event.head);
-      return point === null || point !== aimed;
-    }
-    case "branch":
-      return !(event.change === "moved" && branch !== null && event.name === branch);
-    default:
-      return false;
-  }
+  if (event.event !== "view" && event.event !== "branch") return false;
+  const point = eventPoint(event, branch);
+  return point === null || point !== aimed;
 }
 
 /**
@@ -66,7 +71,7 @@ export class Following {
 
   /** A feed notice: whether to load, and for what point. */
   heard(event: ServerEvent): { load: boolean; point: string | null } {
-    const point = event.event === "view" ? pointOf(event.branch, event.head) : null;
+    const point = eventPoint(event, this.branch);
     if (eventLoads(event, this.aimed, this.branch)) return { load: true, point };
     if (point !== null && this.out) this.skipped.add(point);
     return { load: false, point: null };
@@ -74,10 +79,14 @@ export class Following {
 
   /**
    * After a change whose answer named the server's `head`: the point to load
-   * for, and whether the load still out is for it, so none need start.
+   * for, and whether the load still out is for it, so none need start. A
+   * change that waits holds like a skipped notice: if that load fails or
+   * shows another point, the page loads again.
    */
   after(head: string | null | undefined): { point: string | null; waits: boolean } {
     const point = pointOf(this.branch, head);
-    return { point, waits: this.out && point !== null && point === this.aimed };
+    const waits = this.out && point !== null && point === this.aimed;
+    if (waits) this.skipped.add(point);
+    return { point, waits };
   }
 }

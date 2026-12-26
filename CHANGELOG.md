@@ -9,6 +9,7 @@
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
 
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
+- Each read of what `totalfloat serve` shows, such as `/api/1/summary` and `/api/1/rows`, names the view it came from in the `x-totalfloat-view` header. A read that sends that number back as `?view=` is refused with `view-moved` (409) once the server shows another view, so the app's table, links and summary always come from one calculation.
 
 ### Changed
 
