@@ -466,27 +466,7 @@ fn resources(out: &mut Out, schedule: &m::Schedule, numbers: &Numbers, notes: &m
             .resources
             .get(&resource_id)
             .is_some_and(|r| r.kind == m::ResourceType::Material);
-        let a = &assignment.amounts;
-        if material || a.budgeted_units.is_none() {
-            notes.add(
-                "assignment-units",
-                "an assignment came across without its units",
-                schedule
-                    .activities
-                    .get(&assignment.activity)
-                    .map_or("", |a| a.name.as_str()),
-            );
-        }
-        if a.budgeted_units_per_hour.is_some_and(|u| u < 0.0) {
-            notes.add(
-                "negative-units",
-                "an assignment's negative units an hour, which the format can't hold, were left out",
-                schedule
-                    .activities
-                    .get(&assignment.activity)
-                    .map_or("", |a| a.name.as_str()),
-            );
-        }
+        note_units(schedule, assignment, material, notes);
         out.open("Assignment");
         out.field("UID", uid);
         out.field("TaskUID", task);
@@ -503,6 +483,35 @@ fn resources(out: &mut Out, schedule: &m::Schedule, numbers: &Numbers, notes: &m
                 .activities
                 .get(&x.activity)
                 .map_or("", |a| a.name.as_str()),
+        );
+    }
+}
+
+/// Notes for an assignment whose units don't come across: none, a material
+/// resource's, or negative units an hour, which the format can't hold (TF-003).
+fn note_units(
+    schedule: &m::Schedule,
+    assignment: &m::Assignment,
+    material: bool,
+    notes: &mut Notes,
+) {
+    let name = schedule
+        .activities
+        .get(&assignment.activity)
+        .map_or("", |a| a.name.as_str());
+    let a = &assignment.amounts;
+    if material || a.budgeted_units.is_none() {
+        notes.add(
+            "assignment-units",
+            "an assignment came across without its units",
+            name,
+        );
+    }
+    if a.budgeted_units_per_hour.is_some_and(|u| u < 0.0) {
+        notes.add(
+            "negative-units",
+            "an assignment's negative units an hour, which the format can't hold, were left out",
+            name,
         );
     }
 }
