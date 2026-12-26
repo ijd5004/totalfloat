@@ -229,8 +229,9 @@ export function ResourcesEdit({
     const removing = waiting.get(key)?.edit.op === (k === "resource" ? "unassign_resource" : "unassign_role");
     const unitsKey = detailKey(of.id, "units", n);
     const unitsWaiting = waiting.get(unitsKey);
-    const held = unitsText(remaining);
-    const unitsShown = unitsWaiting?.edit.op === "set_assignment_units" ? String(unitsWaiting.edit.remaining_units ?? "") : held;
+    const typed = unitsWaiting?.edit.op === "set_assignment_units" ? unitsWaiting.edit.remaining_units : undefined;
+    // Typed as held; shown rounded while it isn't being typed in.
+    const unitsShown = String(typed ?? remaining ?? "");
     // Units are set on a resource on the activity once; the server refuses one on it twice.
     const settable = k === "resource" && count === 1;
     return (
@@ -250,12 +251,13 @@ export function ResourcesEdit({
                 <CommitInput
                   label={`Remaining units of ${n}`}
                   shown={unitsShown}
+                  display={typed === undefined ? unitsText(remaining) : undefined}
                   placeholder="units"
                   size={6}
                   onCommit={(text) => {
                     const value = unitsOf(text);
                     // Empty, or back to what's held: nothing to change.
-                    if (value === null || text.trim() === held) {
+                    if (value === null || value === remaining) {
                       edit.drop(unitsKey);
                       return null;
                     }
