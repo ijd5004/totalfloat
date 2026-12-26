@@ -11,7 +11,7 @@ How a resource curve shapes an assignment's units over time, and how units sprea
 5. **No curve.** With no curve, units spread evenly over work time. A flat curve, 5 at each of points 1 to 20, gives the same spread.
 6. **The assignment's calendar.** An assignment's work runs on its resource's calendar on a resource-dependent activity, when the resource has one, and on the activity's calendar otherwise, as for scheduling ([TF-028](TF-028-resource-dependent-activities.md)).
 7. **Which work.** Remaining units are shaped over the activity's remaining dates, or its early dates when it has no remaining dates. A curve shapes the remaining units over that span, from point 0 to point 20. Actual units spread evenly over the work from the actual start to the actual finish, or to the data date on work still in progress.
-8. **Periods.** Spread units are given per day, per week starting on any weekday, or per month. A finish at midnight ends the day before. With no work between the dates, all the units fall in the first period. The periods' units sum to the assignment's units, to rounding.
+8. **Periods.** Spread units are given per day, per week starting on any weekday, or per month. A finish at midnight ends the day before. With no work between the dates, all the units fall in the first period. A finish before the start, as a task with no duration has (it finishes at the working time before it starts), is no work between the dates. The periods' units sum to the assignment's units, to rounding.
 9. **A curve the file lacks.** An assignment naming a curve the file doesn't hold spreads evenly, unless it holds a typed spread ([TF-040](TF-040-typed-spreads.md)).
 10. **Where files hold it.** In XER, `RSRCCURVDATA` holds each curve (`curv_id`, `curv_name`, `default_flag` and `pct_usage_0` to `pct_usage_20`), and `TASKRSRC.curv_id` names an assignment's curve. An empty cell means no curve. In MS Project XML, an assignment's `WorkContour` names its shape.
 
@@ -39,6 +39,7 @@ None.
 ## Tests
 
 - `crates/engine/src/spread_tests.rs`: `each_built_in_curve_over_a_week_with_a_holiday` (items 2 and 3), `no_curve_spreads_evenly_over_work_time`, `a_flat_curve_equals_the_even_spread` (item 5), `a_twentieth_split_by_a_day_divides_by_work_time` (item 3), `point_zero_falls_where_work_begins` (item 2), `weeks_begin_on_the_day_asked_for`, `months_split_at_the_first`, `a_finish_at_midnight_ends_the_day_before`, `no_work_puts_everything_in_the_first_period`, `spread_units_sum_to_the_units` (item 8), `bad_inputs_are_refused` (item 4), `an_assignment_works_on_its_resource_calendar_only_when_resource_dependent` (item 6), `an_assignments_remaining_distribution` (item 9).
+- `crates/cli/tests/usage.rs`: `a_task_with_no_duration_puts_its_units_where_it_starts` (item 8: `query --usage`, with and without `--level`, and `portfolio capacity`).
 - `crates/xer/tests/curves.rs`: `curves_and_an_assignment_s_curve_are_read`, `a_curve_the_file_lacks_is_cleared_with_a_warning_and_kept_in_the_file`, `a_curve_missing_a_point_is_left_out_and_reported` (items 9 and 10).
 
 ## Differences
