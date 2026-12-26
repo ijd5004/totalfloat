@@ -1070,7 +1070,7 @@ fn settle(
 
 /// [`refused`], for the engine's `error`.
 fn engine_refused(project: u64, error: EngineError, projects: usize) -> CliError {
-    let external = matches!(error, EngineError::Unsupported("external relationships"));
+    let external = error.is_external_link();
     refused(project, error, (projects, external))
 }
 
