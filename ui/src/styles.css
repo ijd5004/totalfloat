@@ -3895,8 +3895,8 @@ tr.usage-over td,
 /* The start screen, for `serve` with no location. */
 .start-screen {
   max-width: 34rem;
-  margin: 14vh auto 0;
-  padding: 0 calc(var(--gap) * 3);
+  margin: 0 auto;
+  padding: 14vh calc(var(--gap) * 3) 0;
   color: var(--text);
 }
 .start-screen h1 {
