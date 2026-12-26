@@ -66,7 +66,25 @@ pub struct Report {
     leveling: Option<&'static str>,
     /// `PROJECT` rows that couldn't be mapped, which nothing here calculated.
     skipped_projects: usize,
+    /// Relationships whose lag the file holds as a fraction of a minute, each
+    /// read as the nearest whole minute (TF-012 item 4): the first 20, one
+    /// line each with the row, the relationship, the lag as written and the
+    /// minutes used. Absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rounded_lags: Vec<String>,
+    /// Lags read as the nearest minute, listed or not. Absent when there are
+    /// none.
+    #[serde(skip_serializing_if = "is_zero")]
+    rounded_lags_total: usize,
     projects: Vec<ScheduledProject>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+const fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Report {
@@ -1120,6 +1138,15 @@ fn human(report: &Report) -> String {
             leveled::human(&mut lines, leveling, leveled);
         }
     }
+    for lag in &report.rounded_lags {
+        lines.push(format!("warning: {lag}"));
+    }
+    if report.rounded_lags_total > report.rounded_lags.len() {
+        lines.push(format!(
+            "warning: and {} more lags read as the nearest minute",
+            report.rounded_lags_total - report.rounded_lags.len()
+        ));
+    }
     if report.skipped_projects > 0 {
         lines.push(format!(
             "Skipped {} that couldn't be mapped",
@@ -1218,6 +1245,8 @@ pub fn logged(
             ScheduledProject { report, leveled }
         })
         .collect();
+    let (rounded_lags, rounded_lags_total) =
+        crate::loaded::rounded_lags(&loaded.raw, &loaded.diagnostics);
     let report = Report {
         schema: "totalfloat.schedule/1",
         file: file.to_owned(),
@@ -1225,6 +1254,8 @@ pub fn logged(
         ignore_external,
         leveling: leveled::name(overrides.leveling),
         skipped_projects: run.skipped,
+        rounded_lags,
+        rounded_lags_total,
         projects,
     };
     Ok((report, scheduled, text))

@@ -342,7 +342,7 @@ fn relationship(
         lag: if row.lag_hr_cnt.original() == Some("") {
             m::Minutes::ZERO
         } else {
-            report.required_minutes(&row.lag_hr_cnt, source, "lag_hr_cnt")?
+            report.lag(&row.lag_hr_cnt, source)?
         },
         source: source.to_source_ref(),
     })
