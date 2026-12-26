@@ -54,6 +54,10 @@ pub struct Thresholds {
     pub missed_tasks_percent: f64,
     /// Baseline execution index, at least.
     pub baseline_execution_index: f64,
+    /// Current execution index, at least (NDIA PASEG §10.4.5).
+    pub current_execution_index: f64,
+    /// Total float consumption index, at least (NDIA PASEG §10.4.6).
+    pub total_float_consumption_index: f64,
     /// Critical path length index, at least.
     pub critical_path_length_index: f64,
     /// Unfinished activities whose float a calendar gap changes.
@@ -81,6 +85,8 @@ impl Default for Thresholds {
             resources_percent: 0.0,
             missed_tasks_percent: 5.0,
             baseline_execution_index: 0.95,
+            current_execution_index: 0.8,
+            total_float_consumption_index: 1.0,
             critical_path_length_index: 0.95,
             long_lag_days: 44.0,
             hours_per_day: 8.0,
@@ -245,19 +251,45 @@ pub struct Baseline {
     /// Each baseline activity's finish: its actual finish, or else its early
     /// finish as the baseline stores it, by Activity ID (`task_code`).
     pub finishes: BTreeMap<String, Option<DateTime>>,
+    /// The baseline's data date: where the status period the current
+    /// execution index measures begins.
+    pub data_date: Option<DateTime>,
+    /// The baseline project's finish: its stored scheduled finish, or else
+    /// its latest finish. The total float consumption index measures float
+    /// to it when the project has no required finish.
+    pub finish: Option<DateTime>,
 }
 
 impl Baseline {
     /// The finishes `schedule`, a baseline project, holds.
     #[must_use]
     pub fn of(schedule: &Schedule) -> Self {
+        let finishes: BTreeMap<String, Option<DateTime>> = schedule
+            .activities
+            .values()
+            .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
+            .collect();
+        let latest = schedule
+            .activities
+            .values()
+            .filter(|a| !is_span(a))
+            .filter_map(|a| a.actual_finish.or(a.stored.early_finish))
+            .max();
         Self {
-            finishes: schedule
-                .activities
-                .values()
-                .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
-                .collect(),
+            finishes,
+            data_date: schedule.project.data_date,
+            finish: schedule.project.stored.scheduled_finish.or(latest),
         }
+    }
+}
+
+/// The measure's note on activities in only one of the file and the
+/// baseline, which checks against the baseline leave out.
+fn unmatched_note(unmatched: usize) -> String {
+    if unmatched == 0 {
+        String::new()
+    } else {
+        format!("; {unmatched} in only one of the file and the baseline, left out")
     }
 }
 
@@ -637,12 +669,131 @@ impl Facts<'_> {
             .map(|&(a, _)| a)
             .filter(|a| a.status == ActivityStatus::Completed)
             .collect();
-        let note = if unmatched == 0 {
-            String::new()
-        } else {
-            format!("; {unmatched} in only one of the file and the baseline, left out")
+        Ok((due, finished, unmatched_note(unmatched)))
+    }
+
+    /// NDIA PASEG §10.4.5: of the activities the baseline, the previous
+    /// update, forecast to finish in the status period from its data date to
+    /// this file's, the share that finished by this file's data date. It
+    /// lists those that didn't.
+    fn current_execution_index(&self) -> Check {
+        let head = ("current-execution-index", "Current execution index");
+        let (Some((matched, unmatched)), Some(baseline)) = (self.matched(), self.baseline) else {
+            return not_applicable(head, NO_BASELINE);
         };
-        Ok((due, finished, note))
+        let (Some(from), Some(to)) = (baseline.data_date, self.schedule.project.data_date) else {
+            return not_applicable(head, "the file or the baseline has no data date");
+        };
+        if to <= from {
+            return not_applicable(head, "the baseline's data date isn't before the file's");
+        }
+        let forecast: Vec<&Activity> = matched
+            .iter()
+            .filter(|&&(_, finish)| finish.is_some_and(|f| f > from && f <= to))
+            .map(|&(a, _)| a)
+            .collect();
+        if forecast.is_empty() {
+            return not_applicable(
+                head,
+                "the baseline forecast no activity to finish between its data date and the file's",
+            );
+        }
+        let finished = |a: &&Activity| {
+            a.status == ActivityStatus::Completed && a.actual_finish.is_none_or(|f| f <= to)
+        };
+        let met = forecast.iter().filter(finished).count();
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "counts of activities are far below 2^52"
+        )]
+        let index = met as f64 / forecast.len() as f64;
+        let limit = self.thresholds.current_execution_index;
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        finish(
+            head,
+            outcome,
+            format!(
+                "{index:.2} ({met} finished of {} forecast from {from} to {to}), limit {limit}{}",
+                forecast.len(),
+                unmatched_note(unmatched)
+            ),
+            codes(forecast.iter().copied().filter(|a| !finished(a))),
+            forecast.len(),
+        )
+    }
+
+    /// NDIA PASEG §10.4.6: (time since the project's start + float to the
+    /// required finish) / time since the start, in elapsed time. Float runs
+    /// to the baseline's finish when the project has no required finish.
+    /// The measure carries the index over the whole project: the float it
+    /// predicts at the finish, and the finish date that gives.
+    fn total_float_consumption_index(&self) -> Check {
+        let head = (
+            "total-float-consumption-index",
+            "Total float consumption index",
+        );
+        let project = &self.schedule.project;
+        let (target, to) = match (project.must_finish_by, self.baseline.and_then(|b| b.finish)) {
+            (Some(required), _) => (required, "the required finish"),
+            (None, Some(finish)) => (finish, "the baseline finish"),
+            (None, None) => {
+                return not_applicable(
+                    head,
+                    "the project has no required finish date, and no baseline was given",
+                );
+            }
+        };
+        let forecast = project
+            .stored
+            .scheduled_finish
+            .or_else(|| self.result?.project.scheduled_finish);
+        let start = self
+            .schedule
+            .activities
+            .values()
+            .filter_map(|a| a.actual_start)
+            .min()
+            .or(project.planned_start);
+        let (Some(forecast), Some(start), Some(data_date)) = (forecast, start, project.data_date)
+        else {
+            return not_applicable(head, "the project has no start, finish or data date");
+        };
+        let actual = data_date.minutes_since(start).get();
+        if actual <= 0 {
+            return not_applicable(head, "no time has passed since the project's start");
+        }
+        let float = target.minutes_since(forecast).get();
+        let duration = target.minutes_since(start).get();
+        #[allow(clippy::cast_precision_loss, reason = "minutes are far below 2^52")]
+        let (index, predicted) = {
+            let index = (actual + float) as f64 / actual as f64;
+            (index, duration as f64 * (index - 1.0))
+        };
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "predicted float in minutes, far inside i64"
+        )]
+        let finish_date = target.checked_add(Minutes::new(-(predicted.round() as i64)));
+        let limit = self.thresholds.total_float_consumption_index;
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        let finishes = finish_date.map_or_else(String::new, |date| format!(", finishing {date}"));
+        finish_test(
+            head,
+            outcome,
+            format!(
+                "{index:.2}, limit {limit}, in elapsed time; at this rate {:.1} days of float to {to}{finishes}",
+                predicted / 1440.0
+            ),
+            Offenders::written(Vec::new()),
+        )
     }
 
     /// DCMA check 11: of the activities due by the data date in the
@@ -1130,6 +1281,8 @@ fn assessed(
             facts.start_to_finish(),
             facts.calendar_gap_float(),
             facts.resource_calendar_days(projects),
+            facts.current_execution_index(),
+            facts.total_float_consumption_index(),
         ];
         checks.push(match test {
             Ok(test) => test
