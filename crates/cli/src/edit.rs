@@ -4618,6 +4618,10 @@ mod tests {
         ))
     }
 
+    /// Every schedule edited, the projects the edits touch, and those
+    /// projects' schedules.
+    type Applied = (Vec<Schedule>, Vec<usize>, Vec<Schedule>);
+
     /// `edits` applied to `base` as an edit applies them: every schedule
     /// edited, the projects the edits touch, and those projects' schedules.
     /// Why not, when the edits are refused.
@@ -4625,7 +4629,7 @@ mod tests {
         base: &crate::loaded::Loaded,
         edits: &[Edit],
         moved_to: Option<totalfloat_model::DateTime>,
-    ) -> Result<(Vec<Schedule>, Vec<usize>, Vec<Schedule>), String> {
+    ) -> Result<Applied, String> {
         assert!(edits.iter().all(super::maps_to_itself), "{edits:?}");
         let mut refused = BTreeMap::new();
         let found =

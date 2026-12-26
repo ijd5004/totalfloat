@@ -106,9 +106,10 @@ fn encode_aside(view: &Arc<View>) {
     let spawned = std::thread::Builder::new()
         .name("encode-shown".to_owned())
         .spawn(move || {
-            view.rows();
-            view.links();
-            view.wbs();
+            // A failure is kept with the view, and its request answers it.
+            let _ = view.rows();
+            let _ = view.links();
+            let _ = view.wbs();
         });
     // Without the thread, the page's requests encode them instead.
     drop(spawned);
