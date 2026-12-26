@@ -3957,7 +3957,16 @@ fn query_json_matches_the_published_schema() {
     );
 
     let row = &schema["properties"]["rows"]["items"]["properties"];
-    assert_eq!(keys(&doc["rows"][0]), keys(row));
+    // `all` leaves out drag_hours, which is calculated only when named (TF-046).
+    let mut every = keys(row);
+    every.retain(|key| key != "drag_hours");
+    assert_eq!(keys(&doc["rows"][0]), every);
+    let (code, stdout, stderr) = run(&["query", FIXTURE, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let named: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    for drag in named["rows"].as_array().unwrap() {
+        assert!(drag["drag_hours"].is_null() || drag["drag_hours"].is_number());
+    }
     for row in doc["rows"].as_array().unwrap() {
         assert!(row["id"].is_u64());
         assert!(row["code"].is_string());
