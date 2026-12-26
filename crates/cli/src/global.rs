@@ -277,7 +277,7 @@ fn formula(text: &str, target: Target, value: &str) -> Result<Change, CliError> 
     let refuse = |why: String| {
         CliError::new(
             "invalid-expression",
-            format!("--set {text}: {why}"),
+            format!("set {text}: {why}"),
             format!(
                 "an expression takes numbers, spans such as 5d, + - * / and ( ), and these fields: {}",
                 expr::field_names()
@@ -356,7 +356,7 @@ pub fn expand(
         return Err(CliError::new(
             "needs-project",
             format!("the filter finds activities in {} projects", projects.len()),
-            "add project=ID to the filter, or --project",
+            "add project=ID to the filter, or give --project on the command line",
         ));
     }
     let project = found[0].0;
@@ -483,9 +483,8 @@ fn udf_kind(
     field: &str,
     formula: &expr::Expr,
 ) -> Result<UdfDataType, CliError> {
-    let id = totalfloat_edit::udf_named(schedule, field, &UdfSubject::Activity).map_err(|why| {
-        CliError::new(why.code, format!("--set {text}: {}", why.message), why.hint)
-    })?;
+    let id = totalfloat_edit::udf_named(schedule, field, &UdfSubject::Activity)
+        .map_err(|why| CliError::new(why.code, format!("set {text}: {}", why.message), why.hint))?;
     let data_type = schedule
         .udf_types
         .get(&id)
@@ -501,7 +500,7 @@ fn udf_kind(
         Some(kind) => Err(CliError::new(
             "invalid-expression",
             format!(
-                "--set {text}: it gives {}, and udf:{field} takes {}",
+                "set {text}: it gives {}, and udf:{field} takes {}",
                 gives.words(),
                 kind.words()
             ),
@@ -509,7 +508,7 @@ fn udf_kind(
         )),
         None => Err(CliError::new(
             "invalid-expression",
-            format!("--set {text}: udf:{field} holds neither a number nor a date"),
+            format!("set {text}: udf:{field} holds neither a number nor a date"),
             "set text and indicator fields with udf=FIELD=VALUE",
         )),
     }
@@ -627,7 +626,7 @@ fn worked_out(
     let failed = |why: String| {
         CliError::new(
             "expression-failed",
-            format!("--set {text}: {why}"),
+            format!("set {text}: {why}"),
             "narrow the filter to activities that have what the expression reads",
         )
     };
@@ -660,7 +659,7 @@ fn worked_out(
             if minutes.is_negative() {
                 return Err(CliError::new(
                     "negative-duration",
-                    format!("--set {text}: {code} would have a negative duration"),
+                    format!("set {text}: {code} would have a negative duration"),
                     "change the expression, or narrow the filter",
                 ));
             }
@@ -685,9 +684,7 @@ fn worked_out(
                 .ok_or_else(|| {
                     CliError::new(
                         "no-constraint-date",
-                        format!(
-                            "--set {text}: {code} has no primary constraint with a date to move"
-                        ),
+                        format!("set {text}: {code} has no primary constraint with a date to move"),
                         "add constrained to the filter, or set constraint=KIND@DATE",
                     )
                 })?;
@@ -783,19 +780,19 @@ mod tests {
         for (text, said) in [
             (
                 "remaining_duration=early_start",
-                "--set remaining_duration=early_start: it gives a date, and remaining_duration takes a duration",
+                "set remaining_duration=early_start: it gives a date, and remaining_duration takes a duration",
             ),
             (
                 "constraint_date=early_start*2",
-                "--set constraint_date=early_start*2: a date can't be multiplied by a number",
+                "set constraint_date=early_start*2: a date can't be multiplied by a number",
             ),
             (
                 "duration=original_duration*0.5+3",
-                "--set duration=original_duration*0.5+3: a duration can't be added to a number",
+                "set duration=original_duration*0.5+3: a duration can't be added to a number",
             ),
             (
                 "constraint_date=colour+1d",
-                "--set constraint_date=colour+1d: colour isn't a field an expression can read",
+                "set constraint_date=colour+1d: colour isn't a field an expression can read",
             ),
         ] {
             let error = parse_set(text).unwrap_err();

@@ -592,7 +592,10 @@ pub fn report(
             ),
             crate::schedule::engine_hint(inner, "`schedule` says why a schedule doesn't calculate"),
         ),
-        RiskError::NoIterations => refused(e.to_string(), "give --iterations of 1 or more"),
+        RiskError::NoIterations => refused(
+            e.to_string(),
+            "give 1 or more as --iterations, or `iterations` over MCP",
+        ),
         other => refused(
             other.to_string(),
             "the drawn durations didn't calculate; narrow the estimates' ranges",

@@ -3838,7 +3838,7 @@ pub(crate) fn find_wbs(schedule: &Schedule, wanted: &str) -> Result<WbsId, EditE
             _ => refuse(
                 "no-such-wbs",
                 format!("no WBS node has the code {wanted}"),
-                "`query --columns code,wbs` shows WBS codes",
+                "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
             ),
         },
         _ => {
@@ -4150,7 +4150,7 @@ fn link_between(
         [] => refuse(
             "no-such-link",
             format!("{from} doesn't lead to {to} by such a link"),
-            format!("`query --succs {from}` lists its links"),
+            format!("`query --succs {from}`, or `query` with `succs` over MCP, lists its links"),
         ),
         _ => refuse(
             "ambiguous-link",

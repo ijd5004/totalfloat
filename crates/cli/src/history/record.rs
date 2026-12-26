@@ -145,7 +145,7 @@ fn head_in(store: &Store, branch: Option<&str>) -> Result<Head, CliError> {
             return Err(CliError::new(
                 "not-a-branch",
                 format!("{name} isn't a branch, and edits are recorded on a branch"),
-                "make one from it with `history branch`, or export it and edit the file with -o",
+                "make one from it with `history branch`, or `history_branch` over MCP; or export it and edit the file",
             ));
         }
     }

@@ -546,7 +546,7 @@ fn refused(
         "nothing was changed; --ignore-external calculates each project on its own logic, \
          without its links to other projects"
     } else if projects > 1 {
-        "nothing was changed; --project schedules one of the file's other projects"
+        "nothing was changed; --project, or `project` over MCP, schedules one of the file's other projects"
     } else {
         "nothing was changed"
     };
@@ -1062,7 +1062,7 @@ fn settle(
         return Err(CliError::new(
             "schedule-refused",
             format!("results across projects hadn't settled after {passes} passes"),
-            "schedule one project at a time with --project",
+            "schedule one project at a time with --project, or `project` over MCP",
         ));
     }
     Ok(results)

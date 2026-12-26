@@ -242,7 +242,7 @@ impl Reading {
             && limit.is_none()
             && saved
         {
-            warnings.push(format!("{source}, {project} has no project calendar length for {span}. Use hours for --near-critical."));
+            warnings.push(format!("{source}, {project} has no project calendar length for {span}. Use hours for --near-critical, or `near_critical` over MCP."));
         }
         let row = Point {
             source: source.to_owned(),
@@ -529,7 +529,7 @@ pub(crate) fn history(
         return Err(CliError::new(
             "not-on-branch",
             format!("the requested range is outside one line of history on {branch}"),
-            "choose --from and --to on that branch, in first-parent order",
+            "choose --from and --to, or `from` and `to` over MCP, on that branch, in first-parent order",
         ));
     }
     let mut series = Series::default();
@@ -729,7 +729,7 @@ pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
             return Err(CliError::new(
                 "trend-inputs",
                 "trend needs one history store or several files",
-                "--from and --to select a range in a history store",
+                "--from and --to, or `from` and `to` over MCP, select a range in a history store",
             ));
         }
     };
