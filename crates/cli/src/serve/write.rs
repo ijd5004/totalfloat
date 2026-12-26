@@ -44,6 +44,9 @@ pub struct EditBody {
     edits: Vec<Edit>,
     /// The changeset the page last saw. If the branch has moved past it, the
     /// edit is refused with `branch-moved`.
+    // Every edit needs it. It's read as optional so a missing one answers
+    // `missing-argument` with a hint, and published as a required string.
+    #[schemars(with = "String")]
     head: Option<String>,
     /// Why.
     message: Option<String>,
