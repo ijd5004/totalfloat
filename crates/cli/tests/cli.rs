@@ -6870,7 +6870,7 @@ fn a_batch_sees_a_link_changed_through_qualified_ends() {
         format!(
             r#"[
               {{"op": "add_activity", "code": "A9", "name": "New", "wbs": "rel-fs-positive", "duration": "1d"}},
-              {{"op": "change_link", "predecessor": "rel-fs-positive:A1", "successor": "rel-fs-positive:A2", "link_type": "SS"}},
+              {{"op": "change_link", "predecessor": "rel-fs-positive:A1", "successor": "rel-fs-positive:A2", "new_type": "SS"}},
               {{"op": "add_link", "predecessor": "A1", "successor": "A2", "link_type": "{last}"}}
             ]"#
         )
