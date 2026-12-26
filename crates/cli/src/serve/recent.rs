@@ -4,6 +4,9 @@
 //! left as it is, and `serve` carries on.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::location::{Located, locate};
 
 /// The most locations kept.
 pub const MOST: usize = 10;
@@ -41,11 +44,20 @@ pub fn read(file: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Puts `location` first in the list at `file`, as an absolute path, and
-/// keeps at most [`MOST`]. Written whole to a file of its own, then moved
-/// into place, so a reader never sees half of it.
+/// Puts `location` first in the list at `file`, with its file or store as an
+/// absolute path and a store's point kept as written, and keeps at most
+/// [`MOST`]. Written whole to a file of its own, then moved into place, so a
+/// reader never sees half of it.
 pub fn remember(file: &Path, location: &Path) -> std::io::Result<()> {
-    let location = std::path::absolute(location)?;
+    static PARTIALS: AtomicU64 = AtomicU64::new(0);
+    let location = match locate(location) {
+        Located::Store { path, at: Some(at) } => {
+            let mut whole = std::path::absolute(path)?.into_os_string();
+            whole.push(format!("@{at}"));
+            PathBuf::from(whole)
+        }
+        Located::File(path) | Located::Store { path, at: None } => std::path::absolute(path)?,
+    };
     let mut locations = read(file);
     locations.retain(|kept| *kept != location);
     locations.insert(0, location);
@@ -54,7 +66,11 @@ pub fn remember(file: &Path, location: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(folder)?;
     }
     let text = serde_json::to_vec_pretty(&locations).map_err(std::io::Error::other)?;
-    let partial = file.with_extension(format!("{}.partial", std::process::id()));
+    let partial = file.with_extension(format!(
+        "{}.{}.partial",
+        std::process::id(),
+        PARTIALS.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&partial, text)?;
     std::fs::rename(&partial, file).inspect_err(|_| {
         let _ = std::fs::remove_file(&partial);
@@ -82,6 +98,19 @@ mod tests {
         assert_eq!(list[1], at(11));
         assert_eq!(list.iter().filter(|l| **l == at(5)).count(), 1);
         assert!(!list.contains(&at(0)));
+    }
+
+    /// A store's point is kept as written, whatever its name holds.
+    #[test]
+    fn a_store_s_point_is_kept_as_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("recent.json");
+        let store = folder.path().join("plant.tfdb");
+        std::fs::write(&store, b"SQLite format 3\0").unwrap();
+        let mut point = store.clone().into_os_string();
+        point.push("@what-if/steel-late");
+        remember(&file, Path::new(&point)).unwrap();
+        assert_eq!(read(&file), [PathBuf::from(point)]);
     }
 
     /// A list that isn't one reads as empty, and remembering replaces it.

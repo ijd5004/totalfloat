@@ -72,7 +72,16 @@ impl Feed {
     ///
     /// What opening the store refuses.
     pub fn new(app: &App) -> Result<Option<Feed>, CliError> {
-        let view = app.current();
+        Self::of(&app.current())
+    }
+
+    /// The feed for the store `view` reads, if it reads one, for a view the
+    /// app is about to show.
+    ///
+    /// # Errors
+    ///
+    /// What opening the store refuses.
+    pub fn of(view: &View) -> Result<Option<Feed>, CliError> {
         let Source::Store { path, .. } = view.source() else {
             return Ok(None);
         };

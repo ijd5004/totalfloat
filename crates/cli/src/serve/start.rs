@@ -249,13 +249,15 @@ impl App {
     }
 }
 
-/// Starts following the store `app` now serves, so changes made to it from
-/// the CLI or MCP show in the page, as they do for a store `serve` is given.
-fn follow(app: &Arc<App>) -> Result<(), CliError> {
+/// Starts following the store `view` reads, before `app` shows it, so
+/// changes made to it from the CLI or MCP show in the page, as they do for a
+/// store `serve` is given. The caller holds `app.writing` until `view` is
+/// shown, so the feed looks only once it is. Nothing changes when this fails.
+fn follow(app: &Arc<App>, view: &View) -> Result<(), CliError> {
     let Some(start) = &app.start else {
         return Ok(());
     };
-    let Some(feed) = super::feed::Feed::new(app)? else {
+    let Some(feed) = super::feed::Feed::of(view)? else {
         return Ok(());
     };
     let events = start.events.get().cloned().unwrap_or_default();
@@ -284,7 +286,10 @@ pub async fn get(State(app): State<Arc<App>>) -> Response {
         showing: app.showing_start(),
         opens_files: app.opens_files(),
         recent: if app.opens_files() {
-            listed(app.start.as_ref().and_then(|start| start.recent.as_deref()))
+            let file = app.start.as_ref().and_then(|start| start.recent.clone());
+            tokio::task::spawn_blocking(move || listed(file.as_deref()))
+                .await
+                .unwrap_or_default()
         } else {
             Vec::new()
         },
@@ -303,6 +308,9 @@ struct RecentBody {
 /// branch takes changes, and the app follows the store from then on.
 pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
     blocking(move || {
+        // Opens from the start screen take turns with each other and with
+        // writes, so the location and the view change together.
+        let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
         let body: RecentBody = serde_json::from_slice(&body).map_err(|e| {
             CliError::new(
@@ -331,14 +339,13 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
             ));
         };
         let view = View::open(&location)?;
-        let store = matches!(view.source(), Source::Store { .. });
+        if matches!(view.source(), Source::Store { .. }) {
+            follow(&app, &view)?;
+        }
         app.set_location(&location);
         let shown = app.show_opened(view);
         if let Some(file) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {
             let _ = recent::remember(file, &location);
-        }
-        if store {
-            follow(&app)?;
         }
         Ok(json(&shown.summary().in_portfolio(None)))
     })
@@ -348,8 +355,12 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
 /// `POST /api/1/start/sample`: shows the sample, and answers its summary.
 pub async fn sample_post(State(app): State<Arc<App>>) -> Response {
     blocking(move || {
+        let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
-        let view = app.show_opened(sample()?);
+        let sample = sample()?;
+        // Nothing is read from disk, so nothing is followed or written back.
+        app.set_location(Path::new(""));
+        let view = app.show_opened(sample);
         Ok(json(&view.summary().in_portfolio(None)))
     })
     .await
@@ -363,6 +374,7 @@ pub async fn open(
     body: axum::body::Bytes,
 ) -> Response {
     blocking(move || {
+        let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
         let params = checked(params, &["name"])?;
         let name = params
@@ -379,6 +391,7 @@ pub async fn open(
             })?
             .to_owned();
         let raw = read(&name, body.to_vec())?;
+        app.set_location(Path::new(""));
         let view = app.show_opened(View::opened(name, raw));
         Ok(json(&view.summary().in_portfolio(None)))
     })

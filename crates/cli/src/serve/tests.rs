@@ -1469,7 +1469,7 @@ mod feed {
 
     /// Records an edit through its own store handle, as another process
     /// would.
-    fn edit_elsewhere(store: &std::path::Path, duration: &str, propose: bool) {
+    pub(super) fn edit_elsewhere(store: &std::path::Path, duration: &str, propose: bool) {
         let edits: Vec<totalfloat_edit::Edit> = serde_json::from_value(serde_json::json!([
             {"op": "set_duration", "activity": "A2", "original": duration}
         ]))
@@ -2510,6 +2510,7 @@ mod start_screen {
         let store = super::against_mcp::started(directory.path());
         crate::serve::recent::remember(&list, &store).unwrap();
         let app = app_listing(&list);
+        super::super::start::hand_events(&app, &totalfloat_server::Events::default());
         let location = store.display().to_string();
         let (status, summary) = send(
             &app,
@@ -2527,9 +2528,31 @@ mod start_screen {
         let (status, refused) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["error"]["code"], "read-only");
+        // A write through the app is recorded in the store.
+        let edit = serde_json::json!({
+            "edits": [{"op": "set_name", "activity": "A1", "name": "One"}],
+            "head": summary["head"],
+            "message": "Renamed"
+        });
+        let (status, answer) = send(&app, "POST", "/api/1/edit", json_body(&edit)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
         let (status, log) = send(&app, "GET", "/api/1/history/log", Vec::new()).await;
         assert_eq!(status, StatusCode::OK, "{log}");
+        assert!(log.to_string().contains("Renamed"), "{log}");
+        // A change made elsewhere reaches the app through the store's feed.
+        let head = || app.current().point().map(|(_, head)| head);
+        let written = head();
+        super::feed::edit_elsewhere(&store, "32h", false);
+        let mut caught = false;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if head() != written {
+                caught = true;
+                break;
+            }
+        }
         super::super::start::stop_following(&app);
+        assert!(caught, "the feed didn't bring the change made elsewhere");
     }
 
     /// Only a location on the list opens, and a body that doesn't fit is
