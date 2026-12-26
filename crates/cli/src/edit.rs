@@ -4665,18 +4665,26 @@ mod tests {
             out
         };
         assert!(bytes(&direct.2) == bytes(&full.2), "{what}: the file");
+        let results = |kept: &crate::schedule::Kept| {
+            kept.iter()
+                .map(|(id, c)| (*id, c.result().clone()))
+                .collect::<Vec<_>>()
+        };
         match (&direct.3, &full.3) {
             (Some(a), Some(b)) => {
                 assert!(a.driving == b.driving, "{what}: driving");
                 assert!(a.critical == b.critical, "{what}: critical");
                 assert!(a.longest == b.longest, "{what}: longest");
                 assert!(a.counts == b.counts, "{what}: counts");
-                assert!(a.kept.keys().eq(b.kept.keys()), "{what}: kept");
+                assert!(results(&a.kept) == results(&b.kept), "{what}: kept");
             }
             (None, None) => {}
             _ => panic!("{what}: one kept its calculation and the other didn't"),
         }
-        assert!(direct.4.keys().eq(full.4.keys()), "{what}: calculations");
+        assert!(
+            results(&direct.4) == results(&full.4),
+            "{what}: calculations"
+        );
     }
 
     /// The edits the corpus test tries on one project: an unstarted and a
@@ -4999,11 +5007,15 @@ mod tests {
             let moved_to = data_date.map(|d| crate::error::parse_date(d).unwrap());
             let (schedules, touched, changed) = applied(&base, &edits, moved_to).unwrap();
             let reach = (None, moved_to);
-            let direct =
-                super::written_directly((&base, None), (schedules, &touched, &changed), reach)
+            // Afresh, and taking from the base's calculation, as `serve` does.
+            let kept = crate::schedule::fresh(&base, None, None).unwrap().kept;
+            for previous in [None, Some(&kept)] {
+                let parts = (schedules.clone(), touched.as_slice(), changed.as_slice());
+                let direct = super::written_directly((&base, previous), parts, reach)
                     .unwrap_or_else(|e| panic!("{what}: {}", e.message));
-            let full = super::through_file((&base, None), &changed, reach, true).unwrap();
-            same_written(&direct, &full, &what);
+                let full = super::through_file((&base, previous), &changed, reach, true).unwrap();
+                same_written(&direct, &full, &what);
+            }
         }
     }
 
