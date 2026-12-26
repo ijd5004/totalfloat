@@ -11,6 +11,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use totalfloat_model::{ActivityId, Constraint, Leveling, RelationshipId, Schedule, WbsId};
 use totalfloat_store::RefKind;
+use totalfloat_xer::RawXer;
 
 use crate::edit::Calculation;
 use crate::error::{CliError, read_xer, read_xer_bytes};
