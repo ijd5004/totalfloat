@@ -228,16 +228,13 @@ impl View {
             branch,
             head: id.to_string(),
         };
-        let (read, snapshot) = match read {
-            Some(read) => (read.loaded, read.snapshot),
-            None => {
-                let changeset = store.changeset(&id).map_err(store_error)?;
-                let bytes = store.blob(&changeset.snapshot).map_err(store_error)?;
-                (
-                    Loaded::new(read_xer_bytes(bytes, path)?),
-                    changeset.snapshot,
-                )
-            }
+        let (read, snapshot) = if let Some(read) = read {
+            (read.loaded, read.snapshot)
+        } else {
+            let changeset = store.changeset(&id).map_err(store_error)?;
+            let bytes = store.blob(&changeset.snapshot).map_err(store_error)?;
+            let read = Loaded::new(read_xer_bytes(bytes, path)?);
+            (read, changeset.snapshot)
         };
         Ok(match calculation {
             Some(calculation) => View::calculated(label, source, (read, snapshot), calculation),
