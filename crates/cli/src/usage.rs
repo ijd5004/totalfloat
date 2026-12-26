@@ -163,8 +163,9 @@ struct NotSpread {
     reason: String,
 }
 
+/// A value to hundredths, rounded as leveling rounds it (TF-043, item 12).
 pub(crate) fn rounded(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
+    totalfloat_engine::hundredths(value)
 }
 
 /// The resource a name means across the schedules: its short name, or else

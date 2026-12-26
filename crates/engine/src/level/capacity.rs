@@ -98,7 +98,10 @@ pub(crate) const SLIP: f64 = 16.0 * f64::EPSILON;
 /// A half hundredth rounds away from zero, and so does a value floating-point
 /// error left just short of one: 2.2 plus 5.805 sums to 8.004999999999999,
 /// and rounds to 8.01 as 8.005 does.
-pub(crate) fn rounded(value: f64) -> f64 {
+///
+/// `query --usage` and `portfolio capacity` round with it too, so they call
+/// a day over its limit where leveling does.
+pub fn rounded(value: f64) -> f64 {
     (value * 100.0 * (1.0 + SLIP)).round() / 100.0
 }
 
