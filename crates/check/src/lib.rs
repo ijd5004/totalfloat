@@ -790,9 +790,20 @@ impl Facts<'_> {
             "Total float consumption index",
         );
         let project = &self.schedule.project;
-        let (target, to) = match (project.must_finish_by, self.baseline.and_then(|b| b.finish)) {
+        let (target, to) = match (project.must_finish_by, self.baseline) {
             (Some(required), _) => (required, "the required finish"),
-            (None, Some(finish)) => (finish, "the baseline finish"),
+            (None, Some(baseline)) if baseline.unpaired => {
+                return not_applicable(head, UNPAIRED);
+            }
+            (None, Some(baseline)) => match baseline.finish {
+                Some(finish) => (finish, "the baseline finish"),
+                None => {
+                    return not_applicable(
+                        head,
+                        "the project has no required finish date, and the baseline has no finish",
+                    );
+                }
+            },
             (None, None) => {
                 return not_applicable(
                     head,
@@ -821,6 +832,12 @@ impl Facts<'_> {
         }
         let float = target.minutes_since(forecast).get();
         let duration = target.minutes_since(start).get();
+        if duration <= 0 {
+            return not_applicable(
+                head,
+                "the finish it measures to isn't after the project's start",
+            );
+        }
         #[allow(clippy::cast_precision_loss, reason = "minutes are far below 2^52")]
         let (index, predicted) = {
             let index = (actual + float) as f64 / actual as f64;

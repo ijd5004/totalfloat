@@ -949,4 +949,34 @@ fn the_total_float_consumption_index_says_why_it_cant_answer() {
         check.measure,
         "no time has passed since the project's start"
     );
+    let mut s = under_way();
+    s.project.must_finish_by = Some(at("2026-01-01 08:00"));
+    let check = super::assess(&s, &[], &Thresholds::default())
+        .checks
+        .into_iter()
+        .find(|c| c.id == id)
+        .unwrap();
+    assert_eq!(
+        check.measure,
+        "the finish it measures to isn't after the project's start"
+    );
+    let mut s = under_way();
+    s.project.must_finish_by = None;
+    for (baseline, wanted) in [
+        (
+            Baseline::unpaired(),
+            "no project in the baseline pairs with this one",
+        ),
+        (
+            Baseline::default(),
+            "the project has no required finish date, and the baseline has no finish",
+        ),
+    ] {
+        let check = assess_against(&s, &[], &Thresholds::default(), Some(&baseline))
+            .checks
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        assert_eq!(check.measure, wanted);
+    }
 }
