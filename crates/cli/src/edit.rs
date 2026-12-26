@@ -2034,15 +2034,14 @@ fn owner(
         return calendar_owner(schedules, wanted, project);
     }
     let names = activities_named(edit);
-    let holds = |index: usize, s: &Schedule| {
-        names
-            .iter()
-            .all(|code| s.activity_by_code(code).is_some() || added.get(code) == Some(&index))
+    let has = |index: usize, s: &Schedule, code: &str| {
+        s.activity_by_code(code).is_some() || added.get(code) == Some(&index)
     };
+    let in_reach = |s: &Schedule| project.is_none_or(|id| s.project.id.0 == id);
     let found: Vec<usize> = schedules
         .iter()
         .enumerate()
-        .filter(|(index, s)| project.is_none_or(|id| s.project.id.0 == id) && holds(*index, s))
+        .filter(|(index, s)| in_reach(s) && names.iter().all(|code| has(*index, s, code)))
         .map(|(index, _)| index)
         .collect();
     if let Edit::AddCodeValue { code_type, .. } = edit {
@@ -2111,11 +2110,30 @@ fn owner(
     }
     match found.as_slice() {
         [one] => Ok(*one),
-        [] => Err(CliError::new(
-            "no-such-activity",
-            format!("no project holds {}", names.join(" and ")),
-            "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
-        )),
+        [] => {
+            // Name the activities no project holds; if each is held, it's
+            // the pair no one project holds.
+            let missing: Vec<&str> = names
+                .iter()
+                .copied()
+                .filter(|code| {
+                    !schedules
+                        .iter()
+                        .enumerate()
+                        .any(|(index, s)| in_reach(s) && has(index, s, code))
+                })
+                .collect();
+            let message = if missing.is_empty() {
+                format!("no one project holds both {}", names.join(" and "))
+            } else {
+                format!("no project holds {}", missing.join(" and "))
+            };
+            Err(CliError::new(
+                "no-such-activity",
+                message,
+                "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
+            ))
+        }
         _ => Err(CliError::new(
             "ambiguous-activity",
             format!("{} projects hold {}", found.len(), names.join(" and ")),
