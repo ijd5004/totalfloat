@@ -134,8 +134,11 @@ fn missed_tasks_and_the_baseline_execution_index_read_the_baseline() {
     );
     // Without a baseline, both are n/a.
     let plain: Value = serde_json::from_str(&ok(&["check", text(&current), "--json"])).unwrap();
-    assert_eq!(check_of(&plain, "dcma-11-missed-tasks")["outcome"], "n/a");
-    assert_eq!(check_of(&plain, "dcma-14-bei")["outcome"], "n/a");
+    assert_eq!(
+        check_of(&plain, "dcma-11-missed-tasks")["outcome"],
+        "not-applicable"
+    );
+    assert_eq!(check_of(&plain, "dcma-14-bei")["outcome"], "not-applicable");
 }
 
 #[test]
