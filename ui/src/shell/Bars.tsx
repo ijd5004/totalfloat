@@ -40,7 +40,7 @@ export interface Outlook {
 }
 
 /**
- * The title block: slate, as on a drawing. The mark, the project (a picker),
+ * The title block: Night, ruled as on a drawing. The mark, the project (a picker),
  * the views, where in its history, the data date, finish and float in ruled
  * cells, then the command search, proposals to review, whether the page is
  * live, and the Menu.

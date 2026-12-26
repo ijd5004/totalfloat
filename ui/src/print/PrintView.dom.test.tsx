@@ -128,11 +128,11 @@ describe("the print view", () => {
     rows.actual_finish[3] = rows.early_finish[3] ?? null;
     printed(rows, 4);
     const [critical, milestone, zero, done] = [...document.querySelectorAll(".print-row")];
-    expect(critical?.querySelector("rect")?.getAttribute("fill")).toBe("#c62828");
+    expect(critical?.querySelector("rect")?.getAttribute("fill")).toBe("#b71c1c");
     expect(milestone?.querySelector("path")).toBeTruthy();
     expect(zero?.querySelector("path")).toBeNull();
     expect(zero?.querySelector("rect")).toBeTruthy();
-    expect(done?.querySelector("rect")?.getAttribute("fill")).toBe("#59636e");
+    expect(done?.querySelector("rect")?.getAttribute("fill")).toBe("#58606e");
     // Only the row rule, no float line, on finished work.
     expect(done?.querySelectorAll("line")).toHaveLength(1);
   });

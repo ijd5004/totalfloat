@@ -75,13 +75,13 @@ export function Icon({ name, size = 16, label, className }: { name: IconName; si
   );
 }
 
-/** TotalFloat's mark: three bars, the middle one hi-vis, on a slate tile. */
+/** TotalFloat's mark: three bars, the middle one the accent, on a Night tile. */
 export function Mark() {
   return (
     <span className="mark" aria-hidden="true">
       <svg width="15" height="15" viewBox="0 0 16 16" focusable="false">
         <rect x="1.5" y="3" width="8" height="2.4" rx="1" className="mark-bar" />
-        <rect x="5" y="7" width="9.5" height="2.4" rx="1" className="mark-hivis" />
+        <rect x="5" y="7" width="9.5" height="2.4" rx="1" className="mark-accent" />
         <rect x="3" y="11" width="6" height="2.4" rx="1" className="mark-bar" />
       </svg>
     </span>

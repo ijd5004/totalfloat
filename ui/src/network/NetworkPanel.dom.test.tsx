@@ -58,7 +58,7 @@ describe("the network panel", () => {
     expect(screen.getByRole("heading").textContent).toBe("Network: A2");
     expect(boxes().sort()).toEqual(["A1", "A2", "A3", "A4"]);
     expect(screen.getByText(/1 predecessor, 2 successors within 2 levels/)).toBeTruthy();
-    // The driving link is drawn in hi-vis; the lagged SS link says so.
+    // The driving link is drawn as driving; the lagged SS link says so.
     expect(container.querySelectorAll(".network-link.driving")).toHaveLength(1);
     expect(container.textContent).toContain("SS+8h");
     expect(screen.getByRole("button", { name: /^A1 .*critical/ })).toBeTruthy();
