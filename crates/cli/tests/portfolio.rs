@@ -302,6 +302,21 @@ fn an_empty_portfolio_says_it_places_no_project() {
     let report: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(report["nodes"], Value::Array(Vec::new()));
     assert_eq!(report["projects"], Value::Array(Vec::new()));
+    // A node with no project is still listed, with 0 projects.
+    std::fs::write(
+        directory.path().join("node.portfolio.toml"),
+        "schema = \"totalfloat.portfolio/1\"\n[[eps]]\nid = \"ENT\"\nname = \"Enterprise\"\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run(
+        directory.path(),
+        &["portfolio", "show", "node.portfolio.toml"],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stdout.starts_with("Enterprise (ENT): 0 projects"),
+        "{stdout}"
+    );
 }
 
 #[test]
