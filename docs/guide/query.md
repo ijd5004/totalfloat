@@ -24,6 +24,7 @@ Filters combine, so an activity has to pass all of them.
 | Filter | Finds |
 |---|---|
 | `--project 1` | One project |
+| `--id 1234` | One activity by its `task_id`, the `id` column, in whichever project holds it |
 | `--wbs CODE` | A WBS node and everything below it: its code, which takes every node with that code, or its path as the `wbs_path` column shows it, such as `PLANT.2`, which takes that node alone |
 | `--code "Phase=DESIGN"` | Activities holding an activity code value. `inspect` lists the file's codes |
 | `--resource CREW-1` | Activities assigned a resource, by short name or name |
@@ -48,7 +49,7 @@ totalfloat query plant-scheduled.xer --start-from "2026-01-13 00:00" --text acti
 
 ### Any of several groups
 
-`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
+`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project` and `--id`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
 
 ```sh
 # Not started, and either critical or with no more than 8 hours of float

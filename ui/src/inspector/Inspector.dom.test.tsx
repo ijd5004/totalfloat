@@ -66,7 +66,7 @@ function server() {
           returned: 2,
           columns: [],
           rows: [
-            // Another activity the text matches, which isn't the one asked about.
+            // Another activity, which isn't the one asked about.
             { id: 3, notes: null },
             {
               id: 2,
@@ -216,7 +216,9 @@ describe("the inspector", () => {
     render(<Inspector api={api} view={view} links={LINKS} fields={FIELDS} edit={READ_ONLY} onClose={() => {}} />);
     await settle();
     expect(queries).toHaveLength(1);
-    expect(queries[0]?.get("text")).toBe("A2");
+    // A2 alone, by its task_id.
+    expect(queries[0]?.get("id")).toBe("2");
+    expect(queries[0]?.has("text")).toBe(false);
     // Across the file: code types are the whole file's, and a project without one refuses its column.
     expect(queries[0]?.has("project")).toBe(false);
     // A comma in a code type's name is escaped in the list of columns.
@@ -269,7 +271,7 @@ describe("the inspector", () => {
     // A scroll alone asks nothing.
     act(() => view.publish({ ...shown, active: 3, top: 22 }));
     await settle();
-    expect(queries.map((q) => q.get("text"))).toEqual(["A3"]);
+    expect(queries.map((q) => q.get("id"))).toEqual(["3"]);
     expect(screen.getByRole("region", { name: "Activity A3" })).toBeTruthy();
   });
 

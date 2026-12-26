@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/cli.rs
+expression: stdout
+---
+id   code
+201  B1
+Showing 1-1 of 1

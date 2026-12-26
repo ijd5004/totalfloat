@@ -1,8 +1,7 @@
 // One activity's resources, codes, user fields and notes. Codes, fields and
-// notes come from `GET /api/1/query`: its text filter on the activity's ID,
-// with a column for each code type and user field, then the row whose
-// `task_id` is the activity's. Resources and roles come from
-// `GET /api/1/assignments`, with their units.
+// notes come from `GET /api/1/query`: its id filter on the activity's
+// `task_id`, with a column for each code type and user field. Resources and
+// roles come from `GET /api/1/assignments`, with their units.
 
 import { type Api, ApiError, type AssignmentsReport, type Fields, type QueryParams } from "../api";
 
@@ -65,11 +64,12 @@ function udfs(fields: Fields | null): { label: string; date: boolean }[] {
 }
 
 /**
- * The query that finds activity `code` with every detail column. It isn't
- * narrowed to the activity's project: the fields' code types are the whole
- * file's, and a project without one of them refuses its column.
+ * The query that finds activity `id` (its `task_id`) with every detail
+ * column. It isn't narrowed to the activity's project: the fields' code
+ * types are the whole file's, and a project without one of them refuses its
+ * column.
  */
-export function detailsQuery(code: string, fields: Fields | null): QueryParams {
+export function detailsQuery(id: number, fields: Fields | null): QueryParams {
   const columns = [
     "id",
     "notes",
@@ -77,7 +77,7 @@ export function detailsQuery(code: string, fields: Fields | null): QueryParams {
     ...(fields ? codeTypes(fields).map((name) => `code:${name}`) : ["codes"]),
     ...udfs(fields).map((udf) => `udf:${udf.label}`),
   ];
-  return { text: code, columns: columns.map(listItem).join(",") };
+  return { id: String(id), columns: columns.map(listItem).join(",") };
 }
 
 /** The text of a cell, or empty for none. */
@@ -160,12 +160,12 @@ export function heldOf(assignments: AssignmentsReport["assignments"]): Held[] {
 /** Activity `id`'s details, or null if the query doesn't find it. */
 export async function fetchDetails(
   api: Api,
-  of: { id: number; code: string },
+  of: { id: number },
   fields: Fields | null,
 ): Promise<Details | null> {
   // An activity gone from the server is not found by either.
   const gone = (error: unknown) => (error instanceof ApiError && error.code === "no-such-activity" ? null : Promise.reject(error));
-  const [answer, held] = await Promise.all([api.query(detailsQuery(of.code, fields)), api.assignments(of.id).catch(gone)]);
+  const [answer, held] = await Promise.all([api.query(detailsQuery(of.id, fields)), api.assignments(of.id).catch(gone)]);
   const row = answer.rows.find((r) => (r as Record<string, unknown>).id === of.id) as Record<string, unknown> | undefined;
   return row && held ? detailsOf(row, fields, held.assignments) : null;
 }

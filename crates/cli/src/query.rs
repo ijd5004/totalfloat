@@ -91,6 +91,9 @@ pub struct Query {
     /// Only this project (`proj_id`); default is every project in the file.
     #[arg(long)]
     pub project: Option<u64>,
+    /// Only the activity with this `task_id`, in whichever project holds it.
+    #[arg(long)]
+    pub id: Option<u64>,
     /// Activities in this WBS node and everything below it: a node's code, or its path as `wbs_path` shows it.
     #[arg(long)]
     pub wbs: Option<String>,
@@ -164,7 +167,7 @@ pub struct Query {
         long,
         value_name = "RESOURCE",
         conflicts_with_all = [
-            "wbs", "code", "resource", "status", "kind", "float_min", "float_max", "critical",
+            "id", "wbs", "code", "resource", "status", "kind", "float_min", "float_max", "critical",
             "constrained", "start_from", "start_to", "finish_from", "finish_to", "text", "any",
             "preds", "succs", "driving_path_to", "baseline", "columns"
         ]
@@ -234,6 +237,7 @@ impl Default for Query {
     fn default() -> Self {
         Self {
             project: None,
+            id: None,
             wbs: None,
             code: None,
             resource: None,
@@ -1397,7 +1401,8 @@ impl<'a> Filter<'a> {
         let at_most = q
             .float_max
             .is_none_or(|max| float.is_some_and(|f| f <= max));
-        self.wbs.as_ref().is_none_or(|w| w.contains(&a.wbs))
+        q.id.is_none_or(|id| a.id.0 == id)
+            && self.wbs.as_ref().is_none_or(|w| w.contains(&a.wbs))
             && self
                 .code
                 .as_ref()
