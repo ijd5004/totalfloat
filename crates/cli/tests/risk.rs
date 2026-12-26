@@ -111,6 +111,17 @@ fn estimates_and_correlation_from_a_file() {
     assert_eq!(report["sensitivity"][0]["code"], "A1");
 }
 
+/// A file saved with a UTF-8 byte-order mark, as some Windows tools save
+/// JSON, reads the same as one without.
+#[test]
+fn an_inputs_file_with_a_byte_order_mark_reads() {
+    let text = r#"{"estimates": {"A1": {"min": "4h", "max": "16h"}}}"#;
+    let (_dir, plain) = inputs(text);
+    let (_dir, marked) = inputs(&format!("\u{feff}{text}"));
+    let args = |path: &str| json(&[FIXTURE, "--inputs", path, "--iterations", "50"]);
+    assert_eq!(args(&plain), args(&marked));
+}
+
 #[test]
 fn every_problem_in_the_inputs_is_named() {
     let (_dir, path) = inputs(
