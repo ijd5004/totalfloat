@@ -67,11 +67,9 @@ function server() {
           columns: [],
           rows: [
             // Another activity the text matches, which isn't the one asked about.
-            { id: 3, resources: "WRONG", roles: "", notes: null },
+            { id: 3, notes: null },
             {
               id: 2,
-              resources: "CREW-1, CRANE",
-              roles: "PM",
               notes: "Scope: First line\nsecond line\n\nRisk: Late steel",
               "code:Phase": "DESIGN",
               "code:Area, east": null,
@@ -82,6 +80,18 @@ function server() {
           ],
         }),
       );
+    }
+    if (url.pathname.endsWith("/assignments")) {
+      const id = Number(url.searchParams.get("id"));
+      const assignments =
+        id === 2
+          ? [
+              { id: 11, resource: "CREW-1", role: null, budgeted_units: 24, remaining_units: 16 },
+              { id: 12, resource: "CRANE", role: "PM", budgeted_units: 8, remaining_units: 8 },
+              { id: 13, resource: null, role: "PM", budgeted_units: 4, remaining_units: null },
+            ]
+          : [];
+      return Promise.resolve(json({ schema: "totalfloat.assignments/1", activity: id, assignments }));
     }
     if (url.pathname.endsWith("/edit")) {
       edits.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
@@ -209,14 +219,14 @@ describe("the inspector", () => {
     // Across the file: code types are the whole file's, and a project without one refuses its column.
     expect(queries[0]?.has("project")).toBe(false);
     // A comma in a code type's name is escaped in the list of columns.
-    expect(queries[0]?.get("columns")).toBe("id,resources,roles,notes,code:Phase,code:Area\\, east,udf:Owner,udf:Unused");
+    expect(queries[0]?.get("columns")).toBe("id,notes,code:Phase,code:Area\\, east,udf:Owner,udf:Unused");
     const summaries = [...document.querySelectorAll(".inspector-more summary")].map((s) => s.textContent);
     expect(summaries).toEqual(["Resources3", "Codes and fields2", "Notes2"]);
     const sections = [...document.querySelectorAll<HTMLDetailsElement>(".inspector-more")];
     expect(sections.every((d) => !d.open)).toBe(true);
     fireEvent.click(sections[0]?.querySelector("summary") as HTMLElement);
     expect(sections[0]?.open).toBe(true);
-    expect([...(sections[0]?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["CREW-1", "CRANE", "PM (role)"]);
+    expect([...(sections[0]?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["CREW-1, 16 left of 24", "CRANE as PM, 8 left of 8", "PM (role), 4 budgeted"]);
     expect([...(sections[1]?.querySelectorAll("dl > div") ?? [])].map((d) => d.textContent)).toEqual(["PhaseDESIGN", "OwnerPat"]);
     expect([...(sections[2]?.querySelectorAll("dl > div") ?? [])].map((d) => d.textContent)).toEqual(["ScopeFirst line\nsecond line", "RiskLate steel"]);
   });

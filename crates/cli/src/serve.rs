@@ -20,6 +20,7 @@ use crate::output::print_line;
 use crate::{check, explain};
 
 mod assets;
+mod assignments;
 mod feed;
 mod filters;
 mod find;
@@ -131,6 +132,7 @@ pub fn api(app: Arc<App>) -> Router {
         .route("/api/1/portfolio/open", post(portfolio_open))
         .route("/api/1/query", get(find::query))
         .route("/api/1/fields", get(fields))
+        .route("/api/1/assignments", get(assignments::get))
         .route("/api/1/edit", post(write::post_edit))
         .route("/api/1/history/log", get(write::log))
         .route("/api/1/history/show/{*at}", get(write::show))
@@ -475,7 +477,7 @@ fn json(value: &impl Serialize) -> Response {
 }
 
 /// Request errors that are the caller's to fix.
-const BAD_REQUEST: [&str; 19] = [
+const BAD_REQUEST: [&str; 20] = [
     "bad-layout",
     "bad-layout-name",
     "bad-filter",
@@ -488,6 +490,7 @@ const BAD_REQUEST: [&str; 19] = [
     "bad-level",
     "needs-leveling",
     "bad-project",
+    "bad-id",
     "bad-limit",
     "bad-all",
     "no-history",
