@@ -33,6 +33,7 @@ The list is part of the result, so read it. TotalFloat calculates by its own [ru
 - **Assignments.** Their work, units and costs come across. A material resource's work is in its own units, so it's left out, as is any assignment with no work.
 - **Resource limits.** A work resource's Max Units is its limit: 1 is one person, held as 1 unit per hour, and `query --usage` measures against it. An availability table becomes a limit that changes over time, with none outside its periods. Material and cost resources' limits aren't read.
 - **Elapsed and percent lags.** An elapsed lag becomes the same number of working days, and a percent lag becomes no lag.
+- **Values it can't read.** A link's `Type` that isn't 0 to 3, a `LinkLag` that isn't a number, and an assignment's `Units` that isn't a number of zero or more stop the import, with the element and its text in the error. A link with no `Type` is finish-to-start, and one with no `LinkLag` has no lag.
 - **Elapsed durations.** They run on an Elapsed 24-Hour calendar that the import adds.
 - **Repeating calendar exceptions.** Only the first date is kept, so add the rest with `--holiday`.
 - **Alternate work weeks, splits and leveling delays.** These are left out.

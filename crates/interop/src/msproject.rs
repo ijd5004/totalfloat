@@ -658,7 +658,34 @@ fn link_kind(code: i64) -> Option<m::RelationshipType> {
     }
 }
 
-fn lag(link: &Element, name: &str, minutes_per_day: i64, notes: &mut Notes) -> m::Minutes {
+/// A link's type: finish-to-start when the link gives none, and refused
+/// when it gives one that isn't 0 to 3.
+fn link_type(link: &Element) -> Result<m::RelationshipType, ImportError> {
+    let Some(text) = link.text_of("Type") else {
+        return Ok(m::RelationshipType::FinishToStart);
+    };
+    text.parse()
+        .ok()
+        .and_then(link_kind)
+        .ok_or_else(|| bad("a link's Type", text))
+}
+
+fn lag(
+    link: &Element,
+    name: &str,
+    minutes_per_day: i64,
+    notes: &mut Notes,
+) -> Result<m::Minutes, ImportError> {
+    // In tenths of a minute; none given is no lag, and one that isn't a
+    // number is refused.
+    let tenths = match link.text_of("LinkLag") {
+        None => 0.0,
+        Some(text) => text
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| bad("a link's LinkLag", text))?,
+    };
     let format = link.number("LagFormat").unwrap_or(7);
     if PERCENT.contains(&format) {
         notes.add(
@@ -666,18 +693,24 @@ fn lag(link: &Element, name: &str, minutes_per_day: i64, notes: &mut Notes) -> m
             "a lag given as a percent of its predecessor was left as no lag",
             name,
         );
-        return m::Minutes::ZERO;
+        return Ok(m::Minutes::ZERO);
     }
-    let minutes = link.number("LinkLag").unwrap_or(0) / 10;
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "saturates at i64's range, far beyond any calendar"
+    )]
+    let minutes = (tenths / 10.0).trunc() as i64;
     if ELAPSED.contains(&format) {
         notes.add(
             "elapsed-lag",
             "an elapsed lag is now the same number of working days",
             name,
         );
-        return m::Minutes::new(minutes.saturating_mul(minutes_per_day) / (24 * 60));
+        return Ok(m::Minutes::new(
+            minutes.saturating_mul(minutes_per_day) / (24 * 60),
+        ));
     }
-    m::Minutes::new(minutes)
+    Ok(m::Minutes::new(minutes))
 }
 
 fn links(
@@ -686,9 +719,9 @@ fn links(
     table: &TaskTable,
     minutes_per_day: i64,
     notes: &mut Notes,
-) {
+) -> Result<(), ImportError> {
     let Some(list) = root.child("Tasks") else {
-        return;
+        return Ok(());
     };
     let project = schedule.project.id;
     let mut next = 1;
@@ -717,10 +750,8 @@ fn links(
             };
             let id = m::RelationshipId(next);
             next += 1;
-            let kind = link
-                .number("Type")
-                .and_then(link_kind)
-                .unwrap_or(m::RelationshipType::FinishToStart);
+            let kind = link_type(link)?;
+            let lag = lag(link, name, minutes_per_day, notes)?;
             schedule.relationships.insert(
                 id,
                 m::Relationship {
@@ -730,12 +761,13 @@ fn links(
                     predecessor_project: project,
                     successor_project: project,
                     kind,
-                    lag: lag(link, name, minutes_per_day, notes),
+                    lag,
                     source: None,
                 },
             );
         }
     }
+    Ok(())
 }
 
 /// A short name that's this resource's alone, because it's P6's key.
@@ -893,7 +925,12 @@ fn rates_of(
         .collect()
 }
 
-fn resources(root: &Element, schedule: &mut m::Schedule, table: &TaskTable, notes: &mut Notes) {
+fn resources(
+    root: &Element,
+    schedule: &mut m::Schedule,
+    table: &TaskTable,
+    notes: &mut Notes,
+) -> Result<(), ImportError> {
     let mut known = BTreeMap::new();
     let mut taken = BTreeSet::new();
     let opening = schedule
@@ -933,7 +970,7 @@ fn resources(root: &Element, schedule: &mut m::Schedule, table: &TaskTable, note
         else {
             continue;
         };
-        let amounts = amounts_of(assignment, resource.kind);
+        let amounts = amounts_of(assignment, resource.kind)?;
         if amounts.budgeted_units.is_none() {
             let task = schedule.activities.get(activity).map(|a| a.name.clone());
             notes.add(
@@ -965,13 +1002,16 @@ fn resources(root: &Element, schedule: &mut m::Schedule, table: &TaskTable, note
     for resource in known.into_values() {
         schedule.resources.entry(resource.id).or_insert(resource);
     }
+    Ok(())
 }
 
 /// An assignment's work, units and costs. Work is hours for labor and
 /// nonlabor; a material resource's work isn't read, since the file gives it
 /// as a duration. Costs are in hundredths, as the public samples show: an
 /// assignment of 24 hours at 50 an hour costs `120000` (docs/rules/msproject-xml.md).
-fn amounts_of(assignment: &Element, kind: m::ResourceType) -> m::Amounts {
+/// `Units` that is present but not a finite number of zero or more is
+/// refused, since reading it as nothing would lose the assignment's rate.
+fn amounts_of(assignment: &Element, kind: m::ResourceType) -> Result<m::Amounts, ImportError> {
     let hours = |name: &str| {
         if kind == m::ResourceType::Material {
             return None;
@@ -988,8 +1028,16 @@ fn amounts_of(assignment: &Element, kind: m::ResourceType) -> m::Amounts {
             .filter(|n| n.is_finite())
     };
     let money = |name: &str| decimal(name).map(|n| n / 100.0);
-    let units = decimal("Units");
-    m::Amounts {
+    let units = match assignment.text_of("Units") {
+        None => None,
+        Some(text) => Some(
+            text.parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .ok_or_else(|| bad("an assignment's Units", text))?,
+        ),
+    };
+    Ok(m::Amounts {
         budgeted_units: hours("Work"),
         actual_units: hours("ActualWork"),
         remaining_units: hours("RemainingWork"),
@@ -999,7 +1047,7 @@ fn amounts_of(assignment: &Element, kind: m::ResourceType) -> m::Amounts {
         actual_cost: money("ActualCost"),
         remaining_cost: money("RemainingCost"),
         ..m::Amounts::default()
-    }
+    })
 }
 
 /// The latest date any task records work on, for a file with no status date.
@@ -1112,8 +1160,8 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
         },
     );
     let table = tasks(&root, &mut schedule, default_calendar, &mut notes)?;
-    links(&root, &mut schedule, &table, minutes_per_day, &mut notes);
-    resources(&root, &mut schedule, &table, &mut notes);
+    links(&root, &mut schedule, &table, minutes_per_day, &mut notes)?;
+    resources(&root, &mut schedule, &table, &mut notes)?;
     Ok(Imported {
         schedule,
         notes: notes.finish(),
@@ -1324,6 +1372,60 @@ mod tests {
             assert_eq!(lag, m::Minutes::ZERO);
             assert!(notes.iter().any(|n| n.kind == "percent-lag"));
         }
+    }
+
+    /// A link's Type and LinkLag, and an assignment's Units, that the file
+    /// gives but that can't be read are refused; left out, they read as
+    /// finish-to-start, no lag and no rate.
+    #[test]
+    fn unreadable_link_and_assignment_values_are_refused() {
+        let linked = |fields: &str| {
+            plan(&format!(
+                "<Task><UID>1</UID><Name>A</Name></Task><Task><UID>2</UID><Name>B</Name>\
+                 <PredecessorLink><PredecessorUID>1</PredecessorUID>{fields}</PredecessorLink></Task>"
+            ))
+        };
+        for (fields, what, value) in [
+            ("<Type>99</Type>", "a link's Type", "99"),
+            ("<Type>x</Type>", "a link's Type", "x"),
+            ("<LinkLag>x</LinkLag>", "a link's LinkLag", "x"),
+            ("<LinkLag>NaN</LinkLag>", "a link's LinkLag", "NaN"),
+        ] {
+            match read(&linked(fields)) {
+                Err(ImportError::BadValue { what: w, value: v }) => {
+                    assert_eq!((w, v.as_str()), (what, value), "{fields}");
+                }
+                other => panic!("{fields}: {other:?}"),
+            }
+        }
+        let plain = read(&linked("")).unwrap();
+        let link = plain.schedule.relationships.values().next().unwrap();
+        assert_eq!(link.kind, m::RelationshipType::FinishToStart);
+        assert_eq!(link.lag, m::Minutes::ZERO);
+        let assigned = |units: &str| {
+            plan("<Task><UID>1</UID><Name>A</Name></Task>").replace(
+                "</Project>",
+                &format!(
+                    "<Resources><Resource><UID>1</UID><Name>Crew</Name></Resource></Resources>\
+                     <Assignments><Assignment><TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>\
+                     {units}<Work>PT8H0M0S</Work></Assignment></Assignments></Project>"
+                ),
+            )
+        };
+        for value in ["NaN", "-1", "x"] {
+            match read(&assigned(&format!("<Units>{value}</Units>"))) {
+                Err(ImportError::BadValue { what, value: v }) => {
+                    assert_eq!((what, v.as_str()), ("an assignment's Units", value));
+                }
+                other => panic!("{value}: {other:?}"),
+            }
+        }
+        let none = read(&assigned("")).unwrap();
+        let amounts = none.schedule.assignments.values().next().unwrap().amounts;
+        assert_eq!(amounts.budgeted_units_per_hour, None);
+        let zero = read(&assigned("<Units>0</Units>")).unwrap();
+        let amounts = zero.schedule.assignments.values().next().unwrap().amounts;
+        assert_eq!(amounts.budgeted_units_per_hour, Some(0.0));
     }
 
     #[test]
