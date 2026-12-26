@@ -14,7 +14,7 @@ use crate::error::CliError;
 
 /// `totalfloat.assignments/1`: an activity's assignments.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
-pub struct Assignments {
+pub struct Report {
     #[schemars(extend("const" = "totalfloat.assignments/1"))]
     schema: &'static str,
     /// The activity. XER: `TASK.task_id`.
@@ -45,7 +45,7 @@ struct Assignment {
 /// The assignments of the activity whose `task_id` is `id`, or `None` if no
 /// schedule holds it.
 #[must_use]
-pub fn of(schedules: &[m::Schedule], id: u64) -> Option<Assignments> {
+pub fn of(schedules: &[m::Schedule], id: u64) -> Option<Report> {
     let activity = m::ActivityId(id);
     let s = schedules
         .iter()
@@ -76,7 +76,7 @@ pub fn of(schedules: &[m::Schedule], id: u64) -> Option<Assignments> {
             b.id,
         ))
     });
-    Some(Assignments {
+    Some(Report {
         schema: "totalfloat.assignments/1",
         activity: id,
         assignments,

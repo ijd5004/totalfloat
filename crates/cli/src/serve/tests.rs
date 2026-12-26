@@ -107,7 +107,7 @@ fn published() -> Vec<(&'static str, String)> {
         ),
         (
             "assignments-1",
-            generated::<super::assignments::Assignments>("totalfloat.assignments/1"),
+            generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
     ]
 }
