@@ -12,6 +12,16 @@ use totalfloat_model::{
     Relationship, RelationshipId, Schedule, ScheduleOptions,
 };
 
+const SPAN: &str = "span linked to another project";
+const ALAP: &str = "as-late-as-possible activity linked to another project";
+const EXPECTED: &str = "expected finish with a finish link from another project";
+const NO_DATE: &str = "external relationships";
+const NO_STORED: &str = "linked activity in another project has no stored dates";
+
+/// Every refusal of a link to another project. Ignoring external
+/// relationships leaves such links out of the calculation, which clears each.
+pub(crate) const REFUSALS: [&str; 5] = [SPAN, ALAP, EXPECTED, NO_DATE, NO_STORED];
+
 /// Whether `candidate`, from relationship `id`, gives the same dates as
 /// `best`, which relationship `winner` set, with a lower ID.
 fn same_dates_lower_id(
@@ -34,7 +44,7 @@ fn check(
     options: &ScheduleOptions,
 ) -> Result<(), EngineError> {
     if spans_impl::is_span(local) {
-        return Err(EngineError::Unsupported("span linked to another project"));
+        return Err(EngineError::Unsupported(SPAN));
     }
     // Constraints and expected finishes no longer apply to finished work.
     if local.status == ActivityStatus::Completed {
@@ -45,18 +55,14 @@ fn check(
         .flatten()
         .any(|c| c.kind == ConstraintType::AsLateAsPossible);
     if !inbound && alap {
-        return Err(EngineError::Unsupported(
-            "as-late-as-possible activity linked to another project",
-        ));
+        return Err(EngineError::Unsupported(ALAP));
     }
     if inbound
         && ends(edge.kind).1
         && options.use_expected_finish
         && local.expected_finish.is_some()
     {
-        return Err(EngineError::Unsupported(
-            "expected finish with a finish link from another project",
-        ));
+        return Err(EngineError::Unsupported(EXPECTED));
     }
     Ok(())
 }
@@ -116,7 +122,7 @@ pub(super) fn other_ends<'a>(
             if stand_in.is_some() || local.status == ActivityStatus::Completed {
                 continue;
             }
-            return Err(EngineError::Unsupported("external relationships"));
+            return Err(EngineError::Unsupported(NO_DATE));
         };
         others.insert(other, activity);
         kept.push(edge);
@@ -176,9 +182,7 @@ impl Context<'_> {
         } else {
             DateField::EarlyStart
         };
-        let date = other_date(pred, field).ok_or(EngineError::Unsupported(
-            "linked activity in another project has no stored dates",
-        ))?;
+        let date = other_date(pred, field).ok_or(EngineError::Unsupported(NO_STORED))?;
         Ok((date, field))
     }
 
@@ -220,9 +224,7 @@ impl Context<'_> {
         } else {
             DateField::LateStart
         };
-        let date = other_date(succ, field).ok_or(EngineError::Unsupported(
-            "linked activity in another project has no stored dates",
-        ))?;
+        let date = other_date(succ, field).ok_or(EngineError::Unsupported(NO_STORED))?;
         Ok((date, field))
     }
 

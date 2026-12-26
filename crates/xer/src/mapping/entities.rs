@@ -228,9 +228,9 @@ fn activity(row: &TaskRow<'_>, report: &mut Diagnostics) -> Option<m::Activity> 
     )?;
     activity.status = report.code(&row.status_code, source, "status_code", enums::status)?;
     activity.original_duration =
-        report.required_minutes(&row.target_drtn_hr_cnt, source, "target_drtn_hr_cnt")?;
+        report.required_duration(&row.target_drtn_hr_cnt, source, "target_drtn_hr_cnt")?;
     activity.remaining_duration =
-        report.required_minutes(&row.remain_drtn_hr_cnt, source, "remain_drtn_hr_cnt")?;
+        report.required_duration(&row.remain_drtn_hr_cnt, source, "remain_drtn_hr_cnt")?;
     activity.physical_percent_complete = number(&row.phys_complete_pct);
     activity.planned_start = report
         .input_date(&row.target_start_date, source, "target_start_date")
