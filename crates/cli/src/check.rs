@@ -800,21 +800,25 @@ fn baselines(
     }
     let (pairs, ..) = crate::diff::pairs(&loaded.schedules, all);
     for current in selected {
+        // A project added since the baseline has nothing to measure against;
+        // its checks 11 and 14 say so, and the others still run.
         let Some((was, _)) = pairs
             .iter()
             .find(|(_, now)| now.project.id == current.project.id)
         else {
-            return Err(CliError::new(
-                "needs-project",
-                format!(
-                    "no project in the baseline {location} pairs with {}",
-                    current.project.short_name
-                ),
-                "name one with --baseline-project, and this file's with --project",
-            ));
+            found.push(Some(Baseline::unpaired()));
+            continue;
         };
         loaded.refuse_incomplete(was)?;
         found.push(Some(Baseline::of(was)));
+    }
+    // A baseline that pairs with nothing is likely the wrong file.
+    if found.iter().flatten().all(|b| b.unpaired) {
+        return Err(CliError::new(
+            "needs-project",
+            format!("no project in the baseline {location} pairs with this file's"),
+            "name one with --baseline-project, and this file's with --project",
+        ));
     }
     Ok(found)
 }

@@ -274,6 +274,7 @@ fn progressed() -> (Schedule, Baseline) {
         .into_iter()
         .map(|(code, finish)| (code.to_owned(), finish.map(at)))
         .collect(),
+        unpaired: false,
     };
     (s, baseline)
 }
@@ -387,23 +388,41 @@ fn a_baseline_leaves_out_levels_of_effort_and_wbs_summaries() {
 }
 
 #[test]
-fn a_start_milestone_s_actual_start_is_its_finish() {
-    let (mut s, baseline) = progressed();
-    let a = s.activities.get_mut(&ActivityId(1)).unwrap();
-    a.activity_type = ActivityType::StartMilestone;
-    a.actual_start = Some(at("2026-01-05 08:00"));
-    a.actual_finish = None;
-    assert_eq!(
-        Baseline::of(&s).finishes["A1"],
-        Some(at("2026-01-05 08:00"))
-    );
+fn milestones_are_left_out_of_both_checks() {
+    // PASEG §10.4.4: programs typically leave milestones out of the counts.
+    // A2, late, becomes a milestone, so only A1 and A3 are due.
+    let (mut s, mut baseline) = progressed();
+    let a = s.activities.get_mut(&ActivityId(2)).unwrap();
+    a.activity_type = ActivityType::FinishMilestone;
+    assert!(!Baseline::of(&s).finishes.contains_key("A2"));
+    baseline.finishes.remove("A2");
     let missed = checked(
         &s,
         &baseline,
         &Thresholds::default(),
         "dcma-11-missed-tasks",
     );
-    assert_eq!(missed.listed, ["A1", "A2", "A3"]);
+    assert_eq!((missed.offenders, missed.population), (1, 2));
+    assert_eq!(missed.listed, ["A3"]);
+    let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
+    assert_eq!((index.offenders, index.population), (1, 2));
+    assert!(
+        index.measure.starts_with("1.00 (2 finished of 2 due)"),
+        "{index:?}"
+    );
+}
+
+#[test]
+fn a_project_with_no_partner_in_the_baseline_says_so() {
+    let (s, _) = progressed();
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let check = checked(&s, &Baseline::unpaired(), &Thresholds::default(), id);
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        assert_eq!(
+            check.measure,
+            "no project in the baseline pairs with this one"
+        );
+    }
 }
 
 #[test]

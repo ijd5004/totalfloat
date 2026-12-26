@@ -40,7 +40,7 @@ totalfloat check plant.xer --config my-thresholds.toml
 - **Missed tasks** looks at the activities whose baseline finish is on or before the data date. It counts those that finished after their baseline finish, or haven't finished. It fails over 5% (`missed_tasks_percent`).
 - **Baseline execution index** is the activities finished, early ones included, over the activities whose baseline finish is on or before the data date. It fails under 0.95 (`baseline_execution_index`), and lists the activities due that haven't finished.
 
-Both leave out level of effort and WBS summaries, and activities in only one of the two files; the measure says how many were left out. The MCP `check` tool takes `baseline` and `baseline_project` too.
+Both leave out level of effort, WBS summaries and milestones, and activities in only one of the two files; the measure says how many were left out. In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for both. The MCP `check` tool takes `baseline` and `baseline_project` too.
 
 ## Your own thresholds
 

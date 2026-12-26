@@ -245,19 +245,33 @@ pub struct Baseline {
     /// Each baseline activity's finish: its actual finish, or else its early
     /// finish as the baseline stores it, by Activity ID (`task_code`).
     pub finishes: BTreeMap<String, Option<DateTime>>,
+    /// No project in the baseline pairs with the one checked, so checks 11
+    /// and 14 say so rather than measure.
+    pub unpaired: bool,
 }
 
 impl Baseline {
-    /// The finishes `schedule`, a baseline project, holds.
+    /// The finishes `schedule`, a baseline project, holds, for the
+    /// activities checks 11 and 14 count.
     #[must_use]
     pub fn of(schedule: &Schedule) -> Self {
         Self {
             finishes: schedule
                 .activities
                 .values()
-                .filter(|a| !is_span(a))
-                .map(|a| (a.code.clone(), finish_of(a)))
+                .filter(|a| counted(a))
+                .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
                 .collect(),
+            unpaired: false,
+        }
+    }
+
+    /// The baseline for a project nothing in the baseline file pairs with.
+    #[must_use]
+    pub fn unpaired() -> Self {
+        Self {
+            finishes: BTreeMap::new(),
+            unpaired: true,
         }
     }
 }
@@ -265,6 +279,7 @@ impl Baseline {
 /// Why checks 11 and 14 can't answer without a baseline.
 const NO_BASELINE: &str = "no baseline given";
 const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
+const UNPAIRED: &str = "no project in the baseline pairs with this one";
 
 /// Activities in both the file and the baseline, each with its baseline
 /// finish.
@@ -297,22 +312,16 @@ struct Facts<'a> {
     others: &'a [Schedule],
 }
 
-/// An activity's finish: its actual finish, or its stored early finish if
-/// it hasn't finished. A start milestone may hold its one date as a start,
-/// so its start stands in for a finish it lacks.
-fn finish_of(activity: &Activity) -> Option<DateTime> {
-    let start_milestone = activity.activity_type == ActivityType::StartMilestone;
-    actual_finish_of(activity)
-        .or(activity.stored.early_finish)
-        .or(activity.stored.early_start.filter(|_| start_milestone))
+/// Whether checks 11 and 14 count `activity`: they leave out level of
+/// effort, WBS summaries and milestones, as PASEG §10.4.4 says programs
+/// typically do.
+const fn counted(activity: &Activity) -> bool {
+    !is_span(activity) && !activity.activity_type.is_milestone()
 }
 
-/// An activity's actual finish, or for a start milestone its actual start
-/// when it holds no actual finish.
-fn actual_finish_of(activity: &Activity) -> Option<DateTime> {
-    activity.actual_finish.or(activity
-        .actual_start
-        .filter(|_| activity.activity_type == ActivityType::StartMilestone))
+/// Whether checks 11 and 14 take `activity` as finished.
+fn finished(activity: &Activity) -> bool {
+    activity.status == ActivityStatus::Completed
 }
 
 const fn is_span(activity: &Activity) -> bool {
@@ -616,16 +625,16 @@ impl Facts<'_> {
         finish_test(head, outcome, measure, Offenders::written(offenders))
     }
 
-    /// The activities checks 11 and 14 count, leaving out level of effort
-    /// and WBS summaries: those in both files, each with its baseline
-    /// finish, and how many activities are in only one of them. `None`
-    /// without a baseline.
+    /// The activities checks 11 and 14 count, leaving out level of effort,
+    /// WBS summaries and milestones: those in both files, each with its
+    /// baseline finish, and how many activities are in only one of them.
+    /// `None` without a baseline.
     fn matched(&self) -> Option<(Matched<'_>, usize)> {
         let baseline = self.baseline?;
         let mut matched = Vec::new();
         let mut here = BTreeSet::new();
         let mut new_since = 0;
-        for a in self.schedule.activities.values().filter(|a| !is_span(a)) {
+        for a in self.schedule.activities.values().filter(|a| counted(a)) {
             here.insert(a.code.as_str());
             if let Some(&finish) = baseline.finishes.get(&a.code) {
                 matched.push((a, finish));
@@ -644,6 +653,9 @@ impl Facts<'_> {
     /// The matched activities whose baseline finish is on or before the data
     /// date, and the measure's note on activities left out.
     fn due(&self) -> Result<Due<'_>, &'static str> {
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return Err(UNPAIRED);
+        }
         let Some((matched, unmatched)) = self.matched() else {
             return Err(NO_BASELINE);
         };
@@ -660,7 +672,7 @@ impl Facts<'_> {
         let finished = matched
             .iter()
             .map(|&(a, _)| a)
-            .filter(|a| a.status == ActivityStatus::Completed)
+            .filter(|a| finished(a))
             .collect();
         let note = if unmatched == 0 {
             String::new()
@@ -680,9 +692,7 @@ impl Facts<'_> {
             Err(why) => return not_applicable(head, why),
         };
         let missed = due.iter().filter(|&&(a, finish)| {
-            actual_finish_of(a).map_or(a.status != ActivityStatus::Completed, |actual| {
-                actual > finish
-            })
+            !finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
         });
         let mut check = share_of(
             head,
@@ -714,10 +724,7 @@ impl Facts<'_> {
         } else {
             Outcome::Fail
         };
-        let unfinished = due
-            .iter()
-            .map(|&(a, _)| a)
-            .filter(|a| a.status != ActivityStatus::Completed);
+        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !finished(a));
         finish(
             head,
             outcome,
