@@ -180,3 +180,55 @@ fn a_resource_that_isn_t_there_is_named() {
         "{stderr}"
     );
 }
+
+/// TF-039, item 8: a task with no duration finishes at the working time
+/// before its start, so its dates hold no work, and its units fall in the
+/// period holding its start. `query --usage`, `query --usage --level` and
+/// `portfolio capacity` all count them (#292).
+#[test]
+fn a_task_with_no_duration_puts_its_units_where_it_starts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = |name: &str| directory.path().join(name).to_str().unwrap().to_owned();
+    std::fs::write(
+        path("zero.tfs"),
+        "totalfloat-schedule 1\n\nproject P1 \"Zero\"\n  data-date 2026-03-02 08:00\n\n\
+         resource CREW \"Crew\" labor\n  max-units-per-hour 1\n\n\
+         activity A1 \"One\" 1d\n  resource CREW\nactivity A2 \"Zero\" 0d\n  resource CREW units 4\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["import", &path("zero.tfs"), "-o", &path("built.xer")],
+        vec!["schedule", &path("built.xer"), "-o", &path("zero.xer")],
+        vec![
+            "portfolio",
+            "new",
+            &path("zero.xer"),
+            "-o",
+            &path("plan.portfolio.toml"),
+        ],
+    ] {
+        let (status, stdout, stderr) = run(&args);
+        assert_eq!(status, Some(0), "{args:?}: {stdout}{stderr}");
+    }
+    let json = |args: &[&str]| -> serde_json::Value {
+        let (status, stdout, stderr) = run(args);
+        assert_eq!(status, Some(0), "{args:?}: {stderr}");
+        serde_json::from_str(&stdout).unwrap()
+    };
+    let zero = path("zero.xer");
+    for more in [&[][..], &["--level"][..]] {
+        let mut args = vec!["query", zero.as_str(), "--usage", "CREW", "--json"];
+        args.extend_from_slice(more);
+        let usage = json(&args);
+        assert_eq!(usage["not_spread"], serde_json::json!([]), "{more:?}");
+        assert_eq!(usage["periods"][0]["start"], "2026-03-02", "{more:?}");
+        assert_eq!(usage["periods"][0]["remaining"], 12.0, "{more:?}");
+        assert_eq!(usage["totals"]["remaining"], 12.0, "{more:?}");
+    }
+    let plan = path("plan.portfolio.toml");
+    let capacity = json(&["portfolio", "capacity", plan.as_str(), "--json"]);
+    let crew = &capacity["resources"][0];
+    assert_eq!(crew["not_spread"], serde_json::json!([]));
+    assert_eq!(crew["assignments"], 2);
+    assert_eq!(crew["total_demand"], 12.0);
+}

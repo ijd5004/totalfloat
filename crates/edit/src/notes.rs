@@ -76,7 +76,8 @@ fn next_id<'a>(next: u64, held: impl Iterator<Item = &'a Note>) -> u64 {
     next.max(free)
 }
 
-const WBS_HINT: &str = "`query --columns code,wbs` shows WBS codes";
+const WBS_HINT: &str =
+    "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes";
 
 fn check_text(text: &str) -> Result<(), EditError> {
     if text.trim().is_empty() {

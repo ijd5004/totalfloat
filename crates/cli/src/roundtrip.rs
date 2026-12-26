@@ -9,8 +9,9 @@ use crate::error::{CliError, exit};
 use crate::output::print_line;
 
 /// `totalfloat.roundtrip/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Report {
+    #[schemars(extend("const" = "totalfloat.roundtrip/1"))]
     schema: &'static str,
     file: String,
     bytes: usize,
@@ -19,7 +20,7 @@ pub struct Report {
 }
 
 /// Where the written bytes first differ from the original.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Difference {
     /// 0-based byte offset.
     offset: usize,

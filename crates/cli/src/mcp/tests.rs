@@ -1030,6 +1030,32 @@ async fn a_handle_behind_its_branch_can_t_record() {
 }
 
 #[tokio::test]
+async fn a_handle_records_on_the_branch_it_opened_after_a_switch() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    let handle = open(&client, &store).await;
+    // Someone checks out a what-if made at the same head.
+    for action in ["create", "switch"] {
+        let args = json!({"store": store, "action": action, "name": "what-if"});
+        let (failed, doc) = call(&client, "history_branch", args).await;
+        assert!(!failed, "{doc}");
+    }
+    let args = json!({"handle": handle, "edits": lengthen(), "reason": "For main"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    assert!(doc["file"].as_str().unwrap().ends_with("@main"), "{doc}");
+    let log = |branch: &str| json!({"store": store, "branch": branch});
+    let (failed, doc) = call(&client, "history_log", log("main")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "For main");
+    let (failed, doc) = call(&client, "history_log", log("what-if")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "As submitted");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_global_change_finds_what_query_finds_and_changes_each() {
     let client = client().await;
     let handle = open(&client, LINKED).await;
@@ -1958,4 +1984,102 @@ async fn open_app_gives_the_link_when_no_browser_opens() {
     assert_eq!(page.get("/api/1/summary").0, 200);
     client.cancel().await.unwrap();
     ended.await.unwrap();
+}
+
+/// The refusal's code and hint, from a call that failed.
+fn refusal(failed: bool, doc: &Value) -> (String, String) {
+    assert!(failed, "{doc}");
+    let error = &doc["error"];
+    (
+        error["code"].as_str().unwrap().to_owned(),
+        error["hint"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test]
+async fn history_hints_name_the_tools_own_arguments() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    // A brief needs an earlier point than the head.
+    let (failed, doc) = call(&client, "brief", json!({"store": store})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-previous-update");
+    assert!(hint.contains("`previous`"), "{hint}");
+    // A file that shares no project with the store.
+    let other = directory.path().join("other.xer");
+    std::fs::copy(FIXTURE, &other).unwrap();
+    let args = json!({"store": store, "file": other, "reason": "Wrong file"});
+    let (failed, doc) = call(&client, "history_import", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "different-projects");
+    assert!(hint.contains("`force`"), "{hint}");
+    // A rejection needs a reason.
+    let handle = open(&client, &store).await;
+    let args =
+        json!({"handle": handle, "edits": lengthen(), "reason": "Crash it", "propose": true});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    let (_, doc) = call(&client, "history_proposals", json!({"store": store})).await;
+    let proposal = doc["proposals"][0]["name"].as_str().unwrap().to_owned();
+    let args = json!({"store": store, "proposal": proposal, "decision": "reject"});
+    let (failed, doc) = call(&client, "history_review", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "reason-needed");
+    assert!(hint.contains("`reason`"), "{hint}");
+    // A baseline is edited through a branch made from it.
+    let args = json!({"store": store, "action": "create", "name": "issued"});
+    let (failed, doc) = call(&client, "history_baseline", args).await;
+    assert!(!failed, "{doc}");
+    let baseline = open(&client, &format!("{store}@issued")).await;
+    let args = json!({"handle": baseline, "edits": lengthen(), "reason": "Late"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "not-a-branch");
+    assert!(hint.contains("history_branch"), "{hint}");
+    assert!(!hint.contains("-o"), "{hint}");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn schedule_hints_name_the_tools_own_arguments() {
+    let client = client().await;
+    let handle = open(&client, FIXTURE).await;
+    let args =
+        json!({"handle": handle, "calendar": "100", "from": "2026-01-09", "to": "2026-01-03"});
+    let (failed, doc) = call(&client, "calendar", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "invalid-range");
+    assert!(hint.contains("`from`"), "{hint}");
+    // An edit that names a link or a WBS node that isn't there.
+    let handle = open(&client, LINKED).await;
+    let edits = json!([{"op": "remove_link", "predecessor": "A2", "successor": "A1"}]);
+    let (failed, doc) = call(&client, "edit", json!({"handle": handle, "edits": edits})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-such-link");
+    assert!(hint.contains("`succs`"), "{hint}");
+    let edits = json!([{"op": "set_wbs", "activity": "A1", "wbs": "NOWHERE"}]);
+    let (failed, doc) = call(&client, "edit", json!({"handle": handle, "edits": edits})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-such-wbs");
+    assert!(hint.contains("`columns`"), "{hint}");
+    // A global change across two projects, and an expression it can't read.
+    let handle = open(&client, "../../fixtures/xer/two-projects.xer").await;
+    let filter = json!({"type": ["task", "resource"]});
+    let args = json!({"handle": handle, "filter": filter, "set": ["suffix=x"]});
+    let (failed, doc) = call(&client, "global_change", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "needs-project");
+    assert!(hint.contains("project=ID to the filter"), "{hint}");
+    let filter = json!({"project": 1, "type": ["task"]});
+    let args = json!({"handle": handle, "filter": filter, "set": ["constraint_date=colour+1d"]});
+    let (failed, doc) = call(&client, "global_change", args).await;
+    let (code, _) = refusal(failed, &doc);
+    assert_eq!(code, "invalid-expression");
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("set constraint_date=colour+1d:"),
+        "{message}"
+    );
+    client.cancel().await.unwrap();
 }

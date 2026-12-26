@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "Difference": {
+      "description": "Where the written bytes first differ from the original.",
+      "properties": {
+        "line": {
+          "description": "1-based line number in the original.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "0-based byte offset.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "offset",
+        "line"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.roundtrip/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.roundtrip/1`.",
+  "properties": {
+    "bytes": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "file": {
+      "type": "string"
+    },
+    "first_difference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Difference"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "identical": {
+      "type": "boolean"
+    },
+    "schema": {
+      "const": "totalfloat.roundtrip/1",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "file",
+    "bytes",
+    "identical",
+    "first_difference"
+  ],
+  "title": "totalfloat.roundtrip/1",
+  "type": "object"
+}
