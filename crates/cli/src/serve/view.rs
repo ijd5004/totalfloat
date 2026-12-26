@@ -11,6 +11,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use totalfloat_model::{ActivityId, Constraint, Leveling, RelationshipId, Schedule, WbsId};
 use totalfloat_store::RefKind;
+use totalfloat_xer::RawXer;
 
 use crate::edit::Calculation;
 use crate::error::{CliError, read_xer, read_xer_bytes};
@@ -54,6 +55,15 @@ fn resolve(
 pub enum Source {
     /// A plain file, which is read-only.
     File(PathBuf),
+    /// A schedule opened from the start screen: a file picked in the page,
+    /// or the built-in sample. Read-only, with no folder beside it and no
+    /// history.
+    Opened {
+        /// The file's name as the page gave it.
+        name: String,
+        /// The file as read, before calculating, which `trend` reads.
+        stored: std::sync::Arc<RawXer>,
+    },
     /// A point in a history store.
     Store {
         /// The store file.
@@ -195,6 +205,13 @@ impl View {
         }
     }
 
+    /// The view of a schedule opened from the start screen, named `name`:
+    /// read-only, with no folder or history.
+    pub fn opened(name: String, raw: RawXer) -> View {
+        let stored = std::sync::Arc::new(raw.clone());
+        View::new(name.clone(), Source::Opened { name, stored }, (raw, None))
+    }
+
     /// The view of `at` in the store at `path`, or its checked-out branch.
     ///
     /// # Errors
@@ -262,7 +279,7 @@ impl View {
     /// Where this view points: its branch, if it is one, and its head.
     pub fn point(&self) -> Option<Point> {
         match &self.source {
-            Source::File(_) => None,
+            Source::File(_) | Source::Opened { .. } => None,
             Source::Store { branch, head, .. } => Some((branch.clone(), head.clone())),
         }
     }
@@ -420,7 +437,7 @@ impl View {
     /// `GET /api/1/summary`: `inspect`'s report, and where the view stands.
     pub fn summary(&self) -> Summary<'_> {
         let (branch, head) = match &self.source {
-            Source::File(_) => (None, None),
+            Source::File(_) | Source::Opened { .. } => (None, None),
             Source::Store { branch, head, .. } => (branch.clone(), Some(head.clone())),
         };
         Summary {

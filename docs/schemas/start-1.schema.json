@@ -1,0 +1,26 @@
+{
+  "$id": "totalfloat.start/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.start/1`: whether the page shows the start screen.",
+  "properties": {
+    "opens_files": {
+      "description": "The app opens schedules from its start screen: `serve` was started\nwith no location.",
+      "type": "boolean"
+    },
+    "schema": {
+      "const": "totalfloat.start/1",
+      "type": "string"
+    },
+    "showing": {
+      "description": "The start screen is still to be shown: nothing has been opened from\nit yet.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "showing",
+    "opens_files"
+  ],
+  "title": "totalfloat.start/1",
+  "type": "object"
+}

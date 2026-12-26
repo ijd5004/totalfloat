@@ -20,6 +20,16 @@ browser in. Add `--open` to open it in your default browser, and `--port 8400` t
 - A plain `.xer` is read-only, and `serve` says so when it starts. To edit it, start a history with `totalfloat history init` and serve the store.
 - If the schedule can't be calculated, it's shown with the dates stored in the file, and `/api/1/summary` says why.
 
+## Starting without a file
+
+```sh
+totalfloat serve
+```
+
+With no file or store named, the app starts on a start screen. **Open a schedule…** picks a Primavera P6 `.xer` export, or a file saved from MS Project as XML, and shows it. **Open the sample** shows a small built-in schedule. Either is read-only: the page sends the file to the server on your computer, nothing is written to disk, and layouts and named filters can't be saved for it. To make changes, start a history with `totalfloat history init` and serve the store. A file that isn't a schedule is refused with the reason, and the start screen stays. Other pages already open on the app hear of it and show the schedule now opened. A server started with a file or store named shows it straight away and opens nothing else.
+
+`GET /api/1/start` says whether the start screen is to be shown (`totalfloat.start/1`, [schema](../schemas/start-1.schema.json)). `POST /api/1/start/open?name=plant.xer`, with the file as the body, shows it, and `POST /api/1/start/sample` shows the sample; each answers the new summary. A file may be up to 512 MiB.
+
 An agent can open the same app for you: in Claude Desktop, ask it to show you the schedule, and its `open_app` tool opens your browser on it. That app stops when Claude Desktop closes. [Using TotalFloat from an agent](../agents.md#showing-the-schedule) has the details.
 
 ## Who can use it

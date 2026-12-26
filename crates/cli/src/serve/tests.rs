@@ -106,6 +106,10 @@ fn published() -> Vec<(&'static str, String)> {
             generated::<crate::inspect::Fields>("totalfloat.fields/1"),
         ),
         (
+            "start-1",
+            generated::<super::start::Start>("totalfloat.start/1"),
+        ),
+        (
             "assignments-1",
             generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
@@ -2382,4 +2386,127 @@ fn a_background_app_stops_while_a_request_stalls() {
     );
     assert!(std::net::TcpStream::connect(authority).is_err());
     drop(stalled);
+}
+
+/// The start screen: `serve` with no location (docs/guide/serve.md).
+mod start_screen {
+    use std::sync::Arc;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use crate::serve::{App, api};
+
+    fn app() -> Arc<App> {
+        Arc::new(super::super::start::app().unwrap())
+    }
+
+    /// One request to `app` with `body` as it is.
+    async fn send(app: &Arc<App>, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::from(body))
+            .unwrap();
+        let response = api(Arc::clone(app)).oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    async fn start(app: &Arc<App>) -> Value {
+        let (status, start) = send(app, "GET", "/api/1/start", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{start}");
+        assert_eq!(start["schema"], "totalfloat.start/1");
+        start
+    }
+
+    /// The start screen shows until a file is opened from it; the file is
+    /// shown read-only, under the name the page gave, and every read answers.
+    #[tokio::test]
+    async fn a_file_picked_in_the_page_is_shown_read_only() {
+        let app = app();
+        let first = start(&app).await;
+        assert_eq!(first["showing"], true);
+        assert_eq!(first["opens_files"], true);
+        let file = std::fs::read("../../fixtures/xer/leveling.xer").unwrap();
+        let (status, summary) =
+            send(&app, "POST", "/api/1/start/open?name=leveling.xer", file).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "leveling.xer");
+        assert_eq!(summary["writable"], false);
+        assert_eq!(start(&app).await["showing"], false);
+        let (status, shown) = send(&app, "GET", "/api/1/summary", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{shown}");
+        assert_eq!(shown["location"], "leveling.xer");
+        for path in ["/api/1/rows", "/api/1/links", "/api/1/wbs", "/api/1/trend"] {
+            let (status, answer) = send(&app, "GET", path, Vec::new()).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        // No folder to keep layouts in: none listed, and none saved.
+        let (status, layouts) = send(&app, "GET", "/api/1/layouts", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{layouts}");
+        let (status, refused) = send(
+            &app,
+            "PUT",
+            "/api/1/layouts/mine",
+            br#"{"schema":"totalfloat.layout/1","columns":[]}"#.to_vec(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "read-only");
+    }
+
+    /// An MS Project XML file opens as `import` reads it, and so does the
+    /// sample, which is one.
+    #[tokio::test]
+    async fn an_ms_project_xml_file_and_the_sample_open() {
+        let app = app();
+        let file = std::fs::read("../../fixtures/msproject/plant.xml").unwrap();
+        let (status, summary) = send(&app, "POST", "/api/1/start/open?name=plant.xml", file).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "plant.xml");
+        let (status, sample) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{sample}");
+        assert_eq!(sample["location"], "Sample: Plant & Yard Upgrade");
+        assert_eq!(sample["writable"], false);
+    }
+
+    /// A file that isn't a schedule, or no name, is refused, and the start
+    /// screen stays.
+    #[tokio::test]
+    async fn a_file_that_isn_t_a_schedule_is_refused() {
+        let app = app();
+        let (status, refused) = send(
+            &app,
+            "POST",
+            "/api/1/start/open?name=notes.txt",
+            b"just some text".to_vec(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "not-a-schedule");
+        let (status, refused) = send(&app, "POST", "/api/1/start/open", b"ERMHDR".to_vec()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(refused["error"]["code"], "missing-argument");
+        assert_eq!(start(&app).await["showing"], true);
+    }
+
+    /// `serve` given a location shows no start screen and opens nothing else.
+    #[tokio::test]
+    async fn an_app_serving_a_file_opens_nothing_else() {
+        let app = Arc::new(App::new(
+            super::against_mcp::FIXTURE.into(),
+            crate::serve::view::View::open(std::path::Path::new(super::against_mcp::FIXTURE))
+                .unwrap(),
+        ));
+        let state = start(&app).await;
+        assert_eq!(state["showing"], false);
+        assert_eq!(state["opens_files"], false);
+        let (status, refused) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "read-only");
+    }
 }

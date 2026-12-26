@@ -78,7 +78,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 ## Views and reports
 
-- The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; an inspector that tags work driving its project's finish; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart.
+- The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; an inspector that tags work driving its project's finish; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart; a start screen, with no file named, that opens an XER or MS Project XML file picked in the browser, or a built-in sample ([Starting without a file](serve.md#starting-without-a-file)).
 - Building a schedule in the app: activities, WBS nodes and links. Delete on an empty WBS band deletes the node. The inspector shows each assignment's units, assigns and unassigns resources and roles, sets an assignment's remaining units, sets and clears activity codes and user-defined fields, and adds, edits and deletes notes ([Resources, codes and notes](serve.md#resources-codes-and-notes)).
 - [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with seven more checks, and [reports](report.md) from templates as Markdown, CSV or HTML.
 - [Replayable edits between updates](diff.md#export-replayable-edits) for calendars including inherited base exceptions, activities, progress, constraints, code assignments and logic.
