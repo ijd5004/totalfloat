@@ -230,7 +230,6 @@ fn any_load() -> impl Strategy<Value = Vec<u32>> {
 /// on each resource on each of the first fourteen days, how many minutes
 /// after Monday 08:00 the search starts, whether it and resource 2 work
 /// seven days, and whether it uses resource 2.
-#[allow(clippy::too_many_arguments, reason = "the randomized test's inputs")]
 fn searches(
     hours: i64,
     (kind, points, stretches): (u8, &[u32], &[(u32, u32)]),
