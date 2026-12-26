@@ -554,11 +554,17 @@ fn ctrl_c_stops_it_cleanly() {
         "{rest:?}"
     );
     // The file served is remembered for the start screen, by its full path.
-    let recent: Vec<std::path::PathBuf> =
+    let recent: serde_json::Value =
         serde_json::from_slice(&std::fs::read(data.path().join("recent.json")).unwrap()).unwrap();
+    let full = std::path::absolute(FIXTURE).unwrap();
     assert_eq!(
         recent,
-        [std::path::absolute(FIXTURE).unwrap()],
+        serde_json::json!([{
+            "location": full.display().to_string(),
+            "path": full,
+            "kind": "file",
+            "name": full.file_name().unwrap().to_string_lossy(),
+        }]),
         "the list of schedules opened lately"
     );
 }
