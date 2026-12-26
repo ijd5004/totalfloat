@@ -271,3 +271,40 @@ fn as_late_as_possible_work_doesn_t_hold_the_opened_finish() {
         "2026-01-12 08:30"
     );
 }
+
+/// TF-043, item 19, and TF-030, item 10: with B1 after A1, finish to
+/// start, and both projects leveled together, B1's leveled start reads
+/// A1's leveled finish across the link. `explain --level` gives that
+/// leveled finish, the one explaining A1 gives.
+#[test]
+fn explain_level_gives_the_leveled_date_a_link_read() {
+    let (_dir, file) = variant(&[(A1_TO_B1, "%R\t1002\t2\t201\t1\t101\tPR_FS\t0")]);
+    let explain = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+            .arg("explain")
+            .arg(&file)
+            .args(args)
+            .args(["--level", "--json"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_str::<Value>(&String::from_utf8(out.stdout).unwrap()).unwrap()
+    };
+    let a1 = explain(&["A1", "--field", "leveled_finish"]);
+    let finish = &a1["chains"][0]["date"];
+    assert!(finish.is_string(), "{a1}");
+    let b1 = explain(&["B1", "--field", "leveled_start"]);
+    let steps = b1["chains"][0]["steps"].as_array().unwrap();
+    let end = steps.last().unwrap();
+    assert_eq!(end["code"], "A1", "{b1}");
+    assert_eq!(end["field"], "leveled_finish", "{b1}");
+    assert_eq!(&end["date"], finish, "{b1}");
+    let text = end["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!(
+            "SYN1: A1 leveled finish {}: as project SYN1, leveled with this one, gives it",
+            finish.as_str().unwrap()
+        )),
+        "{text}"
+    );
+}

@@ -208,6 +208,26 @@ pub fn explain_with_projects(
     activity: ActivityId,
     field: DateField,
 ) -> Result<Explanation, ExplainError> {
+    explain_with_results((schedule, projects), (result, &[]), activity, field)
+}
+
+/// [`explain_with_projects`], with the results of the other `projects`
+/// calculated with `schedule` as `others`. A step on another project's
+/// activity takes a leveled date from that project's result, since leveled
+/// dates aren't stored in files: under leveling with the projects opened
+/// together, a link reads the other activity's leveled date
+/// (`docs/rules/TF-043-resource-leveling.md`, item 19). Its other dates come
+/// from the stored file, as the calculation reads them (TF-030).
+///
+/// # Errors
+///
+/// As [`explain`].
+pub fn explain_with_results(
+    (schedule, projects): (&Schedule, &[Schedule]),
+    (result, others): (&ScheduleResult, &[&ScheduleResult]),
+    activity: ActivityId,
+    field: DateField,
+) -> Result<Explanation, ExplainError> {
     let entry = result
         .activities
         .get(&activity)
@@ -230,12 +250,23 @@ pub fn explain_with_projects(
                     .filter(|p| p.project.id != schedule.project.id)
                     .find_map(|p| p.activities.get(&link.activity))
             };
+            // A leveled date from the other project's result, where it's given.
+            let leveled = || {
+                others
+                    .iter()
+                    .filter(|r| r.project.id != schedule.project.id)
+                    .find_map(|r| r.activities.get(&link.activity))
+                    .filter(|_| link.field.is_leveled())
+                    .and_then(|a| a.date(link.field))
+            };
             let (code, date) = match schedule.activities.get(&link.activity) {
                 Some(a) => (Some(a.code.clone()), link.date),
                 None => other().map_or((None, link.date), |a| {
                     (
                         Some(a.code.clone()),
-                        link.date.or_else(|| other_date(a, link.field)),
+                        link.date
+                            .or_else(leveled)
+                            .or_else(|| other_date(a, link.field)),
                     )
                 }),
             };
@@ -355,9 +386,16 @@ fn line(step: &ExplainStep, next: Option<&ExplainStep>, names: &Names) -> String
     let Some(why) = &step.provenance else {
         // The end of a link to another project, where the trace stops
         // (TF-030, item 10).
+        // A leveled date comes from leveling that project with this one
+        // (TF-043, item 19).
         let at = names.projects.get(&step.activity).map_or_else(
             || "in a project that wasn't opened with this one".to_owned(),
-            |project| format!("as project {project} gives it"),
+            |project| match step.date {
+                Some(_) if step.field.is_leveled() => {
+                    format!("as project {project}, leveled with this one, gives it")
+                }
+                _ => format!("as project {project} gives it"),
+            },
         );
         return match step.date {
             Some(date) => {
