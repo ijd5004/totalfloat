@@ -116,6 +116,24 @@ fn a_fraction_of_a_minute_is_read_as_the_nearest_minute_with_a_warning() {
     }
 }
 
+/// TF-012 items 4 and 7: a relationship with a rounded lag that is left out
+/// for another reason, here an end activity that isn't in the file, isn't
+/// listed as read.
+#[test]
+fn a_rounded_lag_on_a_row_left_out_is_not_listed_as_read() {
+    let mut raw =
+        raw::read(include_bytes!("../../../../fixtures/xer/sub-minute-lags.xer").as_slice())
+            .unwrap();
+    let table = raw.table_index("TASKPRED").unwrap();
+    let column = raw.tables()[table].field_index("task_id").unwrap();
+    raw.set_cell(table, 1, column, "99").unwrap();
+    let (_, report) = to_model(&raw);
+    let row = RowRef { table, row: 1 };
+    assert!(report.omitted.contains(&row));
+    assert!(!report.rounded_lags.contains_key(&row));
+    assert_eq!(report.rounded_lags.len(), 2);
+}
+
 #[test]
 fn synthetic_multi_project_fixture_maps_all_entities_and_provenance() {
     let raw = fixture();

@@ -147,12 +147,14 @@ impl Decimal {
             }
             _ => return None,
         };
-        let minutes = i64::try_from(magnitude).ok()?;
-        Some(totalfloat_model::Minutes::new(if self.coefficient < 0 {
-            -minutes
+        // Signed before narrowing, so a lead that rounds to `i64::MIN` reads.
+        let magnitude = i128::try_from(magnitude).ok()?;
+        let signed = if self.coefficient < 0 {
+            -magnitude
         } else {
-            minutes
-        }))
+            magnitude
+        };
+        Some(totalfloat_model::Minutes::new(i64::try_from(signed).ok()?))
     }
 
     /// Decimal places once trailing zeros are dropped: 2 for `2.6400`.

@@ -133,6 +133,8 @@ impl Diagnostics {
         };
         if let (true, Some(row)) = (newly_omitted, source) {
             self.omissions.insert(row, diagnostic.clone());
+            // A row left out isn't read, rounded or not.
+            self.rounded_lags.remove(&row);
         }
         if self.details.len() < 1000 {
             self.details.push(diagnostic);

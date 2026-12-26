@@ -292,6 +292,8 @@ fn hours_round_to_the_nearest_minute() {
     );
     assert_eq!(nearest("153722867280912930.1"), Some(i64::MAX - 1));
     assert_eq!(nearest("153722867280912931"), None);
+    assert_eq!(nearest("-153722867280912930.13"), Some(i64::MIN));
+    assert_eq!(nearest("-153722867280912931"), None);
 }
 
 proptest! {
