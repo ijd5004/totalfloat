@@ -872,6 +872,25 @@ pub enum ConstraintKind {
     MandatoryFinish,
 }
 
+impl ConstraintKind {
+    /// The kind as edits, the CLI and the text format spell it, such as
+    /// `mandatory-start`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::StartOn => "start-on",
+            Self::StartOnOrAfter => "start-on-or-after",
+            Self::StartOnOrBefore => "start-on-or-before",
+            Self::FinishOn => "finish-on",
+            Self::FinishOnOrAfter => "finish-on-or-after",
+            Self::FinishOnOrBefore => "finish-on-or-before",
+            Self::AsLateAsPossible => "as-late-as-possible",
+            Self::MandatoryStart => "mandatory-start",
+            Self::MandatoryFinish => "mandatory-finish",
+        }
+    }
+}
+
 impl From<ConstraintType> for ConstraintKind {
     fn from(kind: ConstraintType) -> Self {
         match kind {
@@ -1445,13 +1464,30 @@ fn set_constraint(
             "constrain the work still to come",
         );
     }
+    // The hint gives the one reason that applies (TF-016 item 7) and what
+    // to do, for the edit at hand: a secondary, or a primary over one.
     let clash = |primary: ConstraintType, second: ConstraintType| {
+        let (primary, second) = (ConstraintKind::from(primary), ConstraintKind::from(second));
+        let hint = if secondary && !ConstraintType::from(second).can_be_secondary() {
+            format!(
+                "{} can't be a secondary constraint; set it as the primary instead",
+                second.name()
+            )
+        } else if secondary {
+            format!(
+                "{} can't take a secondary constraint; change the primary first",
+                primary.name()
+            )
+        } else {
+            format!(
+                "{} can't take a secondary constraint; clear the secondary first",
+                primary.name()
+            )
+        };
         refuse(
             "constraints-clash",
             format!("{code} can't hold those two constraints together"),
-            format!(
-                "{primary:?} can't take a secondary constraint, or {second:?} can't be one; clear the other first"
-            ),
+            hint,
         )
     };
     let constraint = Some(Constraint { kind, date });

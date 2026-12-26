@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- When `edit` refuses a pair of constraints (`constraints-clash`), the hint names the kinds as the CLI spells them, such as `mandatory-start`, and gives the one reason that applies, with what to do. Before, it gave Rust names such as `MandatoryStart` and an either/or with one false half.
 - `schedule`, `explain`, `query --driving-path-to`, `risk` and `attribute` name a loop through relationships by its activities' Activity IDs, such as `relationships make a loop: A1010 -> A1020 -> A1030 -> A1010`, with a hint to remove or reverse one of them. Before, the message listed internal task IDs, such as `ActivityId(1)`, and the hint suggested scheduling another project.
 - `new --edits`, `edit --edits` and `risk --inputs` read a JSON file saved with a UTF-8 byte-order mark, as Windows PowerShell 5 and some editors save one. Before, they refused it with "expected value at line 1 column 1".
 - When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.
