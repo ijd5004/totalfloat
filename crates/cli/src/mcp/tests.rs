@@ -1030,6 +1030,32 @@ async fn a_handle_behind_its_branch_can_t_record() {
 }
 
 #[tokio::test]
+async fn a_handle_records_on_the_branch_it_opened_after_a_switch() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    let handle = open(&client, &store).await;
+    // Someone checks out a what-if made at the same head.
+    for action in ["create", "switch"] {
+        let args = json!({"store": store, "action": action, "name": "what-if"});
+        let (failed, doc) = call(&client, "history_branch", args).await;
+        assert!(!failed, "{doc}");
+    }
+    let args = json!({"handle": handle, "edits": lengthen(), "reason": "For main"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    assert!(doc["file"].as_str().unwrap().ends_with("@main"), "{doc}");
+    let log = |branch: &str| json!({"store": store, "branch": branch});
+    let (failed, doc) = call(&client, "history_log", log("main")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "For main");
+    let (failed, doc) = call(&client, "history_log", log("what-if")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "As submitted");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_global_change_finds_what_query_finds_and_changes_each() {
     let client = client().await;
     let handle = open(&client, LINKED).await;

@@ -54,8 +54,8 @@ struct Session {
 struct StorePoint {
     /// The store file.
     path: PathBuf,
-    /// The point opened (`plant.tfdb@what-if`), or `None` for the checked-out
-    /// branch.
+    /// The point opened (`plant.tfdb@what-if`), or for a bare store the
+    /// branch checked out when it was opened.
     at: Option<String>,
     /// The changeset the handle holds, so an edit can't record against a
     /// branch that moved since.
@@ -935,10 +935,18 @@ impl Server {
             let store = match crate::location::locate(&path) {
                 crate::location::Located::Store { path, at } => {
                     let opened = crate::history::open(&path)?;
-                    let head = crate::history::resolve_point(&opened, &path, at.as_deref())?;
+                    // A bare store keeps the branch checked out now, so the
+                    // handle records there after a switch to another branch.
+                    let (at, head) = match at {
+                        Some(at) => {
+                            let head = crate::history::resolve_point(&opened, &path, Some(&at))?;
+                            (at, head)
+                        }
+                        None => crate::history::branch_head(&opened, None)?,
+                    };
                     Some(StorePoint {
                         path,
-                        at,
+                        at: Some(at),
                         head: head.to_string(),
                     })
                 }
