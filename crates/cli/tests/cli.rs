@@ -4279,7 +4279,7 @@ fn check_writes_a_page() {
     let (_, stdout, _) = run(&["check", USAGE, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let checks = doc["projects"][0]["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 21);
+    assert_eq!(checks.len(), 23);
     for check in checks {
         let name = check["name"].as_str().unwrap();
         let row = match check["outcome"].as_str().unwrap() {

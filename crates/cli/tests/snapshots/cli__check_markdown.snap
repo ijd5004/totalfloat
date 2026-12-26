@@ -29,6 +29,8 @@ expression: stdout
 | Start-to-finish relationships | pass | 0.0%, limit 0% | 0 of 1 |
 | Float lost to a calendar gap | pass | 0.0%, limit 5% | 0 of 2 |
 | Work on days its resources don't work | n/a | nothing to check | 0 of 0 |
+| Current execution index | n/a | no baseline given | 0 of 0 |
+| Total float consumption index | n/a | the project has no required finish date, and no baseline was given | 0 of 0 |
 
 ### Logic
 

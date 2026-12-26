@@ -837,7 +837,11 @@ impl Facts<'_> {
         } else {
             Outcome::Fail
         };
-        let finishes = finish_date.map_or_else(String::new, |date| format!(", finishing {date}"));
+        // A predicted finish before the data date can't happen, so the
+        // measure leaves it out and keeps only the predicted float.
+        let finishes = finish_date
+            .filter(|date| *date >= data_date)
+            .map_or_else(String::new, |date| format!(", finishing {date}"));
         finish_test(
             head,
             outcome,

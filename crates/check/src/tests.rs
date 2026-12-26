@@ -394,8 +394,8 @@ fn milestones_are_left_out_of_both_checks() {
     let (mut s, mut baseline) = progressed();
     let a = s.activities.get_mut(&ActivityId(2)).unwrap();
     a.activity_type = ActivityType::FinishMilestone;
-    assert!(!Baseline::of(&s).finishes.contains_key("A2"));
-    baseline.finishes.remove("A2");
+    assert!(Baseline::of(&s).milestones.contains("A2"));
+    baseline.milestones.insert("A2".to_owned());
     let missed = checked(
         &s,
         &baseline,
@@ -808,4 +808,145 @@ fn no_work_between_the_dates_is_never_listed() {
     let a = activity(&mut s, 1);
     a.stored.remaining_early_start = Some(at("2026-01-10 08:00"));
     assert_eq!(check(&s, "resource-calendar-days").offenders, 0);
+}
+
+/// NDIA PASEG §10.4.5. The baseline, the previous update, has its data date
+/// on Thursday 2026-01-01 08:00, so A1 to A3 were forecast to finish by this
+/// file's data date, Monday 08:00. A1 and A2 finished; A3 didn't. A4 was
+/// forecast for Friday. A5 and the baseline's X9 are in only one file.
+#[test]
+fn the_current_execution_index_counts_what_finished_of_what_was_forecast() {
+    let (s, mut baseline) = progressed();
+    baseline.data_date = Some(at("2026-01-01 08:00"));
+    let id = "current-execution-index";
+    let index = checked(&s, &baseline, &Thresholds::default(), id);
+    assert_eq!(index.outcome, Outcome::Fail);
+    assert_eq!((index.offenders, index.population), (1, 3));
+    assert_eq!(index.listed, ["A3"]);
+    assert_eq!(
+        index.measure,
+        "0.67 (2 finished of 3 forecast from 2026-01-01 08:00 to 2026-01-05 08:00), limit 0.8; \
+         2 in only one of the file and the baseline, left out"
+    );
+    let lenient = Thresholds {
+        current_execution_index: 0.6,
+        ..Thresholds::default()
+    };
+    assert_eq!(checked(&s, &baseline, &lenient, id).outcome, Outcome::Pass);
+
+    // Milestones count, unlike in checks 11 and 14.
+    let mut milestone = s.clone();
+    let a = milestone.activities.get_mut(&ActivityId(3)).unwrap();
+    a.activity_type = ActivityType::FinishMilestone;
+    baseline.milestones.insert("A3".to_owned());
+    let index = checked(&milestone, &baseline, &Thresholds::default(), id);
+    assert_eq!((index.offenders, index.population), (1, 3));
+}
+
+#[test]
+fn the_current_execution_index_says_why_it_cant_answer() {
+    let (s, mut baseline) = progressed();
+    let id = "current-execution-index";
+    let why = |s: &Schedule, baseline: Option<&Baseline>| {
+        let report = assess_against(s, &[], &Thresholds::default(), baseline);
+        let check = report.checks.into_iter().find(|c| c.id == id).unwrap();
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        check.measure
+    };
+    assert_eq!(why(&s, None), "no baseline given");
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the file or the baseline has no data date"
+    );
+    baseline.data_date = s.project.data_date;
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the baseline's data date isn't before the file's"
+    );
+    // From Friday 16:00, when A1 and A2 were due, only A3 fell in the
+    // period; without it, nothing did.
+    baseline.finishes.remove("A3");
+    baseline.data_date = Some(at("2026-01-02 16:00"));
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the baseline forecast no activity to finish between its data date and the file's"
+    );
+    assert_eq!(
+        why(&s, Some(&Baseline::unpaired())),
+        "no project in the baseline pairs with this one"
+    );
+}
+
+/// A project started Monday 2026-01-05 08:00, with its data date ten days
+/// on and its forecast finish two days past its required finish thirty days
+/// from the start: (10 - 2) / 10 = 0.80. Over the thirty days that's 6.0
+/// days of float lost, so the finish comes six days late.
+fn under_way() -> Schedule {
+    let mut s = chain(5);
+    let a = activity(&mut s, 1);
+    a.status = ActivityStatus::InProgress;
+    a.actual_start = Some(at("2026-01-05 08:00"));
+    s.project.data_date = Some(at("2026-01-15 08:00"));
+    s.project.must_finish_by = Some(at("2026-02-04 08:00"));
+    s.project.stored.scheduled_finish = Some(at("2026-02-06 08:00"));
+    s
+}
+
+#[test]
+fn the_total_float_consumption_index_predicts_float_and_finish() {
+    let id = "total-float-consumption-index";
+    let index = check(&under_way(), id);
+    assert_eq!(index.outcome, Outcome::Fail);
+    assert_eq!(
+        index.measure,
+        "0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the required \
+         finish, finishing 2026-02-10 08:00"
+    );
+    let lenient = Thresholds {
+        total_float_consumption_index: 0.75,
+        ..Thresholds::default()
+    };
+    let report = assess(&under_way(), &[], &lenient);
+    let lenient = report.checks.iter().find(|c| c.id == id).unwrap();
+    assert_eq!(lenient.outcome, Outcome::Pass);
+
+    // With no required finish, float runs to the baseline's finish: two days
+    // ahead gives 1.20, and 6.8 days of float over the 34 days to it.
+    let mut s = under_way();
+    s.project.must_finish_by = None;
+    let baseline = Baseline {
+        finish: Some(at("2026-02-08 08:00")),
+        ..Baseline::default()
+    };
+    let index = checked(&s, &baseline, &Thresholds::default(), id);
+    assert_eq!(index.outcome, Outcome::Pass);
+    assert_eq!(
+        index.measure,
+        "1.20, limit 1, in elapsed time; at this rate 6.8 days of float to the baseline \
+         finish, finishing 2026-02-01 12:48"
+    );
+}
+
+#[test]
+fn the_total_float_consumption_index_says_why_it_cant_answer() {
+    let id = "total-float-consumption-index";
+    let mut s = under_way();
+    s.project.must_finish_by = None;
+    let check = check(&s, id);
+    assert_eq!(check.outcome, Outcome::NotApplicable);
+    assert_eq!(
+        check.measure,
+        "the project has no required finish date, and no baseline was given"
+    );
+    let mut s = under_way();
+    s.project.data_date = Some(at("2026-01-05 08:00"));
+    let check = super::assess(&s, &[], &Thresholds::default())
+        .checks
+        .into_iter()
+        .find(|c| c.id == id)
+        .unwrap();
+    assert_eq!(
+        check.measure,
+        "no time has passed since the project's start"
+    );
 }

@@ -5,6 +5,7 @@
 ### Added
 
 - `check --baseline` (and `baseline` on the MCP `check` tool) measures DCMA checks 11 and 14, missed tasks and the baseline execution index, against an earlier update, the approved plan or a history point. See [Against a baseline](docs/guide/check.md#against-a-baseline).
+- `check` has two more checks from PASEG: the current execution index (`current-execution-index`), the share of what the previous update forecast to finish that did finish, with `--baseline`; and the total float consumption index (`total-float-consumption-index`), which compares float used with time passed and predicts the float and date at the finish. See [Against a baseline](docs/guide/check.md#against-a-baseline).
 
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).

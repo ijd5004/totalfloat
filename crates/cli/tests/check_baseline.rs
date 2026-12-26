@@ -217,3 +217,57 @@ fn a_history_point_is_a_baseline_and_a_missing_project_is_refused() {
     assert_ne!(code, Some(0));
     assert!(stderr.contains("missing-argument"), "{stderr}");
 }
+
+/// NDIA PASEG §10.4.5 and §10.4.6 (#255). The baseline, a week earlier,
+/// forecast A, C and D to finish by the update's data date; C and D did.
+/// The project has no required finish, so float runs to the baseline's
+/// finish, and without a baseline the total float consumption index can't
+/// answer.
+#[test]
+fn the_execution_and_float_consumption_indexes_read_the_previous_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let (previous, current) = updates(dir.path());
+    let args = [
+        "check",
+        text(&current),
+        "--baseline",
+        text(&previous),
+        "--json",
+    ];
+    let report: Value = serde_json::from_str(&ok(&args)).unwrap();
+    let index = check_of(&report, "current-execution-index");
+    assert_eq!(index["outcome"], "fail", "{index}");
+    assert_eq!(index["listed"], serde_json::json!(["A"]));
+    assert_eq!(
+        index["measure"],
+        "0.67 (2 finished of 3 forecast from 2026-01-05 08:00 to 2026-01-12 08:00), limit 0.8; \
+         1 in only one of the file and the baseline, left out"
+    );
+    let float = check_of(&report, "total-float-consumption-index");
+    assert_ne!(float["outcome"], "not-applicable", "{float}");
+    let measure = float["measure"].as_str().unwrap();
+    assert!(
+        measure.contains("in elapsed time; at this rate"),
+        "{measure}"
+    );
+    assert!(measure.contains("to the baseline finish"), "{measure}");
+
+    let plain: Value = serde_json::from_str(&ok(&["check", text(&current), "--json"])).unwrap();
+    for id in ["current-execution-index", "total-float-consumption-index"] {
+        assert_eq!(check_of(&plain, id)["outcome"], "not-applicable", "{id}");
+    }
+
+    // Limits from the config change the outcomes.
+    let config = dir.path().join("indexes.toml");
+    std::fs::write(
+        &config,
+        "current_execution_index = 0.6\ntotal_float_consumption_index = -100.0\n",
+    )
+    .unwrap();
+    let mut with_config = args.to_vec();
+    with_config.extend(["--config", text(&config)]);
+    let report: Value = serde_json::from_str(&ok(&with_config)).unwrap();
+    for id in ["current-execution-index", "total-float-consumption-index"] {
+        assert_eq!(check_of(&report, id)["outcome"], "pass", "{id}");
+    }
+}

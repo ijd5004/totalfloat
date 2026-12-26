@@ -412,6 +412,15 @@ async fn check_measures_against_a_baseline() {
         .unwrap()
         .clone();
     assert_ne!(missed["measure"], "no baseline given", "{missed}");
+    // The current execution index reads the baseline too: against itself,
+    // its data date isn't before the file's.
+    let checks = got["projects"][0]["checks"].as_array().unwrap();
+    let of = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap();
+    assert_eq!(
+        of("current-execution-index")["measure"],
+        "the baseline's data date isn't before the file's"
+    );
+    assert!(of("total-float-consumption-index")["measure"].is_string());
     let args = json!({"handle": now, "baseline": LINKED, "baseline_project": 999_999});
     let (failed, doc) = call(&client, "check", args).await;
     assert!(failed);
