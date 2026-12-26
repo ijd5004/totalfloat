@@ -460,10 +460,10 @@ fn refused(names: &Names, error: EngineError) -> CliError {
                 .first()
                 .map(|id| names.project_of(*id))
                 .unwrap_or_default();
-            let named: Vec<String> = ids.into_iter().map(|id| names.code(id)).collect();
+            let codes: Vec<String> = ids.into_iter().map(|id| names.code(id)).collect();
             CliError::new(
                 "leveling-refused",
-                format!("{first}relationships make a loop: {}", named.join(" -> ")),
+                format!("{first}relationships make a loop: {}", codes.join(" -> ")),
                 super::LOOP_HINT,
             )
         }
