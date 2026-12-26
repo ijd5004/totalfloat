@@ -251,6 +251,9 @@ pub struct Baseline {
     /// Each baseline activity's finish: its actual finish, or else its early
     /// finish as the baseline stores it, by Activity ID (`task_code`).
     pub finishes: BTreeMap<String, Option<DateTime>>,
+    /// The baseline activities that are milestones, by Activity ID. Checks
+    /// 11 and 14 leave them out; the current execution index counts them.
+    pub milestones: BTreeSet<String>,
     /// The baseline's data date: where the status period the current
     /// execution index measures begins.
     pub data_date: Option<DateTime>,
@@ -258,16 +261,27 @@ pub struct Baseline {
     /// its latest finish. The total float consumption index measures float
     /// to it when the project has no required finish.
     pub finish: Option<DateTime>,
+    /// No project in the baseline pairs with the one checked, so the checks
+    /// against it say so rather than measure.
+    pub unpaired: bool,
 }
 
 impl Baseline {
-    /// The finishes `schedule`, a baseline project, holds.
+    /// The finishes `schedule`, a baseline project, holds, leaving out level
+    /// of effort and WBS summaries.
     #[must_use]
     pub fn of(schedule: &Schedule) -> Self {
         let finishes: BTreeMap<String, Option<DateTime>> = schedule
             .activities
             .values()
+            .filter(|a| !is_span(a))
             .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
+            .collect();
+        let milestones = schedule
+            .activities
+            .values()
+            .filter(|a| !is_span(a) && a.activity_type.is_milestone())
+            .map(|a| a.code.clone())
             .collect();
         let latest = schedule
             .activities
@@ -277,8 +291,19 @@ impl Baseline {
             .max();
         Self {
             finishes,
+            milestones,
             data_date: schedule.project.data_date,
             finish: schedule.project.stored.scheduled_finish.or(latest),
+            unpaired: false,
+        }
+    }
+
+    /// The baseline for a project nothing in the baseline file pairs with.
+    #[must_use]
+    pub fn unpaired() -> Self {
+        Self {
+            unpaired: true,
+            ..Self::default()
         }
     }
 }
@@ -295,6 +320,8 @@ fn unmatched_note(unmatched: usize) -> String {
 
 /// Why checks 11 and 14 can't answer without a baseline.
 const NO_BASELINE: &str = "no baseline given";
+const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
+const UNPAIRED: &str = "no project in the baseline pairs with this one";
 
 /// Activities in both the file and the baseline, each with its baseline
 /// finish.
@@ -325,6 +352,18 @@ struct Facts<'a> {
     /// The file's other projects, for links to them, or none when the
     /// project ignores relationships to other projects.
     others: &'a [Schedule],
+}
+
+/// Whether checks 11 and 14 count `activity`: they leave out level of
+/// effort, WBS summaries and milestones, as PASEG §10.4.4 says programs
+/// typically do.
+const fn counted(activity: &Activity) -> bool {
+    !is_span(activity) && !activity.activity_type.is_milestone()
+}
+
+/// Whether checks 11 and 14 take `activity` as finished.
+fn is_finished(activity: &Activity) -> bool {
+    activity.status == ActivityStatus::Completed
 }
 
 const fn is_span(activity: &Activity) -> bool {
@@ -628,24 +667,30 @@ impl Facts<'_> {
         finish_test(head, outcome, measure, Offenders::written(offenders))
     }
 
-    /// The activities checks 11 and 14 count, leaving out level of effort
-    /// and WBS summaries: those in both files, each with its baseline
-    /// finish, and how many activities are in only one of them. `None`
-    /// without a baseline.
-    fn matched(&self) -> Option<(Matched<'_>, usize)> {
+    /// The activities checks 11 and 14 count, leaving out level of effort,
+    /// WBS summaries and milestones: those in both files, each with its
+    /// baseline finish, and how many activities are in only one of them.
+    /// `None` without a baseline.
+    fn matched(&self, milestones: bool) -> Option<(Matched<'_>, usize)> {
         let baseline = self.baseline?;
+        let kept = |a: &&Activity| {
+            if milestones { !is_span(a) } else { counted(a) }
+        };
         let mut matched = Vec::new();
         let mut here = BTreeSet::new();
-        for a in self.schedule.activities.values().filter(|a| !is_span(a)) {
+        let mut new_since = 0;
+        for a in self.schedule.activities.values().filter(kept) {
             here.insert(a.code.as_str());
             if let Some(&finish) = baseline.finishes.get(&a.code) {
                 matched.push((a, finish));
+            } else {
+                new_since += 1;
             }
         }
-        let new_since = here.len() - matched.len();
         let gone_since = baseline
             .finishes
             .keys()
+            .filter(|code| milestones || !baseline.milestones.contains(*code))
             .filter(|code| !here.contains(code.as_str()))
             .count();
         Some((matched, new_since + gone_since))
@@ -654,7 +699,10 @@ impl Facts<'_> {
     /// The matched activities whose baseline finish is on or before the data
     /// date, and the measure's note on activities left out.
     fn due(&self) -> Result<Due<'_>, &'static str> {
-        let Some((matched, unmatched)) = self.matched() else {
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return Err(UNPAIRED);
+        }
+        let Some((matched, unmatched)) = self.matched(false) else {
             return Err(NO_BASELINE);
         };
         let Some(data_date) = self.schedule.project.data_date else {
@@ -663,11 +711,14 @@ impl Facts<'_> {
         let due = matched
             .iter()
             .filter_map(|&(a, finish)| Some((a, finish.filter(|f| *f <= data_date)?)))
-            .collect();
+            .collect::<Vec<_>>();
+        if due.is_empty() {
+            return Err(NONE_DUE);
+        }
         let finished = matched
             .iter()
             .map(|&(a, _)| a)
-            .filter(|a| a.status == ActivityStatus::Completed)
+            .filter(|a| is_finished(a))
             .collect();
         Ok((due, finished, unmatched_note(unmatched)))
     }
@@ -678,7 +729,11 @@ impl Facts<'_> {
     /// lists those that didn't.
     fn current_execution_index(&self) -> Check {
         let head = ("current-execution-index", "Current execution index");
-        let (Some((matched, unmatched)), Some(baseline)) = (self.matched(), self.baseline) else {
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return not_applicable(head, UNPAIRED);
+        }
+        let (Some((matched, unmatched)), Some(baseline)) = (self.matched(true), self.baseline)
+        else {
             return not_applicable(head, NO_BASELINE);
         };
         let (Some(from), Some(to)) = (baseline.data_date, self.schedule.project.data_date) else {
@@ -698,9 +753,7 @@ impl Facts<'_> {
                 "the baseline forecast no activity to finish between its data date and the file's",
             );
         }
-        let finished = |a: &&Activity| {
-            a.status == ActivityStatus::Completed && a.actual_finish.is_none_or(|f| f <= to)
-        };
+        let finished = |a: &&Activity| is_finished(a) && a.actual_finish.is_none_or(|f| f <= to);
         let met = forecast.iter().filter(finished).count();
         #[allow(
             clippy::cast_precision_loss,
@@ -806,10 +859,7 @@ impl Facts<'_> {
             Err(why) => return not_applicable(head, why),
         };
         let missed = due.iter().filter(|&&(a, finish)| {
-            a.actual_finish
-                .map_or(a.status != ActivityStatus::Completed, |actual| {
-                    actual > finish
-                })
+            !is_finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
         });
         let mut check = share_of(
             head,
@@ -830,12 +880,6 @@ impl Facts<'_> {
             Ok(due) => due,
             Err(why) => return not_applicable(head, why),
         };
-        if due.is_empty() {
-            return not_applicable(
-                head,
-                "no activity's baseline finish is on or before the data date",
-            );
-        }
         #[allow(
             clippy::cast_precision_loss,
             reason = "counts of activities are far below 2^52"
@@ -847,10 +891,7 @@ impl Facts<'_> {
         } else {
             Outcome::Fail
         };
-        let unfinished = due
-            .iter()
-            .map(|&(a, _)| a)
-            .filter(|a| a.status != ActivityStatus::Completed);
+        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !is_finished(a));
         finish(
             head,
             outcome,

@@ -426,8 +426,7 @@ struct CheckParams {
     /// Only this project (`proj_id`). Default is every project in the file.
     project: Option<u64>,
     /// A baseline for missed tasks and the baseline execution index: the
-    /// path of an earlier XER or MS Project XML file, or a history store's
-    /// point.
+    /// path of an earlier XER file, or a history store's point.
     baseline: Option<String>,
     /// The baseline's project (`proj_id`), if it has several.
     baseline_project: Option<u64>,

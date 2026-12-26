@@ -274,6 +274,7 @@ fn progressed() -> (Schedule, Baseline) {
         .into_iter()
         .map(|(code, finish)| (code.to_owned(), finish.map(at)))
         .collect(),
+        ..Baseline::default()
     };
     (s, baseline)
 }
@@ -348,10 +349,80 @@ fn a_baseline_with_nothing_due_says_so() {
     assert_eq!(missed.outcome, Outcome::NotApplicable);
     let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
     assert_eq!(index.outcome, Outcome::NotApplicable);
+    for check in [missed, index] {
+        assert_eq!(
+            check.measure,
+            "no activity's baseline finish is on or before the data date"
+        );
+    }
+}
+
+#[test]
+fn a_baseline_leaves_out_levels_of_effort_and_wbs_summaries() {
+    let (mut s, _) = progressed();
+    for (n, kind) in [
+        (2, ActivityType::LevelOfEffort),
+        (3, ActivityType::WbsSummary),
+    ] {
+        s.activities.get_mut(&ActivityId(n)).unwrap().activity_type = kind;
+    }
+    s.activities
+        .get_mut(&ActivityId(5))
+        .unwrap()
+        .stored
+        .early_finish = Some(at("2026-01-09 16:00"));
+    let baseline = Baseline::of(&s);
     assert_eq!(
-        index.measure,
-        "no activity's baseline finish is on or before the data date"
+        baseline.finishes.keys().collect::<Vec<_>>(),
+        ["A1", "A4", "A5"]
     );
+    // Matched against itself, nothing is in only one of them.
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!(missed.population, 2);
+    assert_eq!(missed.measure, "0.0%, limit 5%");
+}
+
+#[test]
+fn milestones_are_left_out_of_both_checks() {
+    // PASEG §10.4.4: programs typically leave milestones out of the counts.
+    // A2, late, becomes a milestone, so only A1 and A3 are due.
+    let (mut s, mut baseline) = progressed();
+    let a = s.activities.get_mut(&ActivityId(2)).unwrap();
+    a.activity_type = ActivityType::FinishMilestone;
+    assert!(!Baseline::of(&s).finishes.contains_key("A2"));
+    baseline.finishes.remove("A2");
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!((missed.offenders, missed.population), (1, 2));
+    assert_eq!(missed.listed, ["A3"]);
+    let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
+    assert_eq!((index.offenders, index.population), (1, 2));
+    assert!(
+        index.measure.starts_with("1.00 (2 finished of 2 due)"),
+        "{index:?}"
+    );
+}
+
+#[test]
+fn a_project_with_no_partner_in_the_baseline_says_so() {
+    let (s, _) = progressed();
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let check = checked(&s, &Baseline::unpaired(), &Thresholds::default(), id);
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        assert_eq!(
+            check.measure,
+            "no project in the baseline pairs with this one"
+        );
+    }
 }
 
 #[test]
