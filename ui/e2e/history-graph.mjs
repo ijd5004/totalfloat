@@ -190,7 +190,7 @@ try {
     logged.filter((entry) => entry.kind !== "merge").every((entry) => entry.second_parent === null),
   );
 
-  server = spawn(bin, ["serve", store], { cwd: dir, env, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", store], { cwd: dir, env: { ...env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

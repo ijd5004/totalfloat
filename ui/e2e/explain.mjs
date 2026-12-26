@@ -114,7 +114,7 @@ try {
   const first = explained.chains[0].steps[0];
   check("the engine says an SS lag from A2 drives A3", /SS/.test(first.text) && explained.chains[0].steps.some((s) => s.code === "A2"), first.text);
 
-  server = spawn(bin, ["serve", `${store}@main`], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", `${store}@main`], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

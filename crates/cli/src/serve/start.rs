@@ -13,10 +13,8 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use serde::Serialize;
 
-use super::view::Source;
 use super::{App, Params, View, blocking, checked, json, recent};
 use crate::error::CliError;
-use crate::location::{Located, locate};
 
 /// The largest file the page may send: 512 MiB.
 pub const MOST_BYTES: usize = 512 * 1024 * 1024;
@@ -135,30 +133,11 @@ fn listed(file: Option<&Path>) -> Vec<Recent> {
     };
     recent::read(file)
         .into_iter()
-        .map(|location| {
-            let file_name = |path: &Path| {
-                path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                )
-            };
-            let (kind, found, name) = match locate(&location) {
-                Located::File(file) => ("file", file.is_file(), file_name(&file)),
-                Located::Store { path, at } => (
-                    "store",
-                    path.is_file(),
-                    match at {
-                        Some(at) => format!("{}@{at}", file_name(&path)),
-                        None => file_name(&path),
-                    },
-                ),
-            };
-            Recent {
-                location: location.display().to_string(),
-                name,
-                kind,
-                found,
-            }
+        .map(|entry| Recent {
+            found: entry.path.is_file(),
+            location: entry.location,
+            name: entry.name,
+            kind: entry.kind.as_str(),
         })
         .collect()
 }
@@ -327,7 +306,8 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
             .unwrap_or_default();
         let Some(location) = locations
             .into_iter()
-            .find(|listed| listed.display().to_string() == body.location)
+            .find(|listed| listed.location == body.location)
+            .map(|listed| PathBuf::from(listed.location))
         else {
             return Err(CliError::new(
                 "not-recent",
@@ -339,9 +319,7 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
             ));
         };
         let view = View::open(&location)?;
-        if matches!(view.source(), Source::Store { .. }) {
-            follow(&app, &view)?;
-        }
+        follow(&app, &view)?;
         app.set_location(&location);
         let shown = app.show_opened(view);
         if let Some(file) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {

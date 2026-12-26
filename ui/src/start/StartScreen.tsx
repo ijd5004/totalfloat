@@ -77,7 +77,7 @@ export function StartScreen({ api, recent, onOpened }: Props) {
                 >
                   <span className="start-recent-name">{item.name}</span>
                   <span className="start-recent-where">
-                    {item.found ? (item.kind === "store" ? "history, takes changes" : "read-only") : "not found"}
+                    {item.found ? (item.kind === "store" ? "history" : "read-only") : "not found"}
                   </span>
                 </button>
               </li>

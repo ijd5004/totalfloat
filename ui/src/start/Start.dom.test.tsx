@@ -110,7 +110,7 @@ describe("the start screen", () => {
     const list = await screen.findByRole("region", { name: "Opened lately" });
     const entries = Array.from(list.querySelectorAll("button"));
     expect(entries.map((b) => b.textContent)).toEqual([
-      "plant.tfdbhistory, takes changes",
+      "plant.tfdbhistory",
       "gone.xernot found",
       "plan.xerread-only",
     ]);

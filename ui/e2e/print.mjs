@@ -73,7 +73,7 @@ try {
   for (let k = 1; k <= 500; k++) adds.push("--add", `P${k};Printed activity ${k};${wbs};${(k % 5) + 1}d`);
   totalfloat("edit", store, ...adds, "-m", "Five hundred more");
 
-  server = spawn(bin, ["serve", store], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", store], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {
