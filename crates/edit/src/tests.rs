@@ -14,6 +14,7 @@ use totalfloat_model::{
 use totalfloat_model::{Resource, ResourceId, ResourceType, RoleId};
 
 use super::{Edit, LinkType, NextIds, Span, apply, apply_between, check_loop_across};
+use serde_json::json;
 
 fn calendar(id: u64, name: &str, hours: i64) -> Calendar {
     Calendar {
@@ -4589,4 +4590,105 @@ fn a_new_role_can_have_a_limit() {
     let bad =
         serde_json::json!({"op": "add_role", "role": "X", "name": "X", "max_units_per_hour": -2});
     refused(&s, bad, "invalid-units");
+}
+
+/// A batch applied with lookups kept from edit to edit gives the same lines,
+/// refusals and schedule as each edit applied alone (#271): adding
+/// activities and links, their refusals, and edits that drop the lookups.
+#[test]
+fn a_batch_with_lookups_matches_each_edit_alone() {
+    let batch = [
+        json!({"op": "add_activity", "code": "B1", "name": "One", "wbs": "ROOT", "duration": "2d"}),
+        json!({"op": "add_activity", "code": "B1", "name": "Again", "wbs": "ROOT", "duration": "2d"}),
+        json!({"op": "add_activity", "code": "B2", "name": "Two", "wbs": "ROOT", "duration": "1d"}),
+        json!({"op": "add_link", "predecessor": "A4", "successor": "B1"}),
+        json!({"op": "add_link", "predecessor": "B1", "successor": "B2", "link_type": "SS", "lag": "1d"}),
+        json!({"op": "add_link", "predecessor": "B1", "successor": "B2", "link_type": "SS"}),
+        json!({"op": "add_link", "predecessor": "B1", "successor": "B2"}),
+        json!({"op": "add_link", "predecessor": "B2", "successor": "A1"}),
+        json!({"op": "add_link", "predecessor": "B2", "successor": "B2"}),
+        json!({"op": "add_link", "predecessor": "NOPE", "successor": "B2"}),
+        json!({"op": "remove_link", "predecessor": "A4", "successor": "B1"}),
+        json!({"op": "add_link", "predecessor": "B2", "successor": "A1"}),
+        json!({"op": "delete_activity", "activity": "A2"}),
+        json!({"op": "add_link", "predecessor": "A1", "successor": "A3"}),
+        json!({"op": "add_activity", "code": "A2", "name": "Back", "wbs": "ROOT", "duration": "1d"}),
+        json!({"op": "add_link", "predecessor": "A3", "successor": "A2"}),
+    ];
+    let (mut alone, mut kept) = (chain(), chain());
+    let (mut alone_ids, mut kept_ids) = (ids(), ids());
+    let mut lookups = super::Lookups::default();
+    for json in batch {
+        let edit = edit(json);
+        let one = apply(&mut alone, &edit, &mut alone_ids).map_err(|e| (e.code, e.message));
+        let both = super::apply_with(&mut kept, &edit, &mut kept_ids, &mut lookups)
+            .map_err(|e| (e.code, e.message));
+        assert_eq!(one, both, "{edit:?}");
+        assert_eq!(alone, kept, "{edit:?}");
+    }
+}
+
+/// A schedule changed between edits by something other than an edit, such
+/// as a link taken out or put in directly, is read again rather than from
+/// the lookups.
+#[test]
+fn lookups_notice_a_schedule_changed_between_edits() {
+    let add = |from: &str, to: &str| {
+        edit(json!({"op": "add_link", "predecessor": from, "successor": to}))
+    };
+    let code = |result: Result<String, super::EditError>| result.map(|_| ()).map_err(|e| e.code);
+    let (mut s, mut ids, mut lookups) = (chain(), ids(), super::Lookups::default());
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "A3"),
+            &mut ids,
+            &mut lookups
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "A3"),
+            &mut ids,
+            &mut lookups
+        )),
+        Err("duplicate-link")
+    );
+    s.relationships.retain(|_, r| r.successor != ActivityId(3));
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("A1", "A3"),
+            &mut ids,
+            &mut lookups
+        )),
+        Ok(())
+    );
+
+    // A link from A4 to B1 put in directly closes a loop when B1 to A1 is
+    // added: A1 to A2 to A3 to A4 to B1.
+    let (mut s, mut lookups) = (chain(), super::Lookups::default());
+    let b1 = edit(
+        json!({"op": "add_activity", "code": "B1", "name": "B", "wbs": "ROOT", "duration": "1d"}),
+    );
+    assert_eq!(
+        code(super::apply_with(&mut s, &b1, &mut ids, &mut lookups)),
+        Ok(())
+    );
+    let b1_id = s.activity_by_code("B1").unwrap().id;
+    let mut put = s.relationships[&RelationshipId(1)].clone();
+    put.id = RelationshipId(500);
+    (put.predecessor, put.successor) = (ActivityId(4), b1_id);
+    s.relationships.insert(put.id, put);
+    assert_eq!(
+        code(super::apply_with(
+            &mut s,
+            &add("B1", "A1"),
+            &mut ids,
+            &mut lookups
+        )),
+        Err("circular-logic")
+    );
 }

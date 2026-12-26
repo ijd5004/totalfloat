@@ -13,6 +13,7 @@
 
 mod commands;
 mod expenses;
+mod lookups;
 mod names;
 mod notes;
 mod obs;
@@ -40,6 +41,7 @@ use totalfloat_model::{
 
 pub use commands::{COMMAND_SCHEMA, COMMAND_SCHEMAS_READ, CommandOptions, Commands};
 pub use expenses::{category_named, cost_account_named, cost_account_path, item_key, rest_of};
+pub use lookups::Lookups;
 pub use names::{Name, holds, suggest};
 pub use obs::obs_named;
 pub use project_codes::DEFAULT_PROJECT_CODE_LENGTH;
@@ -3830,6 +3832,7 @@ fn add_activity(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     new: &New<'_>,
+    mut held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
     let New { code, name, .. } = *new;
     if code.trim().is_empty()
@@ -3846,7 +3849,11 @@ fn add_activity(
             ),
         );
     }
-    if schedule.activity_by_code(code).is_some() {
+    let taken = match held.as_deref() {
+        Some(held) => held.id_of(code).is_some(),
+        None => schedule.activity_by_code(code).is_some(),
+    };
+    if taken {
         return refuse(
             "duplicate-activity",
             format!("{code} is already in this project"),
@@ -3917,6 +3924,9 @@ fn add_activity(
     activity.original_duration = duration;
     activity.remaining_duration = duration;
     schedule.activities.insert(id, activity);
+    if let Some(held) = held.as_deref_mut() {
+        held.added_activity(schedule, code, id);
+    }
     Ok(format!(
         "{code} added, {} long, with no links yet",
         hours(duration)
@@ -4031,11 +4041,15 @@ fn add_link(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     (from, to): (&str, &str),
-    kind: Option<LinkType>,
-    lag: Option<Span>,
+    (kind, lag): (Option<LinkType>, Option<Span>),
+    mut held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
-    let predecessor = find(schedule, from)?;
-    let successor = find(schedule, to)?;
+    let find_in = |code: &str| match held.as_deref().and_then(|held| held.id_of(code)) {
+        Some(id) => Ok(id),
+        None => find(schedule, code),
+    };
+    let predecessor = find_in(from)?;
+    let successor = find_in(to)?;
     if predecessor == successor {
         return refuse(
             "self-link",
@@ -4044,14 +4058,21 @@ fn add_link(
         );
     }
     let kind: RelationshipType = kind.unwrap_or(LinkType::FS).into();
-    let repeat = schedule
-        .relationships
-        .values()
-        .any(|r| r.predecessor == predecessor && r.successor == successor && r.kind == kind);
+    let repeat = match held.as_deref() {
+        Some(held) => held.linked(predecessor, successor, kind),
+        None => schedule
+            .relationships
+            .values()
+            .any(|r| r.predecessor == predecessor && r.successor == successor && r.kind == kind),
+    };
     if repeat {
         return repeat_refusal(from, to, kind);
     }
-    if let Some(path) = route(schedule.relationships.values(), successor, predecessor) {
+    let path = match held.as_deref() {
+        Some(held) => held.route(successor, predecessor),
+        None => route(schedule.relationships.values(), successor, predecessor),
+    };
+    if let Some(path) = path {
         let codes: Vec<&str> = path
             .iter()
             .filter_map(|id| schedule.activities.get(id))
@@ -4086,6 +4107,9 @@ fn add_link(
             source: None,
         },
     );
+    if let Some(held) = held.as_deref_mut() {
+        held.added_link(schedule, (predecessor, successor), kind);
+    }
     Ok(format!(
         "{from} to {to} {} added, lag {}",
         link_label(kind),
@@ -4290,6 +4314,11 @@ pub fn check_loop_across(
     let Some(schedule) = schedules.get(index) else {
         return Ok(());
     };
+    // With one project, `apply` looks for the same loop through the same
+    // links, so only a link to itself is answered here, as before.
+    if schedules.len() == 1 && predecessor != successor {
+        return Ok(());
+    }
     // An end that isn't there is for `apply` to refuse.
     let (Some(before), Some(after)) = (
         schedule.activity_by_code(predecessor),
@@ -4530,6 +4559,65 @@ pub fn apply(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
         }
     }
     Ok(line)
+}
+
+/// [`apply`], reusing `lookups` across a batch of edits to one schedule or
+/// several, so a batch that adds many activities and links doesn't scan the
+/// whole schedule for each one. The result is the same as [`apply`]'s.
+///
+/// # Errors
+///
+/// As [`apply`].
+pub fn apply_with(
+    schedule: &mut Schedule,
+    edit: &Edit,
+    ids: &mut NextIds,
+    lookups: &mut Lookups,
+) -> Result<String, EditError> {
+    match edit {
+        Edit::AddActivity {
+            code,
+            name,
+            wbs,
+            activity_type,
+            calendar,
+            duration,
+        } => {
+            let held = lookups.current(schedule);
+            add_activity(
+                schedule,
+                ids,
+                &New {
+                    code,
+                    name,
+                    wbs,
+                    kind: activity_type.map_or(ActivityType::TaskDependent, Into::into),
+                    calendar: calendar.as_deref(),
+                    duration: *duration,
+                },
+                Some(held),
+            )
+        }
+        Edit::AddLink {
+            predecessor,
+            successor,
+            link_type,
+            lag,
+        } => {
+            let held = lookups.current(schedule);
+            add_link(
+                schedule,
+                ids,
+                (predecessor, successor),
+                (*link_type, *lag),
+                Some(held),
+            )
+        }
+        _ => {
+            lookups.forget();
+            apply(schedule, edit, ids)
+        }
+    }
 }
 
 /// True where a new progress percent splits an activity's units: it's
@@ -4946,6 +5034,7 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
                 calendar: calendar.as_deref(),
                 duration: *duration,
             },
+            None,
         ),
         Edit::DeleteActivity { activity } => delete_activity(schedule, activity),
         Edit::AddLink {
@@ -4953,7 +5042,13 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
             successor,
             link_type,
             lag,
-        } => add_link(schedule, ids, (predecessor, successor), *link_type, *lag),
+        } => add_link(
+            schedule,
+            ids,
+            (predecessor, successor),
+            (*link_type, *lag),
+            None,
+        ),
         Edit::RemoveLink {
             predecessor,
             successor,
