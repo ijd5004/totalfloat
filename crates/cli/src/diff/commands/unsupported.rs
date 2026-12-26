@@ -335,11 +335,11 @@ fn unique<K: Ord + std::fmt::Display, V>(
         .map(|(name, _)| name)
         .collect();
     move |key: &K, row: &V| {
-        let named = name(row);
-        if shared.contains(&named) {
-            format!("{named} ({key})")
+        let label = name(row);
+        if shared.contains(&label) {
+            format!("{label} ({key})")
         } else {
-            named
+            label
         }
     }
 }
