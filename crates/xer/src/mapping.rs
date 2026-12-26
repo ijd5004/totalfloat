@@ -321,6 +321,10 @@ pub fn to_model(raw: &RawXer) -> (Vec<m::Schedule>, Diagnostics) {
             }
         }
     }
+    let currency = currency(raw, &typed);
+    for schedule in schedules.values_mut() {
+        schedule.project.currency = currency;
+    }
     options::apply(&typed, &mut schedules, &mut report);
     entities::apply(&typed, &mut schedules, &mut report);
     shared::apply(&typed, &calendars, &mut schedules, &mut report);
@@ -331,6 +335,25 @@ pub fn to_model(raw: &RawXer) -> (Vec<m::Schedule>, Diagnostics) {
     }
     observations(raw, &typed, &calendars, &mut report);
     (schedules.into_values().collect(), report)
+}
+
+/// The currency the file's costs are in
+/// (`docs/rules/TF-003-msproject-xml-assignments.md`, item 7): the one the
+/// `ERMHDR` header's currency field names, where a `CURRTYPE` row has that
+/// `curr_short_name`, in any case, and it has a currency code's form.
+fn currency(raw: &RawXer, typed: &TypedXer<'_>) -> Option<m::CurrencyCode> {
+    let named = raw.header.fields.get(7)?.trim();
+    typed.tables.iter().find_map(|table| match table {
+        TypedTable::Currency { rows, .. } => rows.iter().find_map(|row| {
+            let name = row.curr_short_name.value()?.trim();
+            if name.eq_ignore_ascii_case(named) {
+                m::CurrencyCode::parse(name)
+            } else {
+                None
+            }
+        }),
+        _ => None,
+    })
 }
 
 /// An expense whose activity isn't in the project can't be used, so it's

@@ -44,7 +44,7 @@ pub use ids::{
     RoleRateId, SourceRef, StepId, UdfCodeId, UdfTypeId, WbsId,
 };
 pub use notes::{Note, NotebookTopic};
-pub use project::{FloatPathOptions, Project, ProjectStoredResults, ScheduleOptions};
+pub use project::{CurrencyCode, FloatPathOptions, Project, ProjectStoredResults, ScheduleOptions};
 pub use relationship::Relationship;
 pub use resource::{
     Amounts, Assignment, CURVE_POINTS, Resource, ResourceCurve, ResourceRate, ResourceRole, Role,

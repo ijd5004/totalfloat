@@ -261,6 +261,12 @@ fn as_written(schedule: &mut m::Schedule) {
 /// WBS node, and a node with no manager takes the first top OBS node.
 fn owned(schedule: &m::Schedule) -> m::Schedule {
     let mut owned = schedule.clone();
+    // The header names a currency, US dollars when the schedule names none
+    // (docs/rules/TF-003-msproject-xml-assignments.md, item 7).
+    owned.project.currency = owned
+        .project
+        .currency
+        .or_else(|| m::CurrencyCode::parse("USD"));
     if owned.obs.is_empty() {
         let node = m::Obs {
             id: m::ObsId(1),
@@ -375,7 +381,8 @@ fn unsupported(schedule: &m::Schedule) -> Option<&'static str> {
 ///
 /// Requires a valid standalone project with one project WBS root, consistent
 /// project/root names and all referenced calendars/entities. IDs in the model
-/// are retained. Currency/OBS/options records use their own table-local ID 1.
+/// are retained. Currency/OBS/options records use their own table-local ID 1;
+/// the one currency is the schedule's, or US dollars when it names none.
 /// GUIDs are generated deterministically by seed, table and identity.
 ///
 /// The generated file is read back and compared with the entire input model,
@@ -406,7 +413,11 @@ pub fn write(schedule: &m::Schedule, options: FreshOptions) -> Result<RawXer, Fr
             "TotalFloat",
             "TotalFloat",
             "Project Management",
-            "USD",
+            schedule
+                .project
+                .currency
+                .as_ref()
+                .map_or("USD", m::CurrencyCode::as_str),
         ],
         options.encoding,
         LineEnding::CrLf,

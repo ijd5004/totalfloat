@@ -201,7 +201,9 @@ table name and identity, encoded as 22 unpadded standard-base64 characters. This
 matches the observed storage shape; GUIDs are reproducible across runs, differ
 by table and seed, and are regenerated independently of source provenance.
 
-The default currency is USD with two decimal digits and an exchange rate of 1;
+The one currency is the schedule's, which the header names too, or USD when the
+schedule names none, with two decimal digits and an exchange rate of 1
+([TF-003](rules/TF-003-msproject-xml-assignments.md), item 7);
 OBS metadata identifies the synthetic exporter. Required modeled fields use the
 same exact scalar formatters as the patch writer. Dates retain minute precision,
 flags use Y/N, enums use observed mappings, and minute/hour conversion must be

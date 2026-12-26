@@ -39,8 +39,48 @@ pub struct Project {
     pub percent_from_steps: bool,
     /// Project code assignments, at most one value per code type. XER: `PROJPCAT`.
     pub codes: BTreeMap<ProjectCodeTypeId, ProjectCodeId>,
+    /// The currency the project's costs are in, when the file names one
+    /// (`docs/rules/TF-003-msproject-xml-assignments.md`, item 7). XER: the
+    /// `ERMHDR` header's currency field, the `CURRTYPE.curr_short_name` of
+    /// the currency the file's costs are in. MS Project XML:
+    /// `Project/CurrencyCode`.
+    pub currency: Option<CurrencyCode>,
     /// Source row link (see [`SourceRef`]).
     pub source: Option<SourceRef>,
+}
+
+/// A currency's code: three letters A to Z, the form of an ISO 4217 code
+/// such as `EUR`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CurrencyCode([u8; 3]);
+
+impl CurrencyCode {
+    /// `text` as a currency code: three ASCII letters, in either case, with
+    /// spaces around them ignored. `None` for anything else.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().as_bytes() {
+            &[a, b, c] if [a, b, c].iter().all(u8::is_ascii_alphabetic) => Some(Self([
+                a.to_ascii_uppercase(),
+                b.to_ascii_uppercase(),
+                c.to_ascii_uppercase(),
+            ])),
+            _ => None,
+        }
+    }
+
+    /// The code, in capitals.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        // Always three ASCII capitals, so always UTF-8.
+        std::str::from_utf8(&self.0).unwrap_or("")
+    }
+}
+
+impl std::fmt::Display for CurrencyCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 impl Project {
@@ -60,6 +100,7 @@ impl Project {
             udfs: BTreeMap::new(),
             codes: BTreeMap::new(),
             percent_from_steps: false,
+            currency: None,
             source: None,
         }
     }
@@ -180,6 +221,20 @@ impl Default for FloatPathOptions {
             mode: FloatPathMode::TotalFloat,
             max_paths: Some(10),
             end_activity: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CurrencyCode;
+
+    #[test]
+    fn a_currency_code_is_three_letters() {
+        assert_eq!(CurrencyCode::parse("EUR").unwrap().as_str(), "EUR");
+        assert_eq!(CurrencyCode::parse(" gbp ").unwrap().to_string(), "GBP");
+        for text in ["", "EP", "US$", "EURO", "U.K.", "12A", "ÉUR"] {
+            assert_eq!(CurrencyCode::parse(text), None, "{text:?}");
         }
     }
 }
