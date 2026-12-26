@@ -2,6 +2,7 @@
 // endpoint, with the API's own types.
 
 import type {
+  AssignmentsReport,
   BaselineChange,
   CapacityReport,
   Baselines,
@@ -228,6 +229,10 @@ export class Api {
   /** Every activity code type with all its values in sequence, and every activity user field. */
   fields(point: At = {}): Promise<Fields> {
     return this.get("/api/1/fields", { ...point });
+  }
+  /** Activity `id`'s (its `task_id`'s) resources and roles, each with its units. */
+  assignments(id: number, point: At = {}): Promise<AssignmentsReport> {
+    return this.get("/api/1/assignments", { id: String(id), ...point });
   }
   /** The activities `query`'s filters find, with the columns asked for; every match unless `limit` is given. */
   query(params: QueryParams, point: At = {}): Promise<QueryReport> {
