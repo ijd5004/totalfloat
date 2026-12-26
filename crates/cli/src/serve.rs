@@ -281,7 +281,10 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
     }
     // The feed looks at the store on its own thread until the server stops.
     let (stop, stopping) = std::sync::mpsc::channel::<()>();
-    let watcher = feed.map(|feed| std::thread::spawn(move || feed.run(&app, &events, &stopping)));
+    let watcher = feed.map(|feed| {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || feed.run(&app, &events, &stopping))
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
