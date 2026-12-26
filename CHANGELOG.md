@@ -10,6 +10,10 @@
 
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
 
+### Changed
+
+- A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
+
 ### Fixed
 
 - `explain --level`, and the app's **Why** panel under leveling, give the leveled date that a link to another project read, when that project is leveled with this one, such as `SYN1: A1 leveled finish 2026-01-09 17:00: as project SYN1, leveled with this one, gives it`. Before, the step said the other project's file doesn't record the date.

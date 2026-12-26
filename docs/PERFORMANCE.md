@@ -39,7 +39,7 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 | Grid scroll, plain and grouped two levels deep: average / 95th percentile frame | 16.7 / 16.8 ms | 17 / 33 ms | yes |
 | Gantt scroll with logic lines on: average / 95th percentile frame | 16.7 / 16.7 ms | 17 / 33 ms | yes |
 | Edit preview shown | 0.67 s | under 300 ms | **no** |
-| Edit recorded, view refreshed | 2.67 s | under 1 s | **no** |
+| Edit recorded, view refreshed | 1.78 s | under 1 s | **no** |
 | Branch switched and shown | about 2 s | none set | |
 | Proposal opened, its comparison shown | about 1 s | none set | |
 
@@ -52,7 +52,7 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 The bench's edit lengthens the first activity, which changes the dates and float of all 50,000 activities, so it's the worst case for an edit.
 
 - **A preview** is answered from the view `serve` already holds. It applies the edit and recalculates the activities the edit reaches (`engine::schedule_reusing`), about 170 to 200 ms. Then three parts run side by side: the report of what changed, the comparison with before, and the quality checks on the edited schedule. Of the checks, the critical path test calculates the schedule again with one activity delayed, on a thread of its own. At 220 to 260 ms on two cores it is the longest of the three parts. The two calculations, one after the other, are most of a preview's 450 to 530 ms at the server, and the page adds about 20 to 40 ms. While the schedule is recalculated, the edit is also written to a copy of the file on another thread, so an edit the file can't hold is refused as recording it would be. That copy takes 100 to 130 ms of the other core. The copies a preview made are freed on another thread, so freeing them doesn't hold up its answer.
-- **A recorded edit** also writes the edited file with its new results and records the snapshot. The view after it is built from the edit's own calculation where no project links to another, so it isn't calculated again. The edited file is read back and mapped on another thread while the snapshot is stored, so the view after it doesn't read the snapshot from the store. The page then fetches and paints the new view, about 0.9 s.
+- **A recorded edit** also writes the edited file with its new results and records the snapshot. For the edit kinds a preview calculates directly, it calculates the edited schedules too, and writes the edits and the results into the file in one patch. The view after it is built from the edit's own calculation where no project links to another, so it isn't calculated again. The edited file is read back and mapped on another thread while the snapshot is stored, so the view after it doesn't read the snapshot from the store, and its rows are encoded while the answer goes out. The page then fetches and paints the new view once: it skips the live feed's notice of the view it is already fetching.
 
 Each of these shortcuts gives the same answer as the full path. `crates/engine/tests/reuse.rs`, `crates/cli/tests/serve.rs` and the `corpus_reuse` and `corpus_assess` tests compare them, field by field, with a full calculation. On every corpus file the edit test compares a preview with its checks, field by field, with the same edit written to a file.
 
