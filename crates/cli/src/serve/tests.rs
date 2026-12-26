@@ -413,8 +413,7 @@ fn many_fields(directory: &Path) -> PathBuf {
 #[tokio::test]
 async fn assignments_lists_an_activity_s_assignments_with_units() {
     let file = root().join("fixtures/xer/roles.xer");
-    let (status, answer) =
-        against_mcp::call(&file, "GET", "/api/1/assignments?id=101", None).await;
+    let (status, answer) = against_mcp::call(&file, "GET", "/api/1/assignments?id=101", None).await;
     assert_eq!(status, axum::http::StatusCode::OK, "{answer}");
     assert_eq!(
         answer,
