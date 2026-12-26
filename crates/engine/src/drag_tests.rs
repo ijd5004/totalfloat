@@ -1,6 +1,6 @@
 //! Tests for critical path drag, from `docs/rules/TF-046-critical-path-drag.md`.
 use super::*;
-use crate::tests::{at, calendar, edge};
+use crate::tests::{calendar, edge};
 use std::collections::BTreeMap;
 use totalfloat_model::*;
 
