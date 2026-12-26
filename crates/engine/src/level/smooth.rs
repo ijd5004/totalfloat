@@ -259,6 +259,7 @@ fn visit(
     )?;
     let tie = TIE * model.start_score;
     let mut best: Option<(f64, Candidate, BTreeMap<ResourceId, f64>)> = None;
+    let mut least = f64::INFINITY;
     for candidate in candidates {
         let (start, finish, new) = &candidate;
         if !fits(&model.profile, &old, new, pool) {
@@ -275,13 +276,16 @@ fn visit(
         let (change, parts) = change(model, &old, new);
         // The current start wins a tie; among others, the latest, and the
         // candidates come earliest first.
+        // Ties are measured from the lowest change seen, so a run of
+        // slightly worse candidates can't drift from it.
         let better = match &best {
             None => change < -tie,
-            Some((most, ..)) => change <= most + tie,
+            Some(_) => change <= least + tie,
         };
         if better {
             best = Some((change, candidate, parts));
         }
+        least = least.min(change);
     }
     let Some((change, (start, finish, new), parts)) = best else {
         return Ok(None);

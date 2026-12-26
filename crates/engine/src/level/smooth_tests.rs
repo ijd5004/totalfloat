@@ -10,7 +10,8 @@ use crate::{DateField, DateProvenance, Held, ScheduleResult, Smoothing};
 use proptest::prelude::*;
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{
-    ActivityId, ActivityStatus, Leveling, Minutes, RelationshipType, ResourceId, Schedule,
+    ActivityId, ActivityStatus, Constraint, ConstraintType, Leveling, Minutes, RelationshipType,
+    ResourceId, Schedule,
 };
 
 fn smoothed(s: &Schedule) -> ScheduleResult {
@@ -117,6 +118,51 @@ fn smoothing_is_dropped_when_placing_again_is_less_even() {
     assert!(report(&r).dropped);
 }
 
+/// TF-045, item 9: placing again may not put work over a limit that fit
+/// before, even on a day already over. R1 has 10 a day; fixed work takes 2
+/// on Monday, 1.5 on Wednesday and 12 on Thursday, which is over already.
+/// Moving A3 to Wednesday evens out R2 and R3, but placing again could then
+/// leave A6 no room before its late start on Thursday.
+#[test]
+fn placing_again_puts_no_new_work_over_a_limit() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.25));
+    resource(&mut s, 2, Some(FIVE_DAY), None);
+    resource(&mut s, 3, Some(FIVE_DAY), None);
+    let fixed = |s: &mut Schedule, id: u64, units: f64, on: &str| {
+        uses(s, id, 8, 1, units);
+        s.activities
+            .get_mut(&ActivityId(id))
+            .unwrap()
+            .primary_constraint = Some(Constraint {
+            kind: ConstraintType::MandatoryStart,
+            date: Some(at(on)),
+        });
+    };
+    fixed(&mut s, 1, 2.0, "2026-01-05 08:00");
+    assign(&mut s, 12, 1, Some(2), 20.0);
+    assign(&mut s, 13, 1, Some(3), 20.0);
+    fixed(&mut s, 2, 1.5, "2026-01-07 08:00");
+    fixed(&mut s, 3, 12.0, "2026-01-08 08:00");
+    uses(&mut s, 4, 8, 1, 4.0);
+    assign(&mut s, 42, 4, Some(2), 20.0);
+    assign(&mut s, 43, 4, Some(3), 20.0);
+    s.activities
+        .get_mut(&ActivityId(4))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::FinishOnOrBefore,
+        date: Some(at("2026-01-07 16:00")),
+    });
+    uses(&mut s, 5, 16, 1, 9.0);
+    uses(&mut s, 6, 8, 1, 4.0);
+    uses(&mut s, 7, 8, 1, 5.5);
+    let time_limited = level_by(&s, Leveling::TimeLimited).unwrap();
+    let r = smoothed(&s);
+    assert!(put_over(&r).is_subset(&put_over(&time_limited)));
+    assert!(r.project.leveled_finish <= time_limited.project.leveled_finish);
+}
+
 /// TF-045, item 9: a finish counts span activities. In the peak case, a
 /// level of effort started by activity 2 runs to the end of the work it
 /// spans, so moving activity 2 later would move that finish too, and
@@ -134,9 +180,8 @@ fn a_span_finish_counts_for_the_finish_held() {
     let r = smoothed(&s);
     let finish = |r: &ScheduleResult| r.project.leveled_finish;
     assert!(finish(&r) <= finish(&time_limited));
-    if report(&r).dropped {
-        assert_eq!(leveled(&r, 2), leveled(&time_limited, 2));
-    }
+    assert!(report(&r).dropped);
+    assert_eq!(leveled(&r, 2), leveled(&time_limited, 2));
 }
 
 /// TF-045, item 5.1: work in progress holds resource 2 on Monday, and the

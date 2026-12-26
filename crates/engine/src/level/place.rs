@@ -388,8 +388,9 @@ fn place_all<'a>(
 /// Whether placing again from the smoothed starts keeps what smoothing
 /// promises (`docs/rules/TF-045-resource-smoothing.md`, item 9): no
 /// project's finish later, span activities included; no resource over its
-/// limit on a day it wasn't; work placed over a limit where it was; and
-/// demand no less even than time-limited placement left it.
+/// limit on a day it wasn't, or further over on a day it was; no work
+/// placed over a limit that fit before, and work placed over a limit where
+/// it was; and demand no less even than time-limited placement left it.
 fn holds(
     units: &[Unit<'_, '_>],
     (before, again): (&Placed, &Placed),
@@ -399,22 +400,28 @@ fn holds(
     if is.iter().zip(&was).any(|(is, was)| is > was) {
         return Ok(false);
     }
-    let over = |placed: &Placed, pool: &mut Pool<'_>| -> BTreeSet<(ResourceId, Date)> {
+    // Each resource-day over its limit, with its demand.
+    let over = |placed: &Placed, pool: &mut Pool<'_>| -> BTreeMap<(ResourceId, Date), f64> {
         placed
             .profile
             .days()
             .filter(|&(resource, day, units)| !within(units, 0.0, pool.limit(resource, day)))
-            .map(|(resource, day, _)| (resource, day))
+            .map(|(resource, day, units)| ((resource, day), rounded(units)))
             .collect()
     };
-    if !over(again, pool).is_subset(&over(before, pool)) {
+    let was_over = over(before, pool);
+    let more = over(again, pool)
+        .into_iter()
+        .any(|(day, units)| was_over.get(&day).is_none_or(|&was| units > was));
+    if more {
         return Ok(false);
     }
     let start =
         |placed: &Placed, u: usize, i: usize| placed.leveled[u][i].as_ref().map(|d| d.start);
     for (u, flags) in before.over.iter().enumerate() {
-        for (i, _) in flags.iter().enumerate().filter(|(_, over)| **over) {
-            if start(again, u, i) != start(before, u, i) {
+        for (i, &was) in flags.iter().enumerate() {
+            let is = again.over[u][i];
+            if (was && start(again, u, i) != start(before, u, i)) || (is && !was) {
                 return Ok(false);
             }
         }
