@@ -110,6 +110,19 @@ fn drag_is_the_least_of_the_duration_and_the_parallel_float() {
 }
 
 #[test]
+fn where_two_paths_tie_neither_has_drag() {
+    // TF-046, item 7. A and B (600 each) both lead to C (100): taking either
+    // away leaves the other holding C's start, so only C has drag.
+    let mut s = network(&[600, 600, 100]);
+    edge(&mut s, 1, 1, 3, RelationshipType::FinishToStart, 0);
+    edge(&mut s, 2, 2, 3, RelationshipType::FinishToStart, 0);
+    assert_eq!(
+        drags(&s),
+        BTreeMap::from([(1, Some(0)), (2, Some(0)), (3, Some(100))])
+    );
+}
+
+#[test]
 fn drag_counts_only_what_the_finish_gains_through_start_and_finish_links() {
     // TF-046, items 2 and 8. A (1200) drives C (600); B (300) starts 600
     // after A starts and also leads to C. Without A's work, B still can't

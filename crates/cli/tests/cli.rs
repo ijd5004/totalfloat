@@ -3961,11 +3961,16 @@ fn query_json_matches_the_published_schema() {
     let mut every = keys(row);
     every.retain(|key| key != "drag_hours");
     assert_eq!(keys(&doc["rows"][0]), every);
-    let (code, stdout, stderr) = run(&["query", FIXTURE, "--json", "--columns", "drag_hours"]);
+    // Drag is calculated, so it needs a file the engine can schedule: this
+    // one links to a project it doesn't hold, and is refused.
+    let (code, stdout, _) = run(&["query", FIXTURE, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("schedule-refused"), "{stdout}");
+    let (code, stdout, stderr) = run(&["query", FS_LINK, "--json", "--columns", "drag_hours"]);
     assert_eq!(code, Some(0), "{stderr}");
     let named: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     for drag in named["rows"].as_array().unwrap() {
-        assert!(drag["drag_hours"].is_null() || drag["drag_hours"].is_number());
+        assert!(drag["drag_hours"].is_number(), "{drag}");
     }
     for row in doc["rows"].as_array().unwrap() {
         assert!(row["id"].is_u64());
