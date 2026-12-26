@@ -753,7 +753,7 @@ fn stored(
 /// takes one, and the project in it to use, if it has several.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Against<'a> {
-    /// An XER or MS Project XML file, or a history store's point.
+    /// An XER file, or a history store's point.
     pub location: Option<&'a str>,
     /// `--baseline-project`: the baseline's project, by `proj_id`.
     pub project: Option<u64>,

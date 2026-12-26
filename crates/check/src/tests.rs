@@ -348,10 +348,62 @@ fn a_baseline_with_nothing_due_says_so() {
     assert_eq!(missed.outcome, Outcome::NotApplicable);
     let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
     assert_eq!(index.outcome, Outcome::NotApplicable);
+    for check in [missed, index] {
+        assert_eq!(
+            check.measure,
+            "no activity's baseline finish is on or before the data date"
+        );
+    }
+}
+
+#[test]
+fn a_baseline_leaves_out_levels_of_effort_and_wbs_summaries() {
+    let (mut s, _) = progressed();
+    for (n, kind) in [
+        (2, ActivityType::LevelOfEffort),
+        (3, ActivityType::WbsSummary),
+    ] {
+        s.activities.get_mut(&ActivityId(n)).unwrap().activity_type = kind;
+    }
+    s.activities
+        .get_mut(&ActivityId(5))
+        .unwrap()
+        .stored
+        .early_finish = Some(at("2026-01-09 16:00"));
+    let baseline = Baseline::of(&s);
     assert_eq!(
-        index.measure,
-        "no activity's baseline finish is on or before the data date"
+        baseline.finishes.keys().collect::<Vec<_>>(),
+        ["A1", "A4", "A5"]
     );
+    // Matched against itself, nothing is in only one of them.
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!(missed.population, 2);
+    assert_eq!(missed.measure, "0.0%, limit 5%");
+}
+
+#[test]
+fn a_start_milestone_s_actual_start_is_its_finish() {
+    let (mut s, baseline) = progressed();
+    let a = s.activities.get_mut(&ActivityId(1)).unwrap();
+    a.activity_type = ActivityType::StartMilestone;
+    a.actual_start = Some(at("2026-01-05 08:00"));
+    a.actual_finish = None;
+    assert_eq!(
+        Baseline::of(&s).finishes["A1"],
+        Some(at("2026-01-05 08:00"))
+    );
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!(missed.listed, ["A1", "A2", "A3"]);
 }
 
 #[test]

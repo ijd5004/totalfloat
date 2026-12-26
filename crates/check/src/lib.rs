@@ -255,7 +255,8 @@ impl Baseline {
             finishes: schedule
                 .activities
                 .values()
-                .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
+                .filter(|a| !is_span(a))
+                .map(|a| (a.code.clone(), finish_of(a)))
                 .collect(),
         }
     }
@@ -263,6 +264,7 @@ impl Baseline {
 
 /// Why checks 11 and 14 can't answer without a baseline.
 const NO_BASELINE: &str = "no baseline given";
+const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
 
 /// Activities in both the file and the baseline, each with its baseline
 /// finish.
@@ -293,6 +295,24 @@ struct Facts<'a> {
     /// The file's other projects, for links to them, or none when the
     /// project ignores relationships to other projects.
     others: &'a [Schedule],
+}
+
+/// An activity's finish: its actual finish, or its stored early finish if
+/// it hasn't finished. A start milestone may hold its one date as a start,
+/// so its start stands in for a finish it lacks.
+fn finish_of(activity: &Activity) -> Option<DateTime> {
+    let start_milestone = activity.activity_type == ActivityType::StartMilestone;
+    actual_finish_of(activity)
+        .or(activity.stored.early_finish)
+        .or(activity.stored.early_start.filter(|_| start_milestone))
+}
+
+/// An activity's actual finish, or for a start milestone its actual start
+/// when it holds no actual finish.
+fn actual_finish_of(activity: &Activity) -> Option<DateTime> {
+    activity.actual_finish.or(activity
+        .actual_start
+        .filter(|_| activity.activity_type == ActivityType::StartMilestone))
 }
 
 const fn is_span(activity: &Activity) -> bool {
@@ -604,13 +624,15 @@ impl Facts<'_> {
         let baseline = self.baseline?;
         let mut matched = Vec::new();
         let mut here = BTreeSet::new();
+        let mut new_since = 0;
         for a in self.schedule.activities.values().filter(|a| !is_span(a)) {
             here.insert(a.code.as_str());
             if let Some(&finish) = baseline.finishes.get(&a.code) {
                 matched.push((a, finish));
+            } else {
+                new_since += 1;
             }
         }
-        let new_since = here.len() - matched.len();
         let gone_since = baseline
             .finishes
             .keys()
@@ -631,7 +653,10 @@ impl Facts<'_> {
         let due = matched
             .iter()
             .filter_map(|&(a, finish)| Some((a, finish.filter(|f| *f <= data_date)?)))
-            .collect();
+            .collect::<Vec<_>>();
+        if due.is_empty() {
+            return Err(NONE_DUE);
+        }
         let finished = matched
             .iter()
             .map(|&(a, _)| a)
@@ -655,10 +680,9 @@ impl Facts<'_> {
             Err(why) => return not_applicable(head, why),
         };
         let missed = due.iter().filter(|&&(a, finish)| {
-            a.actual_finish
-                .map_or(a.status != ActivityStatus::Completed, |actual| {
-                    actual > finish
-                })
+            actual_finish_of(a).map_or(a.status != ActivityStatus::Completed, |actual| {
+                actual > finish
+            })
         });
         let mut check = share_of(
             head,
@@ -679,12 +703,6 @@ impl Facts<'_> {
             Ok(due) => due,
             Err(why) => return not_applicable(head, why),
         };
-        if due.is_empty() {
-            return not_applicable(
-                head,
-                "no activity's baseline finish is on or before the data date",
-            );
-        }
         #[allow(
             clippy::cast_precision_loss,
             reason = "counts of activities are far below 2^52"

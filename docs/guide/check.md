@@ -35,7 +35,7 @@ totalfloat check plant.xer --config my-thresholds.toml
 
 ## Against a baseline
 
-`--baseline` names an earlier update of the same project, or the approved plan: an XER or MS Project XML file, or a point in a history store such as `plant.tfdb@contract`. For example, `totalfloat check update-2.xer --baseline update-1.xer`. Activities match by Activity ID, and projects pair as [`query --baseline`](query.md#compare-with-a-baseline) pairs them; `--baseline-project` names the baseline's project when it has several. A baseline that lost rows when it was read is refused.
+`--baseline` names an earlier update of the same project, or the approved plan: an XER file, or a point in a history store such as `plant.tfdb@contract`. For example, `totalfloat check update-2.xer --baseline update-1.xer`. Activities match by Activity ID, and projects pair as [`query --baseline`](query.md#compare-with-a-baseline) pairs them; `--baseline-project` names the baseline's project when it has several. A baseline that lost rows when it was read is refused.
 
 - **Missed tasks** looks at the activities whose baseline finish is on or before the data date. It counts those that finished after their baseline finish, or haven't finished. It fails over 5% (`missed_tasks_percent`).
 - **Baseline execution index** is the activities finished, early ones included, over the activities whose baseline finish is on or before the data date. It fails under 0.95 (`baseline_execution_index`), and lists the activities due that haven't finished.

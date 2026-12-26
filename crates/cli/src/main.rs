@@ -313,8 +313,7 @@ enum Command {
         #[arg(long)]
         config: Option<PathBuf>,
         /// A baseline for missed tasks and the baseline execution index: an
-        /// earlier XER or MS Project XML file of the same project, or a
-        /// history store's point. Activities match by Activity ID.
+        /// earlier XER file of the same project, or a history store's point. Activities match by Activity ID.
         #[arg(long)]
         baseline: Option<String>,
         /// The baseline's project (`proj_id`), if it has several.
