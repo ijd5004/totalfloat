@@ -392,7 +392,7 @@ fn place_all<'a>(
 /// placed over a limit that fit before, and work placed over a limit where
 /// it was; and demand no less even than time-limited placement left it.
 fn holds(
-    units: &[Unit<'_, '_>],
+    units: &mut [Unit<'_, '_>],
     (before, again): (&Placed, &Placed),
     pool: &mut Pool<'_>,
 ) -> Result<bool, EngineError> {
@@ -430,12 +430,20 @@ fn holds(
 }
 
 /// Each unit's latest leveled finish, with its spans measured over the
-/// leveled dates.
-fn finishes(units: &[Unit<'_, '_>], placed: &Placed) -> Result<Vec<Option<DateTime>>, EngineError> {
+/// leveled dates as [`finish`] measures them: with the leveling calendars
+/// put aside, so a span linked to another project doesn't read the dates
+/// the latest placement left in `others`.
+fn finishes(
+    units: &mut [Unit<'_, '_>],
+    placed: &Placed,
+) -> Result<Vec<Option<DateTime>>, EngineError> {
     let mut all = Vec::with_capacity(units.len());
-    for (u, unit) in units.iter().enumerate() {
+    for (u, unit) in units.iter_mut().enumerate() {
+        let level = unit.ctx.level.take();
         let mut leveled = placed.leveled[u].clone();
-        unit.ctx.measure_leveled_spans(&mut leveled, unit.plain)?;
+        let measured = unit.ctx.measure_leveled_spans(&mut leveled, unit.plain);
+        unit.ctx.level = level;
+        measured?;
         all.push(leveled.iter().flatten().map(|d| d.finish).max());
     }
     Ok(all)
