@@ -3107,21 +3107,12 @@ fn early_start(file: &str, activity: &str) -> String {
 
 #[test]
 fn a_link_names_only_the_activity_no_project_holds() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("out.xer");
     for (file, link, said) in [
         (FS_LINK, "ZZ>A2", "no project holds ZZ"),
+        (FS_LINK, "ZZ>ZZ", "no project holds ZZ"),
         (TWO_PROJECTS, "A1>B1", "no one project holds both A1 and B1"),
     ] {
-        let (code, stdout, _) = run(&[
-            "edit",
-            file,
-            "--link",
-            link,
-            "-o",
-            output.to_str().unwrap(),
-            "--json",
-        ]);
+        let (code, stdout, _) = run(&["edit", file, "--link", link, "--json"]);
         assert_ne!(code, Some(0), "{stdout}");
         let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
         assert_eq!(doc["error"]["code"], "no-such-activity", "{doc}");

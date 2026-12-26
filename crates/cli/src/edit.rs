@@ -2128,7 +2128,8 @@ fn owner(
 /// activities no project in reach holds, or, if each is held, says no one
 /// project holds them all.
 fn none_holds(names: &[&str], held: impl Fn(&str) -> bool) -> CliError {
-    let missing: Vec<&str> = names.iter().copied().filter(|code| !held(code)).collect();
+    let mut missing: Vec<&str> = names.iter().copied().filter(|code| !held(code)).collect();
+    missing.dedup();
     let message = if missing.is_empty() {
         format!("no one project holds both {}", names.join(" and "))
     } else {
