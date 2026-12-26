@@ -55,8 +55,6 @@ function server(refuse?: { op: string; message: string; hint: string }, notes = 
           rows: [
             {
               id: 2,
-              resources: "CREW, CRANE",
-              roles: "PM",
               notes,
               "code:Phase": "DESIGN",
               "code:Area": null,
@@ -64,6 +62,19 @@ function server(refuse?: { op: string; message: string; hint: string }, notes = 
               "udf:Weight": null,
               "udf:Pour": "2026-01-05 08:00",
             },
+          ],
+        }),
+      );
+    }
+    if (url.pathname.endsWith("/assignments")) {
+      return Promise.resolve(
+        json({
+          schema: "totalfloat.assignments/1",
+          activity: 2,
+          assignments: [
+            { id: 11, resource: "CRANE", role: "LEAD", budgeted_units: 8, remaining_units: 7.255 },
+            { id: 12, resource: "CREW", role: null, budgeted_units: 24, remaining_units: 16 },
+            { id: 13, resource: null, role: "PM", budgeted_units: 4, remaining_units: 4 },
           ],
         }),
       );
@@ -179,6 +190,37 @@ describe("the inspector's detail edits", () => {
     expect(resources.getByRole("button", { name: "Keep CRANE" })).toBeTruthy();
   });
 
+  it("shows each assignment's units, and offers no unassign of a role a resource fills", async () => {
+    const { api, previews } = server();
+    inspect(api);
+    await settle();
+    const resources = within(section("Resources"));
+    const crew = resources.getByLabelText("Remaining units of CREW") as HTMLInputElement;
+    expect(crew.value).toBe("16");
+    expect(crew.closest("li")?.textContent).toBe("CREWleft of 24");
+    // CRANE fills LEAD: LEAD has no row, so nothing offers to take it off.
+    const crane = resources.getByLabelText("Remaining units of CRANE") as HTMLInputElement;
+    expect(crane.closest("li")?.textContent).toBe("CRANE as LEADleft of 8");
+    // Rounded to read, and typed in as held.
+    expect(crane.value).toBe("7.26");
+    fireEvent.focus(crane);
+    expect(crane.value).toBe("7.255");
+    fireEvent.blur(crane);
+    expect(resources.queryByRole("button", { name: "Unassign LEAD" })).toBeNull();
+    // PM has no resource: it's listed with its units, and can be unassigned.
+    expect(resources.getByText("PM").closest("li")?.textContent).toBe("PM (role), 4 left of 4");
+    expect(resources.getByRole("button", { name: "Unassign PM" })).toBeTruthy();
+    // Back to what's held: the change is dropped, with nothing sent for it.
+    enter(crew, "24");
+    await settle(50);
+    expect(previews).toEqual([[{ op: "set_assignment_units", activity: "A2", resource: "CREW", remaining_units: 24 }]]);
+    enter(crew, "16.0");
+    await settle(50);
+    expect(previews).toHaveLength(1);
+    expect(crew.value).toBe("16");
+    expect(crew.closest("li")?.className).not.toContain("typed");
+  });
+
   it("assigns and unassigns a role", async () => {
     const { api, previews } = server();
     inspect(api);
@@ -194,18 +236,20 @@ describe("the inspector's detail edits", () => {
     expect(previews.at(-1)?.[1]).toEqual({ op: "assign_role", activity: "A2", role: "ENG" });
   });
 
-  it("assigns a role already listed, which a resource may fill, as a role with no resource", async () => {
+  it("assigns a role a resource fills as a role with no resource, and refuses one with no resource already", async () => {
     const { api, previews } = server();
     inspect(api);
     await settle();
     const resources = within(section("Resources"));
     fireEvent.change(resources.getByLabelText("Assign a"), { target: { value: "role" } });
-    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "PM" } });
+    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "LEAD" } });
     fireEvent.click(resources.getByRole("button", { name: "Assign" }));
     await settle(50);
-    expect(previews.at(-1)).toEqual([{ op: "assign_role", activity: "A2", role: "PM" }]);
-    expect(resources.getByRole("button", { name: "Don't add PM" })).toBeTruthy();
-    expect(resources.getByRole("button", { name: "Unassign PM" })).toBeTruthy();
+    expect(previews.at(-1)).toEqual([{ op: "assign_role", activity: "A2", role: "LEAD" }]);
+    expect(resources.getByRole("button", { name: "Don't add LEAD" })).toBeTruthy();
+    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "pm" } });
+    fireEvent.click(resources.getByRole("button", { name: "Assign" }));
+    expect(resources.getByRole("alert").textContent).toBe("pm is on A2 already");
   });
 
   it("keeps a resource's waiting units when its unassign is taken back", async () => {
@@ -382,12 +426,12 @@ describe("the inspector's detail edits", () => {
   });
 
   it("shows a refusal of a role waiting to be added under its own row only", async () => {
-    const { api } = server({ op: "assign_role", message: "A2 already has PM with no resource", hint: "unassign it first" });
+    const { api } = server({ op: "assign_role", message: "A2 is finished, so it takes no new roles", hint: "assign the role to work still to do" });
     inspect(api);
     await settle();
     const resources = within(section("Resources"));
     fireEvent.change(resources.getByLabelText("Assign a"), { target: { value: "role" } });
-    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "PM" } });
+    fireEvent.change(resources.getByLabelText("Role ID or name"), { target: { value: "LEAD" } });
     fireEvent.click(resources.getByRole("button", { name: "Assign" }));
     await settle(50);
     const alerts = resources.getAllByRole("alert");
