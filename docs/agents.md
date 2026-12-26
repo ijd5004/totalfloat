@@ -56,7 +56,7 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | `import` | Converts an MS Project XML file to a new XER and reports what didn't translate |
 | `new` | Starts a new schedule in a new file and returns a handle |
 | `edit` | Changes the schedule, recalculates and reports the impact. `dry_run` looks without keeping it |
-| `global_change` | Makes one change to every activity a filter finds: `filter` takes `query`'s filters, and `set` lists the changes, such as `duration+=2d`, `calendar=NAME` or an expression. The changes then behave as `edit`'s do |
+| `global_change` | Makes one change to each activity a filter finds: `filter` takes `query`'s filters other than `any`, and `set` lists the changes, such as `duration+=2d`, `calendar=NAME` or an expression. A duration change skips milestones, level of effort and WBS summaries. The changes then behave as `edit`'s do |
 | `apply_text` | Makes the schedule match [schedule text](guide/text.md): get the text with `export` `format` `tfs`, change it, and apply it. The difference becomes edits that behave as `edit`'s do. Activities and links the text leaves out are refused unless `missing` is `keep` or `delete` |
 | `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range |
 | `schedule` | Calculates dates, float and the critical path, and keeps the results on the handle. Stops before changing anything if a project can't be calculated |
@@ -89,20 +89,20 @@ A call that fails returns a result marked as an error, holding a `totalfloat.err
 
 ## History stores
 
-A [history store](guide/history.md) records each change with who made it, why and when. `edit`, `global_change` and `apply_text` on a handle opened from a store record their change on its branch, as the agent's, and need a `reason`; `propose` records it as a proposal for a person to accept or reject instead. Each `history` command is a tool too:
+A [history store](guide/history.md) records each change with who made it, why and when. `edit`, `global_change` and `apply_text` on a handle opened at a branch of a store (`plant.tfdb` or `plant.tfdb@BRANCH`) record their change on that branch, as the agent's, and need a `reason` unless `dry_run`. `propose` records it as a proposal for a person to accept or reject instead. A handle opened at a baseline, proposal or changeset is read-only. Each `history` command is a tool too:
 
 | Tool | What it does |
 |---|---|
 | `history_init` | Starts a history for an XER file, in a store beside it on branch `main`. Needs a `reason` |
 | `history_log` | The changesets, newest first: who (agent or person), when, what and why. `all` includes proposals and rejected ones |
 | `history_show` | One changeset in full: its commands, impact, reviews and who made it |
-| `history_diff` | What changed between two points, with the changesets between them. `limit` caps each list, `0` for every one |
+| `history_diff` | What changed between two points, with the changesets between them. `limit` caps each kind of difference per project, `0` for every one |
 | `history_branch` | Creates, switches, lists or deletes branches for what-ifs (`action`) |
 | `history_baseline` | Creates, lists or deletes baselines, named points that never move (`action`) |
-| `history_merge` | Merges a branch into the checked-out one by replaying its edits, or refuses with every conflict listed. Needs a `reason` unless `dry_run`, which looks first |
+| `history_merge` | Merges a branch into the checked-out one by replaying its edits, or moves the branch forward if it hasn't moved since the other started, or refuses with every conflict listed. Needs a `reason` unless `dry_run`, which looks first |
 | `history_revert` | Takes a changeset back out as a new changeset; without `at`, undoes the latest. Needs a `reason` |
 | `history_proposals` | Proposals waiting for review, with who made each and how far each finish would move |
-| `history_review` | Accepts or rejects a proposal (`decision`). Only for a decision the person has made; an agent can't accept its own proposal |
+| `history_review` | Accepts or rejects a proposal (`decision`). Only for a decision the person has made; an agent can't accept its own proposal, and a rejection needs a `reason` |
 | `history_import` | Brings a new P6 export in as the next point on the checked-out branch. Needs a `reason`; `force` takes a file that shares no project |
 | `history_export` | Writes a point in history as a new XER file, byte for byte |
 | `history_verify` | Checks the store against its hashes, and with `replay` that each recorded edit replays to the file recorded |
