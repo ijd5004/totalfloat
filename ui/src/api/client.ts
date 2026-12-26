@@ -114,9 +114,16 @@ export interface At {
 /**
  * Resource leveling (docs/rules/TF-043-resource-leveling.md): off, or every
  * project leveled together, keeping each resource within its limit
- * (`resource_limited`) or each activity within its float (`time_limited`).
+ * (`resource_limited`), each activity within its float (`time_limited`), or
+ * time-limited with demand smoothed within float (`smoothed`,
+ * docs/rules/TF-045-resource-smoothing.md).
  */
-export type Leveling = "off" | "resource_limited" | "time_limited";
+export type Leveling = "off" | "resource_limited" | "time_limited" | "smoothed";
+
+/** How a leveling reads in a sentence: "time-limited", "resource-limited" or "smoothed". */
+export function levelingName(leveling: string | null | undefined): string {
+  return leveling === "smoothed" ? "smoothed" : leveling === "time_limited" ? "time-limited" : "resource-limited";
+}
 
 /** The `level` parameter for a leveling: none when it's off. */
 function levelOf(level: Leveling | undefined): { level?: string } {

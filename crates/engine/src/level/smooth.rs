@@ -121,6 +121,49 @@ pub(super) fn smooth<'a>(
     Ok((floors, report))
 }
 
+/// Each resource's weight in the score: one over the square of its scale,
+/// its highest limit on a day it has demand, or, with no limit on any of
+/// them, its highest daily demand (item 3). A zero scale isn't scored.
+pub(super) fn weights(profile: &Profile, pool: &mut Pool<'_>) -> BTreeMap<ResourceId, f64> {
+    let mut scales: BTreeMap<ResourceId, (Option<f64>, f64)> = BTreeMap::new();
+    for (resource, day, units) in profile.days() {
+        if units.abs() <= NONE {
+            continue;
+        }
+        let scale = scales.entry(resource).or_insert((None, 0.0));
+        if let Some(limit) = pool.limit(resource, day) {
+            scale.0 = Some(scale.0.map_or(limit, |most: f64| most.max(limit)));
+        }
+        scale.1 = scale.1.max(rounded(units));
+    }
+    scales
+        .into_iter()
+        .filter_map(|(resource, (limit, most))| {
+            let scale = rounded(limit.unwrap_or(most));
+            (scale > 0.0).then_some((resource, 1.0 / (scale * scale)))
+        })
+        .collect()
+}
+
+/// The score of `profile` with `weights`: each resource's daily demand,
+/// rounded, squared and weighted, summed (item 3).
+pub(super) fn score(profile: &Profile, weights: &BTreeMap<ResourceId, f64>) -> f64 {
+    profile
+        .days()
+        .filter_map(|(resource, _, units)| {
+            weights.get(&resource).map(|w| w * rounded(units).powi(2))
+        })
+        .sum()
+}
+
+/// Whether placing again left demand less even than `before`, by `before`'s
+/// weights (item 9).
+pub(super) fn less_even(before: &Profile, after: &Profile, pool: &mut Pool<'_>) -> bool {
+    let weights = weights(before, pool);
+    let start = score(before, &weights);
+    score(after, &weights) > start + TIE * start
+}
+
 /// The model of `placed`: the current dates, the demand, the weights and the
 /// starting score (item 3), and what bounds each move (item 5).
 fn model(
@@ -141,33 +184,8 @@ fn model(
                 .collect()
         })
         .collect();
-    // Each resource's scale: its highest limit on a day it has demand, or,
-    // with no limit on any of them, its highest daily demand.
-    let mut scales: BTreeMap<ResourceId, (Option<f64>, f64)> = BTreeMap::new();
-    for (resource, day, units) in placed.profile.days() {
-        if units.abs() <= NONE {
-            continue;
-        }
-        let scale = scales.entry(resource).or_insert((None, 0.0));
-        if let Some(limit) = pool.limit(resource, day) {
-            scale.0 = Some(scale.0.map_or(limit, |most: f64| most.max(limit)));
-        }
-        scale.1 = scale.1.max(rounded(units));
-    }
-    let weights: BTreeMap<ResourceId, f64> = scales
-        .into_iter()
-        .filter_map(|(resource, (limit, most))| {
-            let scale = rounded(limit.unwrap_or(most));
-            (scale > 0.0).then_some((resource, 1.0 / (scale * scale)))
-        })
-        .collect();
-    let start_score = placed
-        .profile
-        .days()
-        .filter_map(|(resource, _, units)| {
-            weights.get(&resource).map(|w| w * rounded(units).powi(2))
-        })
-        .sum();
+    let weights = weights(&placed.profile, pool);
+    let start_score = score(&placed.profile, &weights);
     let mut anchors = Vec::with_capacity(units.len());
     for unit in units.iter() {
         anchors.push(unit.ctx.project_anchor()?);
@@ -283,7 +301,7 @@ fn visit(
     // The resource whose part dropped most, the lowest ID on a tie.
     let mut resource = None;
     for (&r, &part) in &parts {
-        if resource.is_none_or(|(_, most)| part < most) {
+        if resource.is_none_or(|(_, most): (ResourceId, f64)| part < most - tie) {
             resource = Some((r, part));
         }
     }

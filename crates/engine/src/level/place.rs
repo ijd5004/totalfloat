@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{Context, Dates, Shape, adjust, spans_impl};
 use crate::level::capacity::{
     Pool, Profile, Use, calendar_ids, demand, leveling_calendar, resource_calendars_of, rounded,
-    shifts_on, uses_of,
+    shifts_on, uses_of, within,
 };
 use crate::level::search::Mover;
 use crate::level::{CalendarWarning, Held, LevelingReport, Overload, OverloadUse, Smoothing};
@@ -356,8 +356,8 @@ pub(in crate::cpm) fn level(units: &mut [Unit<'_, '_>]) -> Result<(), EngineErro
 
 /// Places every activity (items 5 to 15), and under smoothed leveling
 /// smooths the result and places again from the smoothed starts, keeping
-/// the time-limited result when that moves a project's finish
-/// (`docs/rules/TF-045-resource-smoothing.md`, items 1, 8 and 9).
+/// the time-limited result when placing again breaks what smoothing
+/// promises (`docs/rules/TF-045-resource-smoothing.md`, items 1, 8 and 9).
 fn place_all<'a>(
     units: &mut [Unit<'_, 'a>],
     setups: &[Vec<Setup<'a>>],
@@ -375,32 +375,7 @@ fn place_all<'a>(
         return Ok((placed, Some(report)));
     }
     let again = place(units, setups, pool, &floors)?;
-    let finishes = |placed: &Placed| -> Vec<Option<DateTime>> {
-        placed
-            .leveled
-            .iter()
-            .zip(setups)
-            .map(|(dates, setups)| {
-                dates
-                    .iter()
-                    .zip(setups)
-                    .filter(|(_, setup)| setup.kind != Kind::Span)
-                    .filter_map(|(d, _)| d.as_ref().map(|d| d.finish))
-                    .max()
-            })
-            .collect()
-    };
-    let held = finishes(&again)
-        .iter()
-        .zip(finishes(&placed))
-        .all(|(again, before)| *again <= before)
-        && again
-            .over
-            .iter()
-            .flatten()
-            .zip(placed.over.iter().flatten())
-            .all(|(&again, &before)| !again || before);
-    if held {
+    if holds(units, (&placed, &again), pool)? {
         return Ok((again, Some(report)));
     }
     // The time-limited dates stand. Placing them again gives their causes
@@ -408,6 +383,55 @@ fn place_all<'a>(
     // dates (item 9).
     report.dropped = true;
     Ok((place(units, setups, pool, &Floors::new())?, Some(report)))
+}
+
+/// Whether placing again from the smoothed starts keeps what smoothing
+/// promises (`docs/rules/TF-045-resource-smoothing.md`, item 9): no
+/// project's finish later, span activities included; no resource over its
+/// limit on a day it wasn't; work placed over a limit where it was; and
+/// demand no less even than time-limited placement left it.
+fn holds(
+    units: &[Unit<'_, '_>],
+    (before, again): (&Placed, &Placed),
+    pool: &mut Pool<'_>,
+) -> Result<bool, EngineError> {
+    let (was, is) = (finishes(units, before)?, finishes(units, again)?);
+    if is.iter().zip(&was).any(|(is, was)| is > was) {
+        return Ok(false);
+    }
+    let over = |placed: &Placed, pool: &mut Pool<'_>| -> BTreeSet<(ResourceId, Date)> {
+        placed
+            .profile
+            .days()
+            .filter(|&(resource, day, units)| !within(units, 0.0, pool.limit(resource, day)))
+            .map(|(resource, day, _)| (resource, day))
+            .collect()
+    };
+    if !over(again, pool).is_subset(&over(before, pool)) {
+        return Ok(false);
+    }
+    let start =
+        |placed: &Placed, u: usize, i: usize| placed.leveled[u][i].as_ref().map(|d| d.start);
+    for (u, flags) in before.over.iter().enumerate() {
+        for (i, _) in flags.iter().enumerate().filter(|(_, over)| **over) {
+            if start(again, u, i) != start(before, u, i) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(!smooth::less_even(&before.profile, &again.profile, pool))
+}
+
+/// Each unit's latest leveled finish, with its spans measured over the
+/// leveled dates.
+fn finishes(units: &[Unit<'_, '_>], placed: &Placed) -> Result<Vec<Option<DateTime>>, EngineError> {
+    let mut all = Vec::with_capacity(units.len());
+    for (u, unit) in units.iter().enumerate() {
+        let mut leveled = placed.leveled[u].clone();
+        unit.ctx.measure_leveled_spans(&mut leveled, unit.plain)?;
+        all.push(leveled.iter().flatten().map(|d| d.finish).max());
+    }
+    Ok(all)
 }
 
 /// The smoothed start of each activity smoothing moved, by unit and graph

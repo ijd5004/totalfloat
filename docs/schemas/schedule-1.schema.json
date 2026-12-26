@@ -486,7 +486,7 @@
           "type": "boolean"
         },
         "dropped": {
-          "description": "Placing work again from the smoothed starts moved a project's\nfinish, so the time-limited dates stand.",
+          "description": "Placing work again from the smoothed starts broke one of smoothing's\nguarantees (TF-045, item 9), so the time-limited dates stand.",
           "type": "boolean"
         },
         "moved": {

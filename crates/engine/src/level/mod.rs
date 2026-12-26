@@ -32,8 +32,8 @@ pub struct Smoothing {
     pub moved: usize,
     /// The sweeps stopped at the cap of 100 with moves still to make.
     pub capped: bool,
-    /// Placement from the smoothed starts moved a project's finish, so the
-    /// time-limited dates stand.
+    /// Placing work again from the smoothed starts broke one of smoothing's
+    /// guarantees (TF-045, item 9), so the time-limited dates stand.
     pub dropped: bool,
 }
 

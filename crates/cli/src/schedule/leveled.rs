@@ -135,8 +135,8 @@ pub struct SmoothingEntry {
     moved: usize,
     /// The sweeps stopped at the cap of 100 with moves still to make.
     capped: bool,
-    /// Placing work again from the smoothed starts moved a project's
-    /// finish, so the time-limited dates stand.
+    /// Placing work again from the smoothed starts broke one of smoothing's
+    /// guarantees (TF-045, item 9), so the time-limited dates stand.
     dropped: bool,
 }
 
@@ -682,7 +682,7 @@ pub fn human(lines: &mut Vec<String>, leveling: &str, leveled: &Leveled) {
     path_lines(lines, leveled);
     if let Some(s) = &leveled.smoothing {
         let ended = if s.dropped {
-            "; dropped, since placing work again moved a finish, so the time-limited dates stand"
+            "; dropped, since placing work again broke one of its guarantees, so the time-limited dates stand"
         } else if s.capped {
             "; stopped at 100 sweeps"
         } else {

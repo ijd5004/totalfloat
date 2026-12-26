@@ -90,6 +90,55 @@ fn a_peak_is_evened_out_with_the_finish_held() {
     );
 }
 
+/// TF-045, item 9: placing again must leave demand at least as even. The
+/// crew does 8 hours a day. Work in progress takes 4 on Monday, and Y,
+/// with no float, takes 2 on Wednesday. Time-limited placement gives the
+/// two movable tasks Monday and Tuesday: demand 8, 4, 2. The sweeps move
+/// one to Wednesday (4, 4, 6), but placing again then puts the other on
+/// Monday (8, 0, 6), which is less even, so smoothing is dropped.
+#[test]
+fn smoothing_is_dropped_when_placing_again_is_less_even() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(1.0));
+    uses(&mut s, 1, 8, 1, 4.0);
+    let a = s.activities.get_mut(&ActivityId(1)).unwrap();
+    a.status = ActivityStatus::InProgress;
+    a.actual_start = Some(at("2026-01-02 08:00"));
+    uses(&mut s, 2, 8, 1, 4.0);
+    uses(&mut s, 3, 8, 1, 4.0);
+    task(&mut s, 4, 16);
+    uses(&mut s, 5, 8, 1, 2.0);
+    link(&mut s, 1, 4, 5, RelationshipType::FinishToStart, 0);
+    let time_limited = level_by(&s, Leveling::TimeLimited).unwrap();
+    let r = smoothed(&s);
+    for id in 1..=5 {
+        assert_eq!(leveled(&r, id), leveled(&time_limited, id), "activity {id}");
+    }
+    assert!(report(&r).dropped);
+}
+
+/// TF-045, item 9: a finish counts span activities. In the peak case, a
+/// level of effort started by activity 2 runs to the end of the work it
+/// spans, so moving activity 2 later would move that finish too, and
+/// smoothing is dropped.
+#[test]
+fn a_span_finish_counts_for_the_finish_held() {
+    let mut s = project();
+    resource(&mut s, 1, Some(FIVE_DAY), Some(2.0));
+    uses(&mut s, 1, 8, 1, 8.0);
+    uses(&mut s, 2, 8, 1, 8.0);
+    task(&mut s, 3, 24);
+    task(&mut s, 4, 16).activity_type = totalfloat_model::ActivityType::LevelOfEffort;
+    link(&mut s, 1, 2, 4, RelationshipType::StartToStart, 0);
+    let time_limited = level_by(&s, Leveling::TimeLimited).unwrap();
+    let r = smoothed(&s);
+    let finish = |r: &ScheduleResult| r.project.leveled_finish;
+    assert!(finish(&r) <= finish(&time_limited));
+    if report(&r).dropped {
+        assert_eq!(leveled(&r, 2), leveled(&time_limited, 2));
+    }
+}
+
 /// TF-045, item 5.1: work in progress holds resource 2 on Monday, and the
 /// other activity on Monday would even resource 2 out on Tuesday, but
 /// resource 1's limit drops on Tuesday below what it needs, so it stays.
