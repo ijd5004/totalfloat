@@ -22,6 +22,7 @@ pub(super) fn collect(
     project(replay, from, to);
     external_links(replay, from, to);
     resources(&mut replay.omitted, &replay.schedule, to);
+    dictionaries(&mut replay.omitted, &replay.schedule, to);
     for a in to.activities.values() {
         let old = activities.get(&a.id).and_then(|id| from.activity(*id));
         activity(replay, old, a);
@@ -247,6 +248,100 @@ fn resources(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedule)
         |_, row| row.label.clone(),
         |row| row.source = None,
     );
+}
+
+/// The file's other dictionaries, which no edit in the document changes.
+/// Names that repeat, such as a topic for activities and one for WBS nodes,
+/// or a cost account's short name under two parents, carry the row's ID.
+fn dictionaries(omitted: &mut BTreeSet<NotCarried>, from: &Schedule, to: &Schedule) {
+    rows(
+        omitted,
+        "obs",
+        (&from.obs, &to.obs),
+        unique((&from.obs, &to.obs), |row| row.name.clone()),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "project_code_type",
+        (&from.project_code_types, &to.project_code_types),
+        unique((&from.project_code_types, &to.project_code_types), |row| {
+            row.name.clone()
+        }),
+        |row| row.source = None,
+    );
+    // A value is named by its type in the schedule that holds it.
+    let value_name = |row: &totalfloat_model::ProjectCode| {
+        let held = if to.project_codes.contains_key(&row.id) {
+            to
+        } else {
+            from
+        };
+        let kind = held
+            .project_code_types
+            .get(&row.code_type)
+            .map_or_else(|| row.code_type.get().to_string(), |t| t.name.clone());
+        format!("{kind}={}", row.value)
+    };
+    rows(
+        omitted,
+        "project_code_value",
+        (&from.project_codes, &to.project_codes),
+        unique((&from.project_codes, &to.project_codes), value_name),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "cost_account",
+        (&from.cost_accounts, &to.cost_accounts),
+        unique((&from.cost_accounts, &to.cost_accounts), |row| {
+            row.short_name.clone()
+        }),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "expense_category",
+        (&from.expense_categories, &to.expense_categories),
+        unique((&from.expense_categories, &to.expense_categories), |row| {
+            row.name.clone()
+        }),
+        |row| row.source = None,
+    );
+    rows(
+        omitted,
+        "notebook_topic",
+        (&from.notebook_topics, &to.notebook_topics),
+        unique((&from.notebook_topics, &to.notebook_topics), |row| {
+            row.name.clone()
+        }),
+        |row| row.source = None,
+    );
+}
+
+/// Names each row by `name`, with ` (ID)` after a name that two rows of
+/// either schedule share.
+fn unique<K: Ord + std::fmt::Display, V>(
+    (from, to): (&BTreeMap<K, V>, &BTreeMap<K, V>),
+    name: impl Fn(&V) -> String,
+) -> impl Fn(&K, &V) -> String {
+    let mut names: BTreeMap<String, BTreeSet<&K>> = BTreeMap::new();
+    for (key, row) in from.iter().chain(to) {
+        names.entry(name(row)).or_default().insert(key);
+    }
+    let shared: BTreeSet<String> = names
+        .into_iter()
+        .filter(|(_, keys)| keys.len() > 1)
+        .map(|(name, _)| name)
+        .collect();
+    move |key: &K, row: &V| {
+        let label = name(row);
+        if shared.contains(&label) {
+            format!("{label} ({key})")
+        } else {
+            label
+        }
+    }
 }
 
 fn rows<K: Ord, V: Clone + PartialEq>(
