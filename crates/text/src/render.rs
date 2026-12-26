@@ -7,7 +7,7 @@ use totalfloat_edit::{day_length, even_day, lag_day_length};
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Assignment, Calendar, CalendarId,
     ConstraintType, DurationType, Minutes, PercentCompleteType, Relationship, RelationshipType,
-    ResourceType, RoleId, Schedule, ScheduleOptions, WbsId, Weekday,
+    ResourceId, ResourceType, RoleId, Schedule, ScheduleOptions, WbsId, Weekday,
 };
 
 use crate::parse::DAYS;
@@ -77,6 +77,11 @@ struct Context<'a> {
     calendar_of: BTreeMap<CalendarId, String>,
     /// The project's calendar, as written.
     default: Option<String>,
+    /// The resource written for each resource: itself, or the first that
+    /// shares its short name ([`firsts`]).
+    resource_of: BTreeMap<ResourceId, ResourceId>,
+    /// The role written for each role, likewise.
+    role_of: BTreeMap<RoleId, RoleId>,
     links_into: BTreeMap<ActivityId, Vec<&'a Relationship>>,
     assigned: BTreeMap<ActivityId, Vec<&'a Assignment>>,
     expenses: BTreeMap<ActivityId, Vec<&'a totalfloat_model::Expense>>,
@@ -93,6 +98,18 @@ impl<'a> Context<'a> {
             .project
             .default_calendar
             .and_then(|id| calendar_of.get(&id).cloned());
+        let resource_of = firsts(
+            schedule
+                .resources
+                .values()
+                .map(|r| (r.id, r.short_name.as_str())),
+        );
+        let role_of = firsts(
+            schedule
+                .roles
+                .values()
+                .map(|r| (r.id, r.short_name.as_str())),
+        );
         let mut links_into: BTreeMap<ActivityId, Vec<&Relationship>> = BTreeMap::new();
         for link in schedule.relationships.values() {
             links_into.entry(link.successor).or_default().push(link);
@@ -112,6 +129,8 @@ impl<'a> Context<'a> {
             schedule,
             calendar_of,
             default,
+            resource_of,
+            role_of,
             links_into,
             assigned,
             expenses,
@@ -171,7 +190,7 @@ pub fn render(schedule: &Schedule) -> Rendered {
     items.extend(field_items(schedule, &mut notes));
     let context = Context::new(schedule, &calendars);
     items.extend(resource_items(&context, &mut notes));
-    items.extend(role_items(schedule, &mut notes));
+    items.extend(role_items(&context, &mut notes));
     let (written, homes) = wbs_nodes(schedule, &mut notes);
     let mut by_node: BTreeMap<Option<WbsId>, Vec<&Activity>> = BTreeMap::new();
     for activity in schedule.activities.values() {
@@ -380,8 +399,31 @@ fn code_types(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
 
 /// Every role, by short name, each under its parent once the parent is
 /// written, so a parent is always defined above the roles under it.
-fn role_items(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
-    let mut roles: Vec<_> = schedule.roles.values().collect();
+/// For each of `named`, in id order, the first with its short name, ignoring
+/// case: the one the text writes, and the one `edit --apply` matches. The
+/// text matches resources and roles by short name, so it can hold only one.
+fn firsts<'n, I: Ord + Copy>(named: impl Iterator<Item = (I, &'n str)>) -> BTreeMap<I, I> {
+    let mut first: BTreeMap<String, I> = BTreeMap::new();
+    named
+        .map(|(id, name)| (id, *first.entry(name.to_lowercase()).or_insert(id)))
+        .collect()
+}
+
+fn role_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
+    let schedule = context.schedule;
+    let kept = |id: RoleId| context.role_of.get(&id).copied();
+    let mut roles: Vec<_> = Vec::new();
+    for role in schedule.roles.values() {
+        if kept(role.id) == Some(role.id) {
+            roles.push(role);
+        } else {
+            notes.add(
+                "role-short-name-repeated",
+                "roles that share a short name with another; the text writes the first, and names it in their place",
+                &role.short_name,
+            );
+        }
+    }
     roles.sort_by(|a, b| (&a.short_name, a.id).cmp(&(&b.short_name, b.id)));
     let mut written: BTreeSet<RoleId> = BTreeSet::new();
     let mut items = Vec::new();
@@ -391,10 +433,7 @@ fn role_items(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
         let ready: Vec<_> = roles
             .iter()
             .filter(|r| !written.contains(&r.id))
-            .filter(|r| {
-                r.parent
-                    .is_none_or(|p| written.contains(&p) || !schedule.roles.contains_key(&p))
-            })
+            .filter(|r| r.parent.and_then(kept).is_none_or(|p| written.contains(&p)))
             .copied()
             .collect();
         let pass: Vec<_> = if ready.is_empty() {
@@ -418,6 +457,7 @@ fn role_items(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
             });
             if let Some(parent) = role
                 .parent
+                .and_then(kept)
                 .filter(|p| written.contains(p) && *p != role.id)
                 .and_then(|p| schedule.roles.get(&p))
             {
@@ -438,7 +478,18 @@ fn role_items(schedule: &Schedule, notes: &mut Notes) -> Vec<Item> {
 
 /// Every resource, by short name.
 fn resource_items(context: &Context<'_>, notes: &mut Notes) -> Vec<Item> {
-    let mut resources: Vec<_> = context.schedule.resources.values().collect();
+    let mut resources: Vec<_> = Vec::new();
+    for resource in context.schedule.resources.values() {
+        if context.resource_of.get(&resource.id) == Some(&resource.id) {
+            resources.push(resource);
+        } else {
+            notes.add(
+                "resource-short-name-repeated",
+                "resources that share a short name with another; the text writes the first, and assigns it in their place",
+                &resource.short_name,
+            );
+        }
+    }
     resources.sort_by(|a, b| (&a.short_name, a.id).cmp(&(&b.short_name, b.id)));
     resources
         .into_iter()
@@ -829,32 +880,43 @@ fn codes(schedule: &Schedule, activity: &Activity) -> Vec<Detail<ActivityDetail>
         .collect()
 }
 
+/// The resources on an activity, by short name. A resource on it twice, or
+/// two that the text writes as one ([`firsts`]), is one line, with the units
+/// of both, as the text can assign a resource only once.
 fn resources(
     context: &Context<'_>,
     activity: &Activity,
     notes: &mut Notes,
 ) -> Vec<Detail<ActivityDetail>> {
-    let mut on: Vec<(String, Option<f64>)> = context
-        .assigned
-        .get(&activity.id)
-        .into_iter()
-        .flatten()
-        .filter_map(|a| {
-            Some((
-                context
-                    .schedule
-                    .resources
-                    .get(&a.resource?)?
-                    .short_name
-                    .clone(),
-                a.amounts.budgeted_units,
-            ))
-        })
-        .collect();
-    on.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut on: BTreeMap<String, Option<f64>> = BTreeMap::new();
+    for a in context.assigned.get(&activity.id).into_iter().flatten() {
+        let Some(resource) = a
+            .resource
+            .and_then(|r| context.resource_of.get(&r))
+            .and_then(|r| context.schedule.resources.get(r))
+        else {
+            continue;
+        };
+        let units = a
+            .amounts
+            .budgeted_units
+            .filter(|u| u.is_finite() && *u >= 0.0);
+        match on.entry(resource.short_name.clone()) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(units);
+            }
+            std::collections::btree_map::Entry::Occupied(mut slot) => {
+                notes.add(
+                    "repeated-resources",
+                    "a resource on an activity more than once, counting resources that share a short name; the text gives it once, with the units of each",
+                    &activity.code,
+                );
+                slot.insert(add_units(*slot.get(), units));
+            }
+        }
+    }
     on.into_iter()
         .map(|(resource, units)| {
-            let units = units.filter(|u| u.is_finite() && *u >= 0.0);
             if units.is_none() {
                 notes.add(
                     "assignment-units",
@@ -871,8 +933,8 @@ fn resources(
 }
 
 /// The roles on an activity with no resource, by short name. A role on it
-/// twice with no resource is one line, with the units of both, as the text
-/// can assign a role only once.
+/// twice with no resource, or two that the text writes as one, is one line,
+/// with the units of both, as the text can assign a role only once.
 fn roles(
     context: &Context<'_>,
     activity: &Activity,
@@ -886,7 +948,11 @@ fn roles(
         .flatten()
         .filter(|a| a.resource.is_none())
     {
-        let Some(role) = a.role.and_then(|r| context.schedule.roles.get(&r)) else {
+        let Some(role) = a
+            .role
+            .and_then(|r| context.role_of.get(&r))
+            .and_then(|r| context.schedule.roles.get(r))
+        else {
             continue;
         };
         match on.entry(role.short_name.clone()) {
@@ -899,11 +965,7 @@ fn roles(
                     "a role on an activity more than once with no resource; the text gives it once, with the units of each",
                     &activity.code,
                 );
-                let both = match (*slot.get(), a.amounts.budgeted_units) {
-                    (None, None) => None,
-                    (one, other) => Some(one.unwrap_or(0.0) + other.unwrap_or(0.0)),
-                };
-                slot.insert(both);
+                slot.insert(add_units(*slot.get(), a.amounts.budgeted_units));
             }
         }
     }
@@ -915,6 +977,14 @@ fn roles(
             })
         })
         .collect()
+}
+
+/// Two assignments' units as one line's: none if neither has any.
+fn add_units(one: Option<f64>, other: Option<f64>) -> Option<f64> {
+    match (one, other) {
+        (None, None) => None,
+        (one, other) => Some(one.unwrap_or(0.0) + other.unwrap_or(0.0)),
+    }
 }
 
 /// The activity's expenses, by item. Actual cost is written when there is
