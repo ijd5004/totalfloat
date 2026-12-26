@@ -505,6 +505,8 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             "check the path and that the file is readable",
         )
     })?;
+    // Some Windows tools save UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let not_edits = |error: serde_json::Error| {
         CliError::new(
             "invalid-edit",
@@ -513,12 +515,12 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
         )
     };
     if text.trim_start().starts_with('[') {
-        let edits = serde_json::from_str(&text).map_err(not_edits)?;
+        let edits = serde_json::from_str(text).map_err(not_edits)?;
         return Ok(Commands::new(edits, CommandOptions::default()));
     }
     // The schema is checked first, so a later version isn't misread as a
     // broken one.
-    let schema = serde_json::from_str::<Value>(&text)
+    let schema = serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|doc| doc.get("schema")?.as_str().map(str::to_owned));
     if let Some(schema) = schema
@@ -533,7 +535,7 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             ),
         ));
     }
-    serde_json::from_str(&text).map_err(|error| {
+    serde_json::from_str(text).map_err(|error| {
         CliError::new(
             "invalid-edit",
             format!("{} isn't a command document: {error}", path.display()),
