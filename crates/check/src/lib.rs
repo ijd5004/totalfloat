@@ -753,8 +753,8 @@ impl Facts<'_> {
                 "the baseline forecast no activity to finish between its data date and the file's",
             );
         }
-        let finished = |a: &&Activity| is_finished(a) && a.actual_finish.is_none_or(|f| f <= to);
-        let met = forecast.iter().filter(finished).count();
+        let finished = |a: &Activity| is_finished(a) && a.actual_finish.is_none_or(|f| f <= to);
+        let met = forecast.iter().filter(|a| finished(a)).count();
         #[allow(
             clippy::cast_precision_loss,
             reason = "counts of activities are far below 2^52"
