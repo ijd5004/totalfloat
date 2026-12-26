@@ -456,3 +456,39 @@ fn a_removed_dictionary_row_is_named_too() {
         report.not_carried
     );
 }
+
+#[test]
+fn rows_that_share_a_name_are_named_apart() {
+    let mut before = fixture();
+    for (id, for_activities) in [(900, true), (901, false)] {
+        before.notebook_topics.insert(
+            totalfloat_model::NotebookTopicId(id),
+            totalfloat_model::NotebookTopic {
+                id: totalfloat_model::NotebookTopicId(id),
+                name: "Scope".to_owned(),
+                sequence: 1,
+                for_eps: false,
+                for_projects: false,
+                for_wbs: !for_activities,
+                for_activities,
+                source: None,
+            },
+        );
+    }
+    let mut after = before.clone();
+    for id in [900, 901] {
+        let topic = after
+            .notebook_topics
+            .get_mut(&totalfloat_model::NotebookTopicId(id))
+            .unwrap();
+        topic.sequence = 2;
+    }
+    let report = between(&before, &after);
+    let topics: Vec<_> = report
+        .not_carried
+        .iter()
+        .filter(|item| item.kind == "notebook_topic")
+        .map(|item| item.name.as_str())
+        .collect();
+    assert_eq!(topics, ["Scope (900)", "Scope (901)"]);
+}
