@@ -123,3 +123,44 @@ fn with_no_currency_usd_is_written_with_a_note() {
     assert!(xml.contains("<CurrencyCode>USD</CurrencyCode>"), "{xml}");
     assert_eq!(notes, 1);
 }
+
+/// TF-003, item 7: an MS Project XML file with costs and no currency is
+/// imported with a note that its costs are taken as US dollars, and the XER
+/// file it writes names `USD`, which exports with no second note.
+#[test]
+fn importing_costs_with_no_currency_says_they_are_taken_as_us_dollars() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.xml");
+    exported(&usage_in(dir.path(), "EUR"), &source);
+    let text = std::fs::read_to_string(&source).unwrap();
+    let bare = text.replacen("<CurrencyCode>EUR</CurrencyCode>", "", 1);
+    assert_ne!(text, bare);
+    std::fs::write(&source, bare).unwrap();
+    let saved = dir.path().join("saved.xer");
+    let report: Value = serde_json::from_str(&ok(&[
+        "import",
+        source.to_str().unwrap(),
+        "-o",
+        saved.to_str().unwrap(),
+        "--json",
+    ]))
+    .unwrap();
+    let notes: Vec<&Value> = report["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "currency")
+        .collect();
+    assert_eq!(notes.len(), 1, "{report}");
+    let written = std::fs::read_to_string(&saved).unwrap();
+    assert!(
+        written.lines().next().unwrap().ends_with("\tUSD"),
+        "{written}"
+    );
+    let (again, notes) = exported(&saved, &dir.path().join("again.xml"));
+    assert!(
+        again.contains("<CurrencyCode>USD</CurrencyCode>"),
+        "{again}"
+    );
+    assert_eq!(notes, 0);
+}

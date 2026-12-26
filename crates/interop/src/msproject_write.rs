@@ -737,14 +737,7 @@ pub fn write(schedule: &m::Schedule) -> Exported {
             .as_ref()
             .map_or("USD", m::CurrencyCode::as_str),
     );
-    if project.currency.is_none()
-        && schedule.assignments.values().any(|a| {
-            let a = &a.amounts;
-            [a.budgeted_cost, a.actual_cost, a.remaining_cost]
-                .iter()
-                .any(|c| c.is_some_and(|c| c != 0.0))
-        })
-    {
+    if project.currency.is_none() && priced(schedule) {
         notes.add(
             "currency",
             "costs are written as US dollars, since the file needs a currency and the schedule doesn't name one",
@@ -782,6 +775,16 @@ pub fn write(schedule: &m::Schedule) -> Exported {
         text: out.text,
         notes: notes.finish(),
     }
+}
+
+/// Whether any assignment has a cost other than zero.
+pub(crate) fn priced(schedule: &m::Schedule) -> bool {
+    schedule.assignments.values().any(|a| {
+        let a = &a.amounts;
+        [a.budgeted_cost, a.actual_cost, a.remaining_cost]
+            .iter()
+            .any(|c| c.is_some_and(|c| c != 0.0))
+    })
 }
 
 #[cfg(test)]

@@ -77,12 +77,6 @@ impl CurrencyCode {
     }
 }
 
-impl std::fmt::Display for CurrencyCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 impl Project {
     /// A project with the given IDs and every other field empty or default.
     #[must_use]
@@ -232,7 +226,7 @@ mod tests {
     #[test]
     fn a_currency_code_is_three_letters() {
         assert_eq!(CurrencyCode::parse("EUR").unwrap().as_str(), "EUR");
-        assert_eq!(CurrencyCode::parse(" gbp ").unwrap().to_string(), "GBP");
+        assert_eq!(CurrencyCode::parse(" gbp ").unwrap().as_str(), "GBP");
         for text in ["", "EP", "US$", "EURO", "U.K.", "12A", "ÉUR"] {
             assert_eq!(CurrencyCode::parse(text), None, "{text:?}");
         }
