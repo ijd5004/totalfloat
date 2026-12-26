@@ -6592,6 +6592,69 @@ fn trend_renders_text_markdown_and_csv() {
     assert_eq!(csv.lines().count(), 3);
 }
 
+/// A `--milestone` Activity ID that no point holds as a milestone gets a
+/// warning that says why: no activity has it, or it isn't a milestone. One
+/// some points hold and others don't gets none (#278).
+#[test]
+fn trend_warns_of_a_milestone_no_point_holds() {
+    let args = [
+        "trend",
+        FS_LINK,
+        FS_LINK,
+        "--milestone",
+        "ZZ",
+        "--milestone",
+        "A1",
+        "--json",
+    ];
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&args)).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        warnings.contains(&"--milestone ZZ: no point has an activity ZZ".into()),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(
+            &"--milestone A1: A1 isn't a milestone at any point; it is a task activity".into()
+        ),
+        "{warnings:?}"
+    );
+    // The readings themselves are as they were.
+    let point = &report["projects"][0]["points"][0];
+    assert_eq!(point["milestones"][0]["code"], "ZZ");
+    assert_eq!(point["milestones"][0]["date"], serde_json::Value::Null);
+    let text = trend_success(&args[..args.len() - 1]);
+    assert!(
+        text.contains("Warning: --milestone ZZ: no point has an activity ZZ"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Warning: --milestone A1: A1 isn't a milestone"),
+        "{text}"
+    );
+
+    // M1 is in the first file and not in the plain fixture.
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let first = files[0].to_str().unwrap();
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&[
+        "trend",
+        first,
+        FS_LINK,
+        "--milestone",
+        "M1",
+        "--json",
+    ]))
+    .unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("--milestone M1")),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn trend_html_charts_the_stored_series_and_stops_at_achievement() {
     let dir = tempfile::tempdir().unwrap();
