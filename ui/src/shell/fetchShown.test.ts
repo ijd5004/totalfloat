@@ -93,15 +93,12 @@ describe("fetchShown", () => {
     expect(asked).toContain("/api/1/rows?view=2&level=resource_limited");
   });
 
-  it("gives up after three loads the view moved under", async () => {
-    let n = 0;
-    const { api, summaries } = server(["1", "2", "3", "4"], (at, query) =>
-      at === "/api/1/summary" ? { body: BODIES[at], view: String(++n) } : query.get("view") !== null ? MOVED : null,
-    );
+  it("reads whatever is shown after three loads the view moved under", async () => {
+    // Every read naming a view finds the server has moved on.
+    const { api, asked, summaries } = server(["1"], (_, query) => (query.get("view") !== null ? MOVED : null));
     const shown = await fetchShown(api);
-    expect(shown).toBeInstanceOf(ApiError);
-    if (!(shown instanceof ApiError)) return;
-    expect(shown.code).toBe("view-moved");
-    expect(summaries()).toBe(3);
+    expect(shown).not.toBeInstanceOf(ApiError);
+    expect(summaries()).toBe(4);
+    expect(asked.slice(-4).sort()).toEqual(["/api/1/fields", "/api/1/links", "/api/1/rows", "/api/1/wbs"]);
   });
 });

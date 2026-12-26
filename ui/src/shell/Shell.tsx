@@ -146,7 +146,11 @@ const VIEWS: { id: Page; command: string; label: string; name: string; keys: str
   { id: "history", command: "view.history", label: "History", name: "History: changes, branches and baselines", keys: ["alt+h"] },
 ];
 
-/** How many times a load starts again when the view moves during it. */
+/**
+ * How many loads read from one view when the view moves during each. The
+ * next reads whatever is shown, as the live feed announces any view after
+ * it and so has the page load again.
+ */
 const VIEW_TRIES = 3;
 
 /** Everything the shell shows, or why it couldn't be fetched. */
@@ -154,9 +158,9 @@ export async function fetchShown(api: Api, level: Leveling = "off"): Promise<Sho
   try {
     for (let tries = 1; ; tries++) {
       try {
-        return await fetchView(api, level);
+        return await fetchView(api, level, tries <= VIEW_TRIES);
       } catch (error) {
-        if (!viewMoved(error) || tries >= VIEW_TRIES) throw error;
+        if (!viewMoved(error) || tries > VIEW_TRIES) throw error;
       }
     }
   } catch (error) {
@@ -168,13 +172,13 @@ export async function fetchShown(api: Api, level: Leveling = "off"): Promise<Sho
 
 /**
  * Everything the shell shows, all from the one view the summary came from:
- * the live feed's notice of its point is then skipped (`follow.ts`). Each
- * read names that view, and is refused with `view-moved` if the server shows
- * another by then.
+ * the live feed's notice of its point is then skipped (`follow.ts`). Unless
+ * `pinned` is false, each read names that view, and is refused with
+ * `view-moved` if the server shows another by then.
  */
-async function fetchView(api: Api, level: Leveling): Promise<Shown> {
+async function fetchView(api: Api, level: Leveling, pinned: boolean): Promise<Shown> {
   const { summary, view } = await api.summaryShown();
-  const of: At = view ? { view } : {};
+  const of: At = view && pinned ? { view } : {};
   // Left out if it can't be read, unless the view moved.
   const optional = <T,>(read: Promise<T>): Promise<T | null> =>
     read.catch((error: unknown) => {
