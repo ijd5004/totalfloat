@@ -75,7 +75,7 @@ The app needs a window at least 1,024 pixels wide; a 1,366-pixel laptop screen a
 The Gantt beside the grid draws a bar for each row the grid shows, and scrolls with it:
 
 - early dates as the bar, critical work as a red double line;
-- work done in grey, up to the data date;
+- work done as a thinner grey bar, up to the data date;
 - total float as a thin line to the late finish;
 - milestones as diamonds, open in the middle when critical;
 - WBS bands as summary bars.
@@ -132,7 +132,7 @@ The inspector's **Resources**, **Codes and fields** and **Notes** sections edit 
 
 Select an activity and press Alt+X, or choose **Explain** in the Menu. The inspector's **Why it starts** section shows how its early start was set, step by step back to the data date or a constraint, as `totalfloat explain` does, numbered as the green badges on the Gantt. Its switch changes to its finish, latest start, latest finish or float. Click a step to select that activity.
 
-**Menu > Network around selection** (Alt+N) opens it in the right column: the selected activity in the middle, its predecessors in columns to the left and its successors to the right, one to three levels each way (**Levels each way**), each column in order of early start. Each box gives the Activity ID, name, dates and total float, with critical work in a double red outline. Each arrow gives the link's type and any lag, and the links that drive their successor's dates are in green and heavier, as in the Gantt. Click a box, or press Enter on it, to select that activity; the panel follows the selection.
+**Menu > Network around selection** (Alt+N) opens it in the right column: the selected activity in the middle, its predecessors in columns to the left and its successors to the right, one to three levels each way (**Levels each way**), each column in order of early start. Each box gives the Activity ID, name, dates and total float, with critical work in a double red outline. Each arrow gives the link's type and any lag, and the links that drive their successor's dates are in green and heavier. Click a box, or press Enter on it, to select that activity; the panel follows the selection.
 
 The **Network** view (Alt+Shift+W) shows every activity the grid shows. Activities are in columns by logic: one with no predecessor among them in the first column, and every other one a column after its furthest predecessor, so every link runs left to right. Each column is in order of early start. Links that skip columns run along the gaps between rows, so none crosses a box. The grid's filters and folded bands apply, and the selected activity is outlined. Click a box to select it in the grid. Up to 3,000 activities are drawn; above that, filter the grid or fold some bands, or open the network around one activity.
 

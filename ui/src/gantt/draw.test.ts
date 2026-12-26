@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { type LineMode, type Logic, type Picture, barOf, drawBody, linesOf } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody, linesOf } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -94,6 +94,13 @@ describe("a critical bar", () => {
     // The row's whole bar, and half of it while leveling is on.
     expect(linesOf(10, true)).toEqual([{ top: 0, height: 4 }, { top: 6, height: 4 }]);
     expect(linesOf(7, true)).toEqual([{ top: 0, height: 3 }, { top: 4, height: 3 }]);
+  });
+
+  it("is thinner for work done, centred on work left", () => {
+    // The row's whole bar, half of it while leveling is on, and the printed bar.
+    expect(doneIn(10)).toEqual({ top: 2, height: 6 });
+    expect(doneIn(7)).toEqual({ top: 1, height: 5 });
+    expect(doneIn(6)).toEqual({ top: 1, height: 4 });
   });
 });
 
@@ -308,6 +315,34 @@ describe("logic lines on the chart", () => {
     expect((o?.size ?? 0) - (o?.width ?? 0) / 2).toBeGreaterThanOrEqual((r?.size ?? 0) + (r?.width ?? 0) / 2);
   });
 
+  it("rings a milestone leveling didn't delay with a gap, and with none on the resource critical path", () => {
+    const magentaFills = (critical: boolean) => {
+      let style = "";
+      let fills = 0;
+      const ctx = new Proxy(recorder().ctx, {
+        set: (_target, key, value) => {
+          if (key === "fillStyle") style = value as string;
+          return true;
+        },
+        get: (target, key) => (key === "fill" ? () => void (fills += style === "magenta" ? 1 : 0) : target[key as keyof CanvasRenderingContext2D]),
+      });
+      const shown = picture(400, "none");
+      shown.rows = sample({
+        type: ["task", "finish-milestone", "task"],
+        leveling: "resource_limited",
+        leveled_start: [null, "2026-01-09 17:00", null],
+        leveled_finish: [null, "2026-01-09 17:00", null],
+        on_resource_critical_path: [false, critical, false],
+      } as never);
+      shown.times = timesOf(shown.rows);
+      shown.leveling = true;
+      drawBody(ctx, marked, shown);
+      return fills;
+    };
+    expect(magentaFills(true)).toBe(1);
+    expect(magentaFills(false)).toBe(0);
+  });
+
   it("shows a chain's step through a resource link on the link, not on a relationship between the same activities", () => {
     const { ctx, made, widths } = strokes();
     const shown = picture(400, "all");
@@ -376,7 +411,7 @@ describe("logic lines on the chart", () => {
       path: { ids: new Set([1, 3]), relationships: new Set(), edges: new Set(), numbers: new Map([[3, 1], [1, 2]]), focus: null },
     };
     drawBody(watched, colours, shown);
-    expect(alphas).toContain(0.28);
+    expect(alphas).toContain(0.75);
     expect(texts.filter((t) => t === "1" || t === "2").sort()).toEqual(["1", "2"]);
   });
 

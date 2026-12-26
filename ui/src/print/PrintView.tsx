@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Rows, Summary } from "../api";
 import { readable } from "../explain/narrate";
-import { PAPER_COLOURS, barOf, linesOf } from "../gantt/draw";
+import { PAPER_COLOURS, barOf, doneIn, linesOf } from "../gantt/draw";
 import { type Unit, labelOf, minutesOf, nextUnit, timesOf, unitStart } from "../gantt/time";
 import { COLUMN_BY_ID, type ColumnId } from "../grid/columns";
 import type { Band } from "../grid/model";
@@ -32,6 +32,8 @@ import { dateText } from "../dates";
 
 const FONT = 7;
 const COLOURS = PAPER_COLOURS;
+/** Where work done sits in a bar 6 tall. */
+const DONE = doneIn(6);
 
 /** A column printed: which, and its width on screen. */
 export interface PrintColumn {
@@ -457,7 +459,7 @@ export function PrintView({
                       linesOf(6, bar.critical).map((line) => (
                         <rect key={line.top} x={remaining[0]} y={y + 3 + line.top} width={Math.max(remaining[1] - remaining[0], 0.8)} height={line.height} fill={colour} />
                       ))}
-                    {actual && <rect x={actual[0]} y={y + 3} width={Math.max(actual[1] - actual[0], 0.8)} height={6} fill={COLOURS.actual} />}
+                    {actual && <rect x={actual[0]} y={y + 3 + DONE.top} width={Math.max(actual[1] - actual[0], 0.8)} height={DONE.height} fill={COLOURS.actual} />}
                     {bar.kind === "milestone" && at !== null && at >= ganttLeft && at <= ganttLeft + ganttWidth && (
                       <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z${bar.critical ? " m 0 2.4 l 1.6 1.6 l -1.6 1.6 l -1.6 -1.6 z" : ""}`} fill={colour} fillRule="evenodd" />
                     )}
@@ -482,7 +484,7 @@ export function PrintView({
               {[
                 { label: "Critical", colour: COLOURS.critical, kind: "double" },
                 { label: "Other work", colour: COLOURS.other, kind: "bar" },
-                { label: "Work done", colour: COLOURS.actual, kind: "bar" },
+                { label: "Work done", colour: COLOURS.actual, kind: "done" },
                 { label: "Milestone", colour: COLOURS.other, kind: "milestone" },
                 { label: "Total float", colour: COLOURS.float, kind: "line" },
                 { label: "Data date", colour: COLOURS.dataDate, kind: "dash" },
@@ -492,6 +494,7 @@ export function PrintView({
                     linesOf(6, item.kind === "double").map((line) => (
                       <rect key={line.top} x={0} y={-6 + line.top} width={12} height={line.height} fill={item.colour} />
                     ))}
+                  {item.kind === "done" && <rect x={0} y={-6 + DONE.top} width={12} height={DONE.height} fill={item.colour} />}
                   {item.kind === "milestone" && <path d="M 6 -8 l 4 4 l -4 4 l -4 -4 z" fill={item.colour} />}
                   {item.kind === "line" && <line x1={0} x2={12} y1={-3} y2={-3} stroke={item.colour} strokeWidth={0.6} />}
                   {item.kind === "dash" && <line x1={6} x2={6} y1={-8} y2={1} stroke={item.colour} strokeDasharray="3 2" />}

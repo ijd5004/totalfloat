@@ -46,12 +46,14 @@ html.ayu {
     --copy-button-filter-hover: invert(100%);
 }
 
-/* The site has one light look and one dark one, so the picker offers Auto,
-   Light and Navy. Rust, Coal and Ayu would repeat them. */
-#mdbook-theme-rust,
-#mdbook-theme-coal,
-#mdbook-theme-ayu {
-    display: none;
+/* mdBook leaves this text to the browser, which draws it black. */
+mark {
+    color: var(--fg);
+}
+
+/* Links in the text are underlined, so they don't rest on their colour. */
+.content main a:not(.header, .tf-button) {
+    text-decoration: underline;
 }
 
 /* Code blocks: comments quieter, words that do something in the accent. */
@@ -98,7 +100,7 @@ html.ayu {
 
 .content a.tf-button:hover,
 .content a.tf-button:focus {
-    filter: brightness(1.15);
+    filter: brightness(1.08);
     text-decoration: none;
 }
 

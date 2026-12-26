@@ -34,8 +34,8 @@ export interface Colours {
   leveledCritical: string;
 }
 
-/** How strongly what's off a highlighted path shows. */
-const DIMMED = 0.28;
+/** How strongly what's off a highlighted path shows: fainter, with its bars still 3:1 on the page. */
+const DIMMED = 0.75;
 
 /** The theme's colours, from the CSS variables on `element`. */
 /**
@@ -215,6 +215,12 @@ export function linesOf(height: number, critical: boolean): { top: number; heigh
   ];
 }
 
+/** Where work done sits in a bar `height` tall: thinner than work left, so the two don't differ in colour alone. */
+export function doneIn(height: number): { top: number; height: number } {
+  const inset = Math.max(1, Math.round(height * 0.2));
+  return { top: inset, height: height - 2 * inset };
+}
+
 /** The pieces of activity `i`'s bar, all from dates the server sent. */
 export function barOf(rows: Rows, times: Times, i: number, scale: Scale, dataDate: number | undefined): Bar {
   const critical = rows.critical[i] === true;
@@ -366,14 +372,17 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         // The leveled point, after the plain one so it isn't covered: a
         // hollow diamond in the leveled colour, filled on the resource
         // critical path. Where the plain point is at the same place, it
-        // rings it instead.
+        // rings it instead, with a gap, or on the resource critical path
+        // with none.
         const x = bar.leveledAt - left;
         ctx.strokeStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
         ctx.lineWidth = 2;
         diamond(x, same ? r + 3 : r);
-        if (bar.resourceCritical && !same) {
+        if (bar.resourceCritical) {
+          if (same) trace(x, r);
           ctx.fillStyle = colours.leveledCritical;
-          ctx.fill();
+          ctx.fill("evenodd");
+          diamond(x, same ? r + 3 : r);
         }
         ctx.stroke();
         ctx.lineWidth = 1;
@@ -413,7 +422,8 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     if (bar.actual) {
       ctx.fillStyle = colours.actual;
       const [a, b] = bar.actual;
-      ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
+      const done = doneIn(barHeight);
+      ctx.fillRect(a - left, barTop + done.top, Math.max(b - a, 1), done.height);
     }
     if (bar.leveled && split) {
       // On the resource critical path: the critical-after-leveling colour.

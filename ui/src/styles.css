@@ -274,6 +274,9 @@ kbd {
   border-color: var(--night-rule);
   outline: none;
 }
+.project:focus-visible {
+  border-color: var(--night-muted);
+}
 .project-name {
   min-width: 0;
   overflow: hidden;
@@ -407,13 +410,15 @@ kbd {
   color: var(--night-bad);
 }
 .title-block .connection .dot {
-  background: var(--night-muted);
+  border-color: var(--night-muted);
 }
 .title-block .connection.live .dot {
+  border-color: var(--night-live);
   background: var(--night-live);
 }
 .title-block .connection.disconnected .dot,
 .title-block .connection.signed-out .dot {
+  border-color: var(--night-bad);
   background: var(--night-bad);
 }
 .search {
@@ -970,14 +975,17 @@ kbd {
   gap: 4px;
 }
 
+/* Hollow while connecting, filled when live, square when not connected: a
+   narrow window shows the dot without its word. */
 .connection .dot {
   width: 8px;
   height: 8px;
+  border: 2px solid var(--muted);
   border-radius: 50%;
-  background: var(--muted);
 }
 
 .connection.live .dot {
+  border-color: var(--live);
   background: var(--live);
 }
 
@@ -988,6 +996,7 @@ kbd {
 
 .connection.disconnected .dot,
 .connection.signed-out .dot {
+  border-color: var(--bad);
   border-radius: 0;
   background: var(--bad);
 }
@@ -3465,11 +3474,12 @@ button.why-row:focus-visible {
   padding: 0 8px;
   font-size: 11px;
 }
+/* Light enough that the limit reads across them, as the risk bars are. */
 .capacity-bar {
-  fill: var(--steel);
+  fill: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 .capacity-bar.over {
-  fill: var(--bad);
+  fill: color-mix(in srgb, var(--bad) 75%, var(--bg));
 }
 /* The limit, dashed as the Resources view draws it. */
 .capacity-supply {
@@ -3489,10 +3499,10 @@ button.why-row:focus-visible {
   font-size: 11px;
 }
 .usage-key.capacity-demand-key {
-  background: var(--steel);
+  background: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 .usage-key.capacity-over-key {
-  background: var(--bad);
+  background: color-mix(in srgb, var(--bad) 75%, var(--bg));
 }
 .capacity-table {
   margin: 4px 8px;
@@ -3508,15 +3518,16 @@ button.why-row:focus-visible {
 .usage-results {
   margin-top: 0.5rem;
 }
+/* Light enough that the limit reads across them. */
 .usage-actual,
 .usage-actual-key {
-  fill: var(--graphite);
-  background: var(--graphite);
+  fill: color-mix(in srgb, var(--graphite) 75%, var(--bg));
+  background: color-mix(in srgb, var(--graphite) 75%, var(--bg));
 }
 .usage-remaining,
 .usage-remaining-key {
-  fill: var(--steel);
-  background: var(--steel);
+  fill: color-mix(in srgb, var(--steel) 75%, var(--bg));
+  background: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 /* Over the limit: the same fills, outlined, so the split still shows. */
 .usage-over .usage-actual,
@@ -3914,4 +3925,21 @@ tr.usage-over td,
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
+}
+
+/* A raised or chosen background is too faint to show the keyboard's place by itself. */
+.tool-button:focus-visible,
+.tool-item:focus-visible,
+.chip-remove:focus-visible,
+.menu-item[aria-disabled="true"]:focus-visible,
+.inspector-remove:focus-visible,
+.inspector-link:focus-visible,
+.branch-switch:focus-visible,
+.explain-stop:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.palette-list li.chosen,
+.inspector-option.on {
+  box-shadow: inset 3px 0 0 var(--focus);
 }
