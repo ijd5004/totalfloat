@@ -52,6 +52,9 @@ pub enum DiagnosticKind {
     /// whose units aren't its assignment's; both are kept as the file has
     /// them.
     InconsistentValues,
+    /// A value was a fraction of a minute and is read as the nearest whole
+    /// minute (TF-012 item 4); a patched file keeps it as written.
+    RoundedValue,
 }
 
 /// One recoverable mapping problem. Source coordinates always refer to `RawXer`.
@@ -90,6 +93,10 @@ pub struct Diagnostics {
     /// either represented in a schedule or listed here, never silently dropped
     /// and never rounded into place.
     pub omitted: BTreeSet<RowRef>,
+    /// Each relationship whose lag was a fraction of a minute, uncapped, with
+    /// the nearest whole minute it was read as (TF-012 item 4), so a report
+    /// can name the row and the value as written.
+    pub rounded_lags: BTreeMap<RowRef, m::Minutes>,
     /// The finding that left out each row in `omitted`, uncapped, so a
     /// refusal can name the field and value behind every row it lists.
     pub omissions: BTreeMap<RowRef, Diagnostic>,
@@ -163,6 +170,32 @@ impl Diagnostics {
             "required duration/lag is missing or not recognized whole minutes; row retained raw",
         );
         None
+    }
+
+    /// A relationship's lag in whole minutes: exact when the hours are whole
+    /// minutes (items 1 and 2), and otherwise the nearest minute, with a
+    /// warning and the row kept in [`Diagnostics::rounded_lags`] (item 4).
+    /// A lag that can't be read either way leaves the row out (item 7).
+    /// See docs/rules/TF-012-xer-hours-and-whole-minutes.md.
+    fn lag(&mut self, cell: &Cell<'_, Decimal>, source: RowRef) -> Option<m::Minutes> {
+        let field = "lag_hr_cnt";
+        let Some(value) = cell.value() else {
+            return self.required_minutes(cell, source, field);
+        };
+        if value.export_minutes().is_some() {
+            return self.required_minutes(cell, source, field);
+        }
+        let Some(minutes) = value.nearest_minutes() else {
+            return self.required_minutes(cell, source, field);
+        };
+        self.rounded_lags.insert(source, minutes);
+        self.warn(
+            DiagnosticKind::RoundedValue,
+            Some(source),
+            field,
+            "lag isn't a whole number of minutes; it's read as the nearest minute, and a patched file keeps it as written",
+        );
+        Some(minutes)
     }
 
     /// An optional date the schedule is calculated from. Empty means no date, but

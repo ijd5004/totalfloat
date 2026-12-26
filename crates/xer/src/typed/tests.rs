@@ -260,6 +260,40 @@ fn sample(kind: FieldKind) -> String {
     .to_owned()
 }
 
+/// TF-012 item 4: hours to the nearest minute, half a minute away from zero.
+#[test]
+fn hours_round_to_the_nearest_minute() {
+    let nearest = |token: &str| {
+        token
+            .parse::<Decimal>()
+            .unwrap()
+            .nearest_minutes()
+            .map(totalfloat_model::Minutes::get)
+    };
+    assert_eq!(nearest("2.64"), Some(158)); // 158.4
+    assert_eq!(nearest("2.475"), Some(149)); // 148.5, half up
+    assert_eq!(nearest("-2.475"), Some(-149)); // half away from zero
+    assert_eq!(nearest("-2.64"), Some(-158));
+    assert_eq!(nearest("0.004"), Some(0)); // 0.24
+    assert_eq!(nearest("0.0083333"), Some(0)); // 0.499998
+    assert_eq!(nearest("0.00833334"), Some(1)); // 0.5000004
+    assert_eq!(nearest("8"), Some(480));
+    assert_eq!(nearest("2.5"), Some(150));
+    assert_eq!(nearest("1.500000000000"), Some(90));
+    assert_eq!(nearest("1e2"), Some(6000));
+    // 38 places once trailing zeros go; 39 is too many.
+    let places = |n: usize| format!("0.{}5", "0".repeat(n - 1));
+    assert_eq!(nearest(&places(38)), Some(0));
+    assert_eq!(nearest(&format!("{}000", places(38))), Some(0));
+    assert_eq!(nearest(&places(39)), None);
+    assert_eq!(
+        nearest(&format!("12345678901.{}", "9".repeat(27))),
+        Some(740_740_734_120)
+    );
+    assert_eq!(nearest("153722867280912930.1"), Some(i64::MAX - 1));
+    assert_eq!(nearest("153722867280912931"), None);
+}
+
 proptest! {
     #[test]
     fn decimal_formatting_is_exact(coefficient in any::<i64>(), scale in -12i32..12) {
@@ -269,6 +303,20 @@ proptest! {
         let expected_coefficient = if scale < 0 { i128::from(coefficient) * 10i128.pow(scale.unsigned_abs()) } else { i128::from(coefficient) };
         prop_assert_eq!(reparsed.coefficient(), expected_coefficient);
         prop_assert_eq!(reparsed.scale(), scale.max(0));
+    }
+
+    /// TF-012 item 4 agrees with the exact reading wherever that reads, and
+    /// with rounding (2|c|·60 + 10^s) / (2·10^s) everywhere else.
+    #[test]
+    fn nearest_minutes_rounds_half_away_from_zero(coefficient in any::<i64>(), scale in 0i32..13) {
+        let value = Decimal::new(i128::from(coefficient), scale).unwrap();
+        let per_hour = 10i128.pow(scale.unsigned_abs());
+        let magnitude = (i128::from(coefficient).abs() * 120 + per_hour) / (2 * per_hour);
+        let expected = i64::try_from(magnitude * i128::from(coefficient.signum())).unwrap();
+        prop_assert_eq!(value.nearest_minutes().map(totalfloat_model::Minutes::get), Some(expected));
+        if let Some(exact) = value.export_minutes() {
+            prop_assert_eq!(Some(exact), value.nearest_minutes());
+        }
     }
 
     #[test]

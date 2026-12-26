@@ -136,16 +136,65 @@ fn lost_assignment((raw, diagnostics): (&RawXer, &Diagnostics), schedule: &Sched
     })
 }
 
-/// One line for each of the first [`LISTED`] lost rows: which row, what it
-/// was, and the field and value that kept it out.
-fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<String> {
+/// One line for each of the first [`LISTED`] relationships whose lag was a
+/// fraction of a minute, and how many there are: which row and relationship,
+/// the lag as written and the minutes it's read as (TF-012 item 4,
+/// docs/rules/TF-012-xer-hours-and-whole-minutes.md).
+#[must_use]
+pub fn rounded_lags(raw: &RawXer, diagnostics: &Diagnostics) -> (Vec<String>, usize) {
     let codes = task_codes(raw);
-    let activity = |task: Option<&str>| match task {
+    let lines = diagnostics
+        .rounded_lags
+        .iter()
+        .take(LISTED)
+        .map(|(row, minutes)| {
+            let table = &raw.tables()[row.table];
+            let cell = |field: &str| {
+                table
+                    .field_index(field)
+                    .and_then(|column| table.rows[row.row].get(column))
+            };
+            format!(
+                "{} row {}: {}: lag_hr_cnt is `{}` hours, which isn't a whole number of minutes, so it's read as {} minutes",
+                table.name,
+                row.row + 1,
+                relationship(&codes, &cell),
+                cell("lag_hr_cnt").unwrap_or_default(),
+                minutes.get(),
+            )
+        })
+        .collect();
+    (lines, diagnostics.rounded_lags.len())
+}
+
+/// An activity by its ID, from its `task_id` cell.
+fn activity(codes: &BTreeMap<&str, &str>, task: Option<&str>) -> String {
+    match task {
         Some(task) => codes
             .get(task)
             .map_or_else(|| format!("task_id {task}"), |code| (*code).to_owned()),
         None => "an activity with no task_id".to_owned(),
-    };
+    }
+}
+
+/// A `TASKPRED` row as its relationship ID and its two activities' IDs.
+fn relationship<'a>(
+    codes: &BTreeMap<&str, &str>,
+    cell: &impl Fn(&str) -> Option<&'a str>,
+) -> String {
+    let id = |field: &str| cell(field).filter(|c| !c.is_empty());
+    format!(
+        "relationship {} from {} to {}",
+        id("task_pred_id").unwrap_or("with no task_pred_id"),
+        activity(codes, id("pred_task_id")),
+        activity(codes, id("task_id")),
+    )
+}
+
+/// One line for each of the first [`LISTED`] lost rows: which row, what it
+/// was, and the field and value that kept it out.
+fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<String> {
+    let codes = task_codes(raw);
     lost.iter()
         .take(LISTED)
         .map(|lost| {
@@ -157,13 +206,8 @@ fn describe(raw: &RawXer, diagnostics: &Diagnostics, lost: &[&LostRow]) -> Vec<S
             };
             let id = |field: &str| cell(field).filter(|c| !c.is_empty());
             let what = match lost.kind {
-                LostKind::Task => format!("activity {}", activity(id("task_id"))),
-                LostKind::Relationship => format!(
-                    "relationship {} from {} to {}",
-                    id("task_pred_id").unwrap_or("with no task_pred_id"),
-                    activity(id("pred_task_id")),
-                    activity(id("task_id")),
-                ),
+                LostKind::Task => format!("activity {}", activity(&codes, id("task_id"))),
+                LostKind::Relationship => relationship(&codes, &cell),
             };
             let why = match diagnostics.omissions.get(&lost.row) {
                 Some(d) if d.kind == DiagnosticKind::SkippedRow => reason(&d.field, cell(&d.field)),
@@ -200,6 +244,15 @@ fn reason(field: &str, value: Option<&str>) -> String {
     match value.parse::<Decimal>() {
         Ok(hours) if hours.is_whole_minutes() => {
             format!("{field} is `{shown}` hours, which is too large")
+        }
+        // A lag is read to the nearest minute (TF-012 item 4), so one that
+        // isn't read is too large or too precise for that.
+        Ok(hours) if field == "lag_hr_cnt" => {
+            if hours.significant_places() <= 38 {
+                format!("{field} is `{shown}` hours, which is too large")
+            } else {
+                format!("{field} is `{shown}` hours, which has more than 38 decimal places")
+            }
         }
         Ok(_) => format!("{field} is `{shown}` hours, which isn't a whole number of minutes"),
         Err(_) => format!("{field} is `{shown}`, which isn't a number of hours"),
