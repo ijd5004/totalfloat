@@ -88,9 +88,10 @@ pub fn resource_limit(
 /// on a resource needs no room on it.
 pub(crate) const NONE: f64 = 1e-9;
 
-/// How far, as a share of a value, floating-point error can leave it below
-/// a half hundredth it is exactly: sixteen units in the last place, more
-/// than summing and spreading units loses.
+/// How far, as a share of a value, floating-point error may leave it below
+/// a half hundredth it is exactly and still round up: sixteen units in the
+/// last place, which covers a few sums and products. A long sum can lose
+/// more, and then its rounding follows the sum floating point gives.
 pub(crate) const SLIP: f64 = 16.0 * f64::EPSILON;
 
 /// A value to hundredths, as limits and demand are compared (TF-043, item 12).
