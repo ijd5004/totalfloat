@@ -585,9 +585,12 @@ pub fn report(
                 .join("; "),
             "docs/guide/risk.md describes the inputs",
         ),
-        RiskError::Deterministic(_) => refused(
-            e.to_string(),
-            "`schedule` says why a schedule doesn't calculate",
+        RiskError::Deterministic(inner) => refused(
+            format!(
+                "the schedule doesn't calculate: {}",
+                crate::schedule::engine_words(schedule, &loaded.schedules, inner)
+            ),
+            crate::schedule::engine_hint(inner, "`schedule` says why a schedule doesn't calculate"),
         ),
         RiskError::NoIterations => refused(e.to_string(), "give --iterations of 1 or more"),
         other => refused(

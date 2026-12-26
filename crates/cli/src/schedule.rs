@@ -1007,7 +1007,7 @@ fn settle(
                     "relationships between projects make a loop: {}",
                     cycle.join(" -> ")
                 ),
-                "remove or reverse one of the relationships in the loop",
+                LOOP_HINT,
             ));
         }
         seed(schedules, &open, absent);
@@ -1046,7 +1046,7 @@ fn settle(
                 .or_else(|| previous.and_then(|kept| kept.get(&project.0)));
             let calculated =
                 schedule_reusing(&schedules[index], &options, (schedules, opened), prior)
-                    .map_err(|e| engine_refused(project.0, e, schedules.len()))?;
+                    .map_err(|e| engine_refused(&schedules[index], schedules, e))?;
             let result = calculated.result();
             if let Some(finish) = result.project.network_finish {
                 moved |= finishes.insert(project, finish) != Some(finish);
@@ -1068,10 +1068,69 @@ fn settle(
     Ok(results)
 }
 
-/// [`refused`], for the engine's `error`.
-fn engine_refused(project: u64, error: EngineError, projects: usize) -> CliError {
+/// [`refused`], for the engine's `error` on `schedule`, one of `schedules`.
+/// A loop is named by its activities, with its own hint.
+fn engine_refused(schedule: &Schedule, schedules: &[Schedule], error: EngineError) -> CliError {
+    let project = schedule.project.id.0;
+    if let Some(named) = loop_named(schedule, schedules, &error) {
+        return CliError::new(
+            "schedule-refused",
+            format!("project {project}: {named}"),
+            LOOP_HINT,
+        );
+    }
     let external = error.is_external_link();
-    refused(project, error, (projects, external))
+    refused(project, error, (schedules.len(), external))
+}
+
+/// What to do about a loop through relationships.
+pub const LOOP_HINT: &str = "remove or reverse one of the relationships in the loop";
+
+/// The loop the engine found in `schedule`, named by its activities' Activity
+/// IDs in order with the first again at the end, an activity of another of
+/// `schedules` as `PROJECT: CODE`. `None` for any other refusal: the engine
+/// knows activities only by `task_id`.
+#[must_use]
+pub fn loop_named(
+    schedule: &Schedule,
+    schedules: &[Schedule],
+    error: &EngineError,
+) -> Option<String> {
+    let EngineError::Cycle(ids) = error else {
+        return None;
+    };
+    let label = |id: &ActivityId| {
+        if let Some(a) = schedule.activities.get(id) {
+            return a.code.clone();
+        }
+        schedules
+            .iter()
+            .find_map(|s| {
+                let a = s.activities.get(id)?;
+                Some(format!("{}: {}", s.project.short_name, a.code))
+            })
+            .unwrap_or_else(|| format!("task_id {}", id.0))
+    };
+    let names: Vec<String> = ids.iter().map(label).collect();
+    Some(format!("relationships make a loop: {}", names.join(" -> ")))
+}
+
+/// The hint for the engine's `error`: [`LOOP_HINT`] for a loop, `otherwise`
+/// for anything else.
+#[must_use]
+pub fn engine_hint<'a>(error: &EngineError, otherwise: &'a str) -> &'a str {
+    if matches!(error, EngineError::Cycle(_)) {
+        LOOP_HINT
+    } else {
+        otherwise
+    }
+}
+
+/// The engine's `error` on `schedule`, in words: a loop by its activities'
+/// Activity IDs ([`loop_named`]), anything else as the engine says it.
+#[must_use]
+pub fn engine_words(schedule: &Schedule, schedules: &[Schedule], error: &EngineError) -> String {
+    loop_named(schedule, schedules, error).unwrap_or_else(|| error.to_string())
 }
 
 fn differences(lines: &mut Vec<String>, changes: &Changes) {
