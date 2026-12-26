@@ -1218,9 +1218,9 @@ pub fn calendar_named(
                 };
                 for id in works_on(other, a) {
                     if let Some(name) = broken(other, id) {
-                        let named = format!("{}: calendar \"{name}\"", other.project.short_name);
-                        if !names.contains(&named) {
-                            names.push(named);
+                        let label = format!("{}: calendar \"{name}\"", other.project.short_name);
+                        if !names.contains(&label) {
+                            names.push(label);
                         }
                     }
                 }
