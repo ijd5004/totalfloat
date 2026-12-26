@@ -6653,6 +6653,18 @@ fn trend_warns_of_a_milestone_no_point_holds() {
             .any(|w| w.as_str().unwrap().contains("Milestone M1:")),
         "{warnings:?}"
     );
+    // One point has a date for M1 and the other has none.
+    let dates: Vec<_> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["points"].as_array().unwrap())
+        .map(|point| point["milestones"][0]["date"].clone())
+        .collect();
+    assert!(dates.iter().any(serde_json::Value::is_string), "{dates:?}");
+    assert!(dates.iter().any(serde_json::Value::is_null), "{dates:?}");
+    let text = trend_success(&["trend", first, FS_LINK, "--milestone", "M1"]);
+    assert!(!text.contains("Warning: Milestone M1:"), "{text}");
 }
 
 #[test]

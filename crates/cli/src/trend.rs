@@ -402,7 +402,6 @@ impl Series {
 
     fn finish(self, history: bool) -> Report {
         let mut warnings = self.warnings;
-        warnings.extend(missing_milestones(&self.tracks));
         let mut projects = Vec::new();
         for mut track in self.tracks {
             if history {
@@ -451,6 +450,9 @@ impl Series {
             }
             projects.push(ProjectTrend { code, points });
         }
+        // Only the points the report keeps count, so a snapshot a newer one
+        // at its date supersedes has no say.
+        warnings.extend(missing_milestones(&projects));
         Report {
             schema: SCHEMA,
             projects,
@@ -462,16 +464,12 @@ impl Series {
 /// A warning for each `--milestone` Activity ID that no point holds as a
 /// milestone: no activity has it, or the activities that do aren't
 /// milestones. A milestone some points hold and others don't is normal.
-fn missing_milestones(tracks: &[Track]) -> Vec<String> {
+fn missing_milestones(projects: &[ProjectTrend]) -> Vec<String> {
     // By Activity ID, in the order asked: whether a point holds it as a
     // milestone, and the type of one that holds it as something else.
     let mut seen: Vec<(&str, bool, Option<ActivityType>)> = Vec::new();
-    let readings = tracks
-        .iter()
-        .flat_map(|t| &t.observations)
-        .filter_map(|o| o.reading.as_ref());
-    for reading in readings {
-        for m in &reading.row.milestones {
+    for point in projects.iter().flat_map(|p| &p.points) {
+        for m in &point.milestones {
             let at = seen.iter().position(|(code, ..)| *code == m.code);
             let at = at.unwrap_or_else(|| {
                 seen.push((m.code.as_str(), false, None));
