@@ -11,6 +11,8 @@ Project PLANT "New Plant": data date 2026-03-02 08:00, 0 activities, 0 relations
 Wrote new-plant.xer
 ```
 
+`--json` prints [`totalfloat.new/1`](../schemas/new-1.schema.json).
+
 The root WBS node takes the project's code. Build on the file with [`edit`](edit.md), or give the work up front with `--edits` and a JSON list. It's the same list `edit` reads.
 
 ```sh
