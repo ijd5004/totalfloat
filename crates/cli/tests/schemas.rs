@@ -17,7 +17,8 @@ fn run(args: &[&str]) -> Value {
         .output()
         .unwrap();
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(out.status.code(), Some(0), "{args:?}: {stdout}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{args:?}: {stdout}{stderr}");
     serde_json::from_str(&stdout).unwrap()
 }
 
