@@ -39,6 +39,47 @@ On Windows, if Claude Desktop can't start `totalfloat`, give the full path to `t
 "command": "C:\\Users\\YOUR-NAME\\AppData\\Local\\Programs\\totalfloat\\totalfloat.exe"
 ```
 
+### Codex
+
+TotalFloat has a plugin for Codex, the CLI and the ChatGPT desktop app. The plugin runs the `totalfloat` you installed, so install TotalFloat first. This repository is its marketplace. In a terminal:
+
+```sh
+codex plugin marketplace add ijd5004/totalfloat
+codex plugin add totalfloat@totalfloat
+```
+
+`codex plugin list` then shows `totalfloat@totalfloat` as installed and enabled. Start a new Codex session and ask about a schedule, giving the file's full path, such as "What's the finish date of /home/me/plant.xer?". Codex asks before it runs a TotalFloat tool the first time.
+
+To update, run `codex plugin marketplace upgrade totalfloat`, then `codex plugin add totalfloat@totalfloat` again. To remove it:
+
+```sh
+codex plugin remove totalfloat@totalfloat
+codex plugin marketplace remove totalfloat
+```
+
+### Antigravity
+
+The same plugin works in Antigravity. It runs the `totalfloat` you installed, so install TotalFloat first. Antigravity installs a plugin from a folder, so get the plugin with git and install it from there:
+
+```sh
+git clone --depth 1 https://github.com/ijd5004/totalfloat.git
+agy plugin install totalfloat/plugins/totalfloat
+```
+
+`agy plugin list` then shows `totalfloat` as enabled, with 1 MCP server. Antigravity keeps its own copy, so you can delete the cloned folder. Start a new conversation and ask about a schedule, giving the file's full path.
+
+To update, clone the repository again and run `agy plugin install` on the new folder. To remove it, run `agy plugin uninstall totalfloat`.
+
+### T3 Code
+
+T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. If one of your agents already has TotalFloat, such as Codex with the plugin above, **Found in your agents** lists it, and **Add** copies it. Agent sessions get it when they next start, so start a new thread and ask about a schedule.
+
+To remove it, delete the server in **Settings → Tools**.
+
+### If the agent can't find TotalFloat
+
+An app that was open when you installed TotalFloat may not find the new `totalfloat` until you quit it and open it again: it keeps the `PATH` it started with. On Windows, if it still can't, give the full path to `totalfloat.exe` in place of `totalfloat`, as under [Connect by hand](#connect-by-hand).
+
 ### Other clients
 
 Point the client at the command `totalfloat mcp` with the stdio transport. It takes no arguments. On a computer with no browser, set the environment variable `TOTALFLOAT_NO_BROWSER` to any value, and `open_app` gives the sign-in link in its answer instead of opening a browser.

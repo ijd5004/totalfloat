@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "totalfloat",
+  "displayName": "TotalFloat",
+  "version": "0.5.1",
+  "description": "Ask about a project schedule: open Primavera P6 files, calculate dates, float and the critical path, find out why any date is what it is, and see the schedule in your browser. Runs the totalfloat program installed on your computer.",
+  "author": {
+    "name": "TotalFloat contributors",
+    "url": "https://github.com/ijd5004/totalfloat"
+  },
+  "homepage": "https://ijd5004.github.io/totalfloat/",
+  "repository": "https://github.com/ijd5004/totalfloat",
+  "license": "Apache-2.0",
+  "keywords": ["schedule", "critical path", "CPM", "Primavera P6", "XER", "Microsoft Project"]
+}

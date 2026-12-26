@@ -4,7 +4,7 @@ Releases are built in `ijd5004/totalfloat` by `.github/workflows/release.yml` wh
 
 ## Publishing a release
 
-1. Merge everything the release needs, including the `version` bump in the root `Cargo.toml` and its `CHANGELOG.md` entry, and confirm `just check` passes on `main`.
+1. Merge everything the release needs, including the `version` bump in the root `Cargo.toml` and in `plugins/totalfloat/plugin.json`, and its `CHANGELOG.md` entry, and confirm `just check` passes on `main`. A test fails while the plugin's version differs from the workspace's. Codex and Antigravity install the plugin from git, so it has no release file.
 2. Tag `vX.Y.Z` on `main` and push the tag. Wait for the release workflow.
 3. Replace the generated release notes with the version's `CHANGELOG.md` section (`gh release edit vX.Y.Z --notes-file`).
 
