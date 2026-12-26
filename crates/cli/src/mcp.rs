@@ -425,6 +425,12 @@ struct CheckParams {
     handle: String,
     /// Only this project (`proj_id`). Default is every project in the file.
     project: Option<u64>,
+    /// A baseline for missed tasks and the baseline execution index: the
+    /// path of an earlier XER or MS Project XML file, or a history store's
+    /// point.
+    baseline: Option<String>,
+    /// The baseline's project (`proj_id`), if it has several.
+    baseline_project: Option<u64>,
     /// `markdown` or `html` for the report as a document. Default is JSON.
     format: Option<page::Format>,
 }
@@ -1612,23 +1618,30 @@ impl Server {
     #[tool(
         description = "Run schedule quality checks: the DCMA 14-point assessment plus open ends, \
         out-of-sequence progress, constraints overriding logic, long lags and SF links. Each check \
-        reports pass, fail or not-applicable, a measure, and up to 50 offenders. JSON unless \
-        format is markdown or html, which return the report itself. Example: \
+        reports pass, fail or not-applicable, a measure, and up to 50 offenders. Give baseline, \
+        the path of an earlier XER or a store point, for missed tasks and the baseline execution \
+        index. JSON unless format is markdown or html, which return the report itself. Example: \
         {\"handle\": \"s1\"}."
     )]
     async fn check(&self, Parameters(params): Parameters<CheckParams>) -> CallToolResult {
         let CheckParams {
             handle,
             project,
+            baseline,
+            baseline_project,
             format,
         } = params;
         let report = self.on_session(&handle, move |session| {
             let file = session.path.display().to_string();
             let thresholds = totalfloat_check::Thresholds::default();
+            let against = check::Against {
+                location: baseline.as_deref(),
+                project: baseline_project,
+            };
             let report = check::report(
                 &file,
                 &session.loaded,
-                project,
+                (project, against),
                 (&thresholds, &check::Own::default()),
             )?;
             Ok(match format {

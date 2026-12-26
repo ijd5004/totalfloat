@@ -9,7 +9,7 @@ use totalfloat_model::{
     ResourceType, RoleId, Schedule, TimeOfDay, WbsId, WorkInterval, WorkWeek,
 };
 
-use super::{Outcome, Thresholds, assess};
+use super::{Baseline, Outcome, Thresholds, assess, assess_against};
 
 const DAY: i64 = 480;
 
@@ -246,6 +246,114 @@ fn resources_leave_out_milestones() {
     assert_eq!(check(&s, "dcma-10-resources").outcome, Outcome::Pass);
 }
 
+/// A five-task chain with the data date Monday 2026-01-05 08:00, against a
+/// baseline due to finish A1 to A3 by then: A1 finished on time, A2 late, A3
+/// not at all, and A4, due on Friday, finished early. A5 isn't in the
+/// baseline, and the baseline's X9 isn't in the file.
+fn progressed() -> (Schedule, Baseline) {
+    let mut s = chain(5);
+    for (n, finished) in [
+        (1, "2026-01-02 15:00"),
+        (2, "2026-01-05 08:00"),
+        (4, "2026-01-02 12:00"),
+    ] {
+        let a = s.activities.get_mut(&ActivityId(n)).unwrap();
+        a.status = ActivityStatus::Completed;
+        a.actual_start = Some(at("2026-01-02 08:00"));
+        a.actual_finish = Some(at(finished));
+        a.remaining_duration = Minutes::ZERO;
+    }
+    let baseline = Baseline {
+        finishes: [
+            ("A1", Some("2026-01-02 16:00")),
+            ("A2", Some("2026-01-02 16:00")),
+            ("A3", Some("2026-01-05 08:00")),
+            ("A4", Some("2026-01-09 16:00")),
+            ("X9", Some("2026-01-02 16:00")),
+        ]
+        .into_iter()
+        .map(|(code, finish)| (code.to_owned(), finish.map(at)))
+        .collect(),
+    };
+    (s, baseline)
+}
+
+fn checked(s: &Schedule, baseline: &Baseline, thresholds: &Thresholds, id: &str) -> super::Check {
+    assess_against(s, &[], thresholds, Some(baseline))
+        .checks
+        .into_iter()
+        .find(|check| check.id == id)
+        .unwrap()
+}
+
+#[test]
+fn missed_tasks_count_late_and_unfinished_work_due_by_the_data_date() {
+    let (s, baseline) = progressed();
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!(missed.outcome, Outcome::Fail);
+    assert_eq!((missed.offenders, missed.population), (2, 3));
+    assert_eq!(missed.listed, ["A2", "A3"]);
+    assert_eq!(
+        missed.measure,
+        "66.7%, limit 5%; 2 in only one of the file and the baseline, left out"
+    );
+    let loose = Thresholds {
+        missed_tasks_percent: 70.0,
+        ..Thresholds::default()
+    };
+    assert_eq!(
+        checked(&s, &baseline, &loose, "dcma-11-missed-tasks").outcome,
+        Outcome::Pass
+    );
+}
+
+#[test]
+fn the_baseline_execution_index_counts_every_finished_task_over_those_due() {
+    let (s, baseline) = progressed();
+    let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
+    assert_eq!(index.outcome, Outcome::Pass);
+    assert_eq!((index.offenders, index.population), (1, 3));
+    assert_eq!(index.listed, ["A3"]);
+    assert_eq!(
+        index.measure,
+        "1.00 (3 finished of 3 due), limit 0.95; 2 in only one of the file and the baseline, left out"
+    );
+    let strict = Thresholds {
+        baseline_execution_index: 1.01,
+        ..Thresholds::default()
+    };
+    assert_eq!(
+        checked(&s, &baseline, &strict, "dcma-14-bei").outcome,
+        Outcome::Fail
+    );
+}
+
+#[test]
+fn a_baseline_with_nothing_due_says_so() {
+    let (s, mut baseline) = progressed();
+    for finish in baseline.finishes.values_mut() {
+        *finish = Some(at("2026-02-02 16:00"));
+    }
+    let missed = checked(
+        &s,
+        &baseline,
+        &Thresholds::default(),
+        "dcma-11-missed-tasks",
+    );
+    assert_eq!(missed.outcome, Outcome::NotApplicable);
+    let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
+    assert_eq!(index.outcome, Outcome::NotApplicable);
+    assert_eq!(
+        index.measure,
+        "no activity's baseline finish is on or before the data date"
+    );
+}
+
 #[test]
 fn baseline_checks_are_not_applicable() {
     let s = chain(5);
@@ -254,6 +362,7 @@ fn baseline_checks_are_not_applicable() {
         Outcome::NotApplicable
     );
     assert_eq!(check(&s, "dcma-14-bei").outcome, Outcome::NotApplicable);
+    assert_eq!(check(&s, "dcma-14-bei").measure, "no baseline given");
 }
 
 #[test]

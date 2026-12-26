@@ -355,7 +355,7 @@ async fn check_and_variance_return_documents_when_asked() {
     let checked = crate::check::report(
         LINKED,
         &loaded,
-        None,
+        (None, crate::check::Against::default()),
         (
             &totalfloat_check::Thresholds::default(),
             &crate::check::Own::default(),
@@ -377,6 +377,45 @@ async fn check_and_variance_return_documents_when_asked() {
     assert!(page.starts_with("<!doctype html>"), "{page}");
     let (failed, _) = raw_call(&client, "check", json!({"handle": now, "format": "csv"})).await;
     assert!(failed);
+    client.cancel().await.unwrap();
+}
+
+/// `check` with `baseline` gives what the command gives with `--baseline`,
+/// and a `baseline_project` that isn't in the baseline is refused.
+#[tokio::test]
+async fn check_measures_against_a_baseline() {
+    let client = client().await;
+    let now = open(&client, LINKED).await;
+    let loaded = crate::loaded::Loaded::new(crate::location::read(LINKED.as_ref()).unwrap());
+    let against = crate::check::Against {
+        location: Some(LINKED),
+        project: None,
+    };
+    let checked = crate::check::report(
+        LINKED,
+        &loaded,
+        (None, against),
+        (
+            &totalfloat_check::Thresholds::default(),
+            &crate::check::Own::default(),
+        ),
+    )
+    .unwrap();
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": LINKED})).await;
+    assert!(!failed, "{got}");
+    assert_eq!(got, serde_json::to_value(&checked).unwrap());
+    let missed = got["projects"][0]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "dcma-11-missed-tasks")
+        .unwrap()
+        .clone();
+    assert_ne!(missed["measure"], "no baseline given", "{missed}");
+    let args = json!({"handle": now, "baseline": LINKED, "baseline_project": 999_999});
+    let (failed, doc) = call(&client, "check", args).await;
+    assert!(failed);
+    assert_eq!(doc["error"]["code"], "no-such-project");
     client.cancel().await.unwrap();
 }
 

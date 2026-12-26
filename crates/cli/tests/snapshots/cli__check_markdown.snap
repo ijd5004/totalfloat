@@ -18,10 +18,10 @@ expression: stdout
 | High duration | pass | 0.0%, limit 5% | 0 of 2 |
 | Invalid dates | pass | 0.0%, limit 0% | 0 of 2 |
 | Resources | FAIL | 100.0%, limit 0% | 2 of 2 |
-| Missed tasks | n/a | the file holds no baseline | 0 of 0 |
+| Missed tasks | n/a | no baseline given | 0 of 0 |
 | Critical path test | pass | A1 delayed 600 days: finish 2026-01-13 17:00 to 2028-05-02 17:00 | 0 of 1 |
 | Critical path length index | n/a | the project has no required finish date | 0 of 0 |
-| Baseline execution index | n/a | the file holds no baseline | 0 of 0 |
+| Baseline execution index | n/a | no baseline given | 0 of 0 |
 | Open ends | pass | 0.0%, limit 0% | 0 of 2 |
 | Out-of-sequence progress | pass | 0.0%, limit 0% | 0 of 1 |
 | Constraints overriding logic | pass | 0.0%, limit 0% | 0 of 2 |

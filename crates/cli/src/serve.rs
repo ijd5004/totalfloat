@@ -754,7 +754,7 @@ async fn check(
         let report = check::report(
             view.label(),
             &view.loaded,
-            project(params)?,
+            (project(params)?, check::Against::default()),
             (&Thresholds::default(), &check::Own::default()),
         )?;
         Ok(json(&report))

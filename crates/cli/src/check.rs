@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use totalfloat_check::{Assessment, Check, MAX_LISTED, Outcome, Thresholds, assess};
+use totalfloat_check::{
+    Assessment, Baseline, Check, MAX_LISTED, Outcome, Thresholds, assess_against,
+};
 use totalfloat_model::Schedule;
 
 use crate::error::{CliError, exit};
@@ -747,11 +749,82 @@ fn stored(
     Ok(out)
 }
 
-/// Checks a file that's already been read.
+/// A baseline for checks 11 and 14: its location, as `query --baseline`
+/// takes one, and the project in it to use, if it has several.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Against<'a> {
+    /// An XER or MS Project XML file, or a history store's point.
+    pub location: Option<&'a str>,
+    /// `--baseline-project`: the baseline's project, by `proj_id`.
+    pub project: Option<u64>,
+}
+
+/// The baseline each selected project is checked against, read from
+/// `against`, with projects paired as `query --baseline` pairs them. A
+/// baseline that lost rows when it was read is refused.
+fn baselines(
+    against: Against<'_>,
+    all: &[Schedule],
+    selected: &[&Schedule],
+) -> Result<Vec<Option<Baseline>>, CliError> {
+    let Some(location) = against.location else {
+        if against.project.is_some() {
+            return Err(CliError::new(
+                "missing-argument",
+                "--baseline-project names a project in a baseline, and there's no --baseline",
+                "pass the baseline with --baseline",
+            ));
+        }
+        return Ok(vec![None; selected.len()]);
+    };
+    let loaded = Loaded::new(crate::location::read(Path::new(location))?);
+    let mut found = Vec::with_capacity(selected.len());
+    if let Some(id) = against.project {
+        let Some(held) = loaded.schedules.iter().find(|s| s.project.id.0 == id) else {
+            return Err(CliError::new(
+                "no-such-project",
+                format!("the baseline {location} has no project {id}"),
+                "`inspect` lists the projects in the baseline",
+            ));
+        };
+        if selected.len() != 1 {
+            return Err(CliError::new(
+                "needs-project",
+                "one baseline project can't stand for several projects here",
+                "name this file's project with --project too",
+            ));
+        }
+        loaded.refuse_incomplete(held)?;
+        found.push(Some(Baseline::of(held)));
+        return Ok(found);
+    }
+    let (pairs, ..) = crate::diff::pairs(&loaded.schedules, all);
+    for current in selected {
+        let Some((was, _)) = pairs
+            .iter()
+            .find(|(_, now)| now.project.id == current.project.id)
+        else {
+            return Err(CliError::new(
+                "needs-project",
+                format!(
+                    "no project in the baseline {location} pairs with {}",
+                    current.project.short_name
+                ),
+                "name one with --baseline-project, and this file's with --project",
+            ));
+        };
+        loaded.refuse_incomplete(was)?;
+        found.push(Some(Baseline::of(was)));
+    }
+    Ok(found)
+}
+
+/// Checks a file that's already been read, against `against`'s baseline
+/// where one is given.
 pub fn report(
     file: &str,
     loaded: &Loaded,
-    project: Option<u64>,
+    (project, against): (Option<u64>, Against<'_>),
     (thresholds, own): (&Thresholds, &Own),
 ) -> Result<Report, CliError> {
     let schedules = &loaded.schedules;
@@ -775,9 +848,13 @@ pub fn report(
     }
     // A project's thresholds together: the user's in the config's order, then the file's.
     measured.sort_by_key(|t| t.project);
+    let baselines = baselines(against, schedules, &selected)?;
     let projects: Vec<Assessment> = selected
         .into_iter()
-        .map(|schedule| assess(schedule, schedules, thresholds))
+        .zip(&baselines)
+        .map(|(schedule, baseline)| {
+            assess_against(schedule, schedules, thresholds, baseline.as_ref())
+        })
         .collect();
     let failed = projects.iter().map(Assessment::failed).sum::<usize>()
         + measured
@@ -798,7 +875,7 @@ pub fn report(
 /// new file to write it to instead of stdout.
 pub fn run(
     file: &Path,
-    project: Option<u64>,
+    (project, against): (Option<u64>, Against<'_>),
     config: Option<&Path>,
     (format, json): (Option<Format>, bool),
     output: Option<&Path>,
@@ -812,7 +889,7 @@ pub fn run(
     let report = report(
         &file.display().to_string(),
         &loaded,
-        project,
+        (project, against),
         (&limits, &own),
     )?;
     let text = if json {

@@ -105,7 +105,7 @@
         {
           "id": "dcma-11-missed-tasks",
           "listed": [],
-          "measure": "the file holds no baseline",
+          "measure": "no baseline given",
           "name": "Missed tasks",
           "offenders": 0,
           "outcome": "not-applicable",
@@ -132,7 +132,7 @@
         {
           "id": "dcma-14-bei",
           "listed": [],
-          "measure": "the file holds no baseline",
+          "measure": "no baseline given",
           "name": "Baseline execution index",
           "offenders": 0,
           "outcome": "not-applicable",
