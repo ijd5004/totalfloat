@@ -10,6 +10,11 @@
 
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
 
+### Changed
+
+- The app and the docs site have new colors, in light and dark. Green is the accent, and in the grid and Gantt it marks what drives a date, in place of amber. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
+- Critical work no longer rests on red alone. Its bars are a double line in the Gantt and in print, critical milestones have an open middle, and critical boxes in the network have a double outline.
+
 ### Fixed
 
 - When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.

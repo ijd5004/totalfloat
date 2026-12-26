@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { type LineMode, type Logic, type Picture, barOf, drawBody } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, drawBody, linesOf } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -88,6 +88,15 @@ describe("an activity's bar", () => {
   });
 });
 
+describe("a critical bar", () => {
+  it("is a double line as tall as an ordinary bar, so it doesn't rest on red alone", () => {
+    expect(linesOf(10, false)).toEqual([{ top: 0, height: 10 }]);
+    // The row's whole bar, and half of it while leveling is on.
+    expect(linesOf(10, true)).toEqual([{ top: 0, height: 4 }, { top: 6, height: 4 }]);
+    expect(linesOf(7, true)).toEqual([{ top: 0, height: 3 }, { top: 4, height: 3 }]);
+  });
+});
+
 describe("logic lines on the chart", () => {
   /** A canvas context that draws nothing and says what it was asked. */
   function recorder() {
@@ -99,7 +108,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "", leveledCritical: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", drive: "", driveInk: "", focus: "", leveled: "", leveledCritical: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {
@@ -273,7 +282,7 @@ describe("logic lines on the chart", () => {
     });
     return { ctx: watched, made, widths };
   }
-  const marked = { ...colours, hivis: "amber", leveled: "purple", leveledCritical: "magenta" };
+  const marked = { ...colours, drive: "green", leveled: "purple", leveledCritical: "magenta" };
 
   it("outlines a milestone on the path last, outside the ring of a leveled point at the same place", () => {
     const { ctx, made } = strokes();
@@ -291,7 +300,7 @@ describe("logic lines on the chart", () => {
     shown.logic = { ...shown.logic, path: { ids: new Set([2]), relationships: new Set(), edges: new Set() } };
     drawBody(ctx, marked, shown);
     const ring = made.findIndex((s) => s.style === "magenta");
-    const outline = made.findIndex((s) => s.style === "amber" && s.width === 3);
+    const outline = made.findIndex((s) => s.style === "green" && s.width === 3);
     expect(ring).toBeGreaterThanOrEqual(0);
     expect(outline).toBeGreaterThan(ring);
     // The outline's inner edge is outside the ring's outer edge.

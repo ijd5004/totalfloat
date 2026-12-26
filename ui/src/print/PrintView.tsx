@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Rows, Summary } from "../api";
 import { readable } from "../explain/narrate";
-import { PAPER_COLOURS, barOf } from "../gantt/draw";
+import { PAPER_COLOURS, barOf, linesOf } from "../gantt/draw";
 import { type Unit, labelOf, minutesOf, nextUnit, timesOf, unitStart } from "../gantt/time";
 import { COLUMN_BY_ID, type ColumnId } from "../grid/columns";
 import type { Band } from "../grid/model";
@@ -357,7 +357,7 @@ export function PrintView({
                 const w = widths[c] ?? 0;
                 return (
                   <g key={column.id} clipPath={`url(#print-${p}-c${c})`}>
-                    <rect x={x} y={MARGIN + TITLE_HEIGHT} width={w} height={HEADER_HEIGHT} fill="#eef1f4" stroke={COLOURS.line} strokeWidth={0.5} />
+                    <rect x={x} y={MARGIN + TITLE_HEIGHT} width={w} height={HEADER_HEIGHT} fill={COLOURS.raised} stroke={COLOURS.line} strokeWidth={0.5} />
                     <text x={x + 2} y={MARGIN + TITLE_HEIGHT + HEADER_HEIGHT - 6} fontWeight={700}>
                       {cut(COLUMN_BY_ID.get(column.id)?.title ?? column.id, w - 4, FONT, true)}
                     </text>
@@ -372,7 +372,7 @@ export function PrintView({
                       y={MARGIN + TITLE_HEIGHT + (t * HEADER_HEIGHT) / 2}
                       width={cell.width}
                       height={HEADER_HEIGHT / 2}
-                      fill="#eef1f4"
+                      fill={COLOURS.raised}
                       stroke={COLOURS.line}
                       strokeWidth={0.5}
                     />
@@ -405,7 +405,7 @@ export function PrintView({
                   const bar = ends(minutesOf(band.start), minutesOf(band.finish));
                   return (
                     <g key={`band-${band.path}`} className="print-row print-band">
-                      <rect x={MARGIN} y={y} width={gridWidth} height={ROW_HEIGHT} fill="#eef1f4" />
+                      <rect x={MARGIN} y={y} width={gridWidth} height={ROW_HEIGHT} fill={COLOURS.raised} />
                       <text x={MARGIN + 2 + band.depth * 6} y={textY} fontWeight={700}>
                         {cut(`${band.name ? `${band.name} ${band.title}` : band.title} (${band.count})`, gridWidth - 4 - band.depth * 6, FONT, true)}
                       </text>
@@ -453,10 +453,13 @@ export function PrintView({
                     })}
                     <g clipPath={`url(#print-${p}-gantt)`}>
                     {float && <line x1={float[0]} x2={float[1]} y1={y + 6} y2={y + 6} stroke={COLOURS.float} strokeWidth={0.6} />}
-                    {remaining && <rect x={remaining[0]} y={y + 3} width={Math.max(remaining[1] - remaining[0], 0.8)} height={6} fill={colour} />}
+                    {remaining &&
+                      linesOf(6, bar.critical).map((line) => (
+                        <rect key={line.top} x={remaining[0]} y={y + 3 + line.top} width={Math.max(remaining[1] - remaining[0], 0.8)} height={line.height} fill={colour} />
+                      ))}
                     {actual && <rect x={actual[0]} y={y + 3} width={Math.max(actual[1] - actual[0], 0.8)} height={6} fill={COLOURS.actual} />}
                     {bar.kind === "milestone" && at !== null && at >= ganttLeft && at <= ganttLeft + ganttWidth && (
-                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z`} fill={colour} />
+                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z${bar.critical ? " m 0 2.4 l 1.6 1.6 l -1.6 1.6 l -1.6 -1.6 z" : ""}`} fill={colour} fillRule="evenodd" />
                     )}
                     </g>
                   </g>
@@ -477,7 +480,7 @@ export function PrintView({
             {/* The legend and the page's number. */}
             <g className="print-footer" transform={`translate(${MARGIN} ${page.height - MARGIN - 6})`}>
               {[
-                { label: "Critical", colour: COLOURS.critical, kind: "bar" },
+                { label: "Critical", colour: COLOURS.critical, kind: "double" },
                 { label: "Other work", colour: COLOURS.other, kind: "bar" },
                 { label: "Work done", colour: COLOURS.actual, kind: "bar" },
                 { label: "Milestone", colour: COLOURS.other, kind: "milestone" },
@@ -485,7 +488,10 @@ export function PrintView({
                 { label: "Data date", colour: COLOURS.dataDate, kind: "dash" },
               ].map((item, k) => (
                 <g key={item.label} transform={`translate(${k * 70} 0)`}>
-                  {item.kind === "bar" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} />}
+                  {(item.kind === "bar" || item.kind === "double") &&
+                    linesOf(6, item.kind === "double").map((line) => (
+                      <rect key={line.top} x={0} y={-6 + line.top} width={12} height={line.height} fill={item.colour} />
+                    ))}
                   {item.kind === "milestone" && <path d="M 6 -8 l 4 4 l -4 4 l -4 -4 z" fill={item.colour} />}
                   {item.kind === "line" && <line x1={0} x2={12} y1={-3} y2={-3} stroke={item.colour} strokeWidth={0.6} />}
                   {item.kind === "dash" && <line x1={6} x2={6} y1={-8} y2={1} stroke={item.colour} strokeDasharray="3 2" />}
