@@ -349,10 +349,12 @@ fn a_baseline_with_nothing_due_says_so() {
     assert_eq!(missed.outcome, Outcome::NotApplicable);
     let index = checked(&s, &baseline, &Thresholds::default(), "dcma-14-bei");
     assert_eq!(index.outcome, Outcome::NotApplicable);
+    // A5 and X9 are in only one of the two, as in `progressed`.
     for check in [missed, index] {
         assert_eq!(
             check.measure,
-            "no activity's baseline finish is on or before the data date"
+            "no activity's baseline finish is on or before the data date; 2 in only one of the \
+             file and the baseline, left out"
         );
     }
 }

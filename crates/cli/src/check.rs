@@ -898,6 +898,7 @@ pub fn run(
         (project, against),
         (&limits, &own),
     )?;
+    loaded.warn_rounded_lags();
     let text = if json {
         serde_json::to_string_pretty(&report).unwrap_or_default() + "\n"
     } else if let Some(format) = format {
