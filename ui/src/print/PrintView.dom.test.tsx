@@ -137,6 +137,22 @@ describe("the print view", () => {
     expect(done?.querySelectorAll("line")).toHaveLength(1);
   });
 
+  it("edges critical work in ink: round a bar, or along the top and bottom of one too narrow", () => {
+    const rows = many();
+    (rows.critical as boolean[])[0] = true;
+    (rows.critical as boolean[])[1] = true;
+    // A critical task with no length prints at the narrowest width.
+    rows.early_finish[1] = rows.early_start[1] ?? null;
+    printed(rows, 2);
+    const [wide, narrow] = [...document.querySelectorAll(".print-row")];
+    const bar = wide?.querySelector('rect[fill="#b71c1c"]');
+    expect(bar?.getAttribute("stroke")).toBe("#08111f");
+    expect(bar?.getAttribute("stroke-width")).toBe("0.75");
+    const edges = narrow?.querySelectorAll('.print-critical-narrow rect[fill="#08111f"]');
+    expect(edges).toHaveLength(2);
+    expect(narrow?.querySelector('.print-critical-narrow rect[fill="#b71c1c"]')?.getAttribute("stroke")).toBeNull();
+  });
+
   it("spans the timescale over what's printed, not what's filtered out", () => {
     const rows = many();
     rows.early_finish[299] = "2046-01-01 17:00";

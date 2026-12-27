@@ -2584,6 +2584,10 @@ button.inspector-value.refused {
   stroke: var(--text);
   stroke-width: 2;
 }
+/* A hollow dot already drawn in ink, as on the first lane, shows it's chosen by a heavier ring. */
+.history-dot.hollow.chosen {
+  stroke-width: 3.5;
+}
 .history-hit {
   fill: transparent;
   cursor: pointer;

@@ -35,6 +35,26 @@ const COLOURS = PAPER_COLOURS;
 /** Where work done sits in a bar 6 tall. */
 const DONE = doneIn(6);
 
+/** The ink edge round critical work, in points. */
+const EDGE = 0.75;
+
+/**
+ * A printed bar 6 tall: solid, and for critical work with an ink edge, or
+ * on a bar too narrow for an outline, ink along its top and bottom.
+ */
+function PrintedBar({ x, y, width, fill, critical }: { x: number; y: number; width: number; fill: string; critical: boolean }) {
+  if (critical && width < 3) {
+    return (
+      <g className="print-critical-narrow">
+        <rect x={x} y={y} width={width} height={6} fill={fill} />
+        <rect x={x} y={y} width={width} height={EDGE} fill={COLOURS.ink} />
+        <rect x={x} y={y + 6 - EDGE} width={width} height={EDGE} fill={COLOURS.ink} />
+      </g>
+    );
+  }
+  return <rect x={x} y={y} width={width} height={6} fill={fill} {...(critical ? { stroke: COLOURS.ink, strokeWidth: EDGE } : {})} />;
+}
+
 /** A column printed: which, and its width on screen. */
 export interface PrintColumn {
   id: ColumnId;
@@ -455,19 +475,10 @@ export function PrintView({
                     })}
                     <g clipPath={`url(#print-${p}-gantt)`}>
                     {float && <line x1={float[0]} x2={float[1]} y1={y + 6} y2={y + 6} stroke={COLOURS.float} strokeWidth={0.6} />}
-                    {remaining && (
-                      <rect
-                        x={remaining[0]}
-                        y={y + 3}
-                        width={Math.max(remaining[1] - remaining[0], 0.8)}
-                        height={6}
-                        fill={colour}
-                        {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.75 } : {})}
-                      />
-                    )}
+                    {remaining && <PrintedBar x={remaining[0]} y={y + 3} width={Math.max(remaining[1] - remaining[0], 0.8)} fill={colour} critical={bar.critical} />}
                     {actual && <rect x={actual[0]} y={y + 3 + DONE.top} width={Math.max(actual[1] - actual[0], 0.8)} height={DONE.height} fill={COLOURS.actual} />}
                     {bar.kind === "milestone" && at !== null && at >= ganttLeft && at <= ganttLeft + ganttWidth && (
-                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z`} fill={colour} {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.75 } : {})} />
+                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z`} fill={colour} {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: EDGE } : {})} />
                     )}
                     </g>
                   </g>
@@ -497,7 +508,7 @@ export function PrintView({
               ].map((item, k) => (
                 <g key={item.label} transform={`translate(${k * 70} 0)`}>
                   {item.kind === "bar" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} />}
-                  {item.kind === "critical" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} stroke={COLOURS.ink} strokeWidth={0.75} />}
+                  {item.kind === "critical" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} stroke={COLOURS.ink} strokeWidth={EDGE} />}
                   {item.kind === "done" && <rect x={0} y={-6 + DONE.top} width={12} height={DONE.height} fill={item.colour} />}
                   {item.kind === "milestone" && <path d="M 6 -8 l 4 4 l -4 4 l -4 -4 z" fill={item.colour} />}
                   {item.kind === "line" && <line x1={0} x2={12} y1={-3} y2={-3} stroke={item.colour} strokeWidth={0.6} />}
