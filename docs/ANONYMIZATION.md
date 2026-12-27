@@ -13,7 +13,7 @@ substrings: activity-code value `A` does not require changing `CALENDAR`.
 The source and existing output files are never overwritten. Validation occurs
 in memory before a temporary output is created; installation refuses an existing
 path. Errors use `totalfloat.error/1`. Successful JSON uses
-`totalfloat.anonymize/1`, with counts and no private mapping or original values.
+[`totalfloat.anonymize/1`](schemas/anonymize-1.schema.json), with counts and no private mapping or original values.
 Without `--report`, per-field counts are omitted.
 
 The seed defaults to 0. Identical input and seed produce identical output. Labels are handed out in an order hashed from each value, so a label says nothing about where its source sorted.

@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 mod cpm;
+mod drag;
 mod explain;
 mod graph;
 mod level;
@@ -39,11 +40,14 @@ mod provenance;
 mod result;
 mod spread;
 
+pub use drag::{drag, drag_of};
 pub use explain::{
     ExplainError, ExplainStep, Explanation, RENDERED_ENDS, explain, explain_with_projects,
     explain_with_results,
 };
-pub use level::capacity::{activity_leveling_calendar, period_limit, resource_limit};
+pub use level::capacity::{
+    activity_leveling_calendar, period_limit, resource_limit, rounded as hundredths,
+};
 pub use level::{
     CalendarWarning, Held, LevelingReport, Overload, OverloadUse, ResourceLink, ResourceLinkSource,
 };
@@ -354,5 +358,7 @@ pub fn schedule_with_projects_reusing(
     schedule_reusing(schedule, options, (projects, opened), previous)
 }
 
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod tests;

@@ -8,15 +8,18 @@ use totalfloat_xer::anonymize::anonymize;
 use crate::error::{CliError, exit};
 use crate::output::{permissions_of, print_line, refuse_existing, write_new};
 
-#[derive(Serialize)]
+/// Cells scrubbed in one field.
+#[derive(Serialize, schemars::JsonSchema)]
 struct FieldCount {
     table: String,
     field: String,
     count: usize,
 }
 
-#[derive(Serialize)]
-struct Report {
+/// `totalfloat.anonymize/1`.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct Report {
+    #[schemars(extend("const" = "totalfloat.anonymize/1"))]
     schema: &'static str,
     seed: u64,
     scrubbed_cells: usize,

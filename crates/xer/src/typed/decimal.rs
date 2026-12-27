@@ -123,6 +123,56 @@ impl Decimal {
         None
     }
 
+    /// Decimal hours as the nearest whole number of minutes, half a minute
+    /// away from zero, with integer arithmetic only (TF-012 item 4,
+    /// docs/rules/TF-012-xer-hours-and-whole-minutes.md).
+    ///
+    /// `None` for a value with more than 38 decimal places once trailing
+    /// zeros are dropped, or one outside the `i64` minute range.
+    #[must_use]
+    pub fn nearest_minutes(self) -> Option<totalfloat_model::Minutes> {
+        let (coefficient, scale) = self.trimmed();
+        let magnitude = match scale {
+            0 => coefficient.checked_mul(60)?,
+            1 => coefficient.checked_mul(6)?,
+            2..=38 => {
+                // hours * 60 = c * 3 / (5 * 10^(s - 2)). Split off the whole
+                // hours first, so c * 3 stays below 10^38 * 3.
+                let per_hour = 10u128.checked_pow(scale.unsigned_abs())?;
+                let whole = (coefficient / per_hour).checked_mul(60)?;
+                let divisor = 5 * 10u128.checked_pow(scale.unsigned_abs() - 2)?;
+                let part = (coefficient % per_hour) * 3;
+                let minutes = part / divisor + u128::from(part % divisor * 2 >= divisor);
+                whole.checked_add(minutes)?
+            }
+            _ => return None,
+        };
+        // Signed before narrowing, so a lead that rounds to `i64::MIN` reads.
+        let magnitude = i128::try_from(magnitude).ok()?;
+        let signed = if self.coefficient < 0 {
+            -magnitude
+        } else {
+            magnitude
+        };
+        Some(totalfloat_model::Minutes::new(i64::try_from(signed).ok()?))
+    }
+
+    /// Decimal places once trailing zeros are dropped: 2 for `2.6400`.
+    #[must_use]
+    pub fn significant_places(self) -> i32 {
+        self.trimmed().1
+    }
+
+    /// The magnitude's coefficient and scale without trailing zeros.
+    fn trimmed(self) -> (u128, i32) {
+        let (mut coefficient, mut scale) = (self.coefficient.unsigned_abs(), self.scale);
+        while scale > 0 && coefficient % 10 == 0 {
+            coefficient /= 10;
+            scale -= 1;
+        }
+        (coefficient, scale)
+    }
+
     fn minute_ratio(self) -> Option<(i128, i128)> {
         // Cancel factors shared by 60 and powers of ten before multiplying.
         Some(match self.scale {

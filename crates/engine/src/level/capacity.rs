@@ -88,9 +88,21 @@ pub fn resource_limit(
 /// on a resource needs no room on it.
 pub(crate) const NONE: f64 = 1e-9;
 
+/// How far, as a share of a value, floating-point error may leave it below
+/// a half hundredth it is exactly and still round up: sixteen units in the
+/// last place, which covers a few sums and products. A long sum can lose
+/// more, and then its rounding follows the sum floating point gives.
+pub(crate) const SLIP: f64 = 16.0 * f64::EPSILON;
+
 /// A value to hundredths, as limits and demand are compared (TF-043, item 12).
-pub(crate) fn rounded(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
+/// A half hundredth rounds away from zero, and so does a value floating-point
+/// error left just short of one: 2.2 plus 5.805 sums to 8.004999999999999,
+/// and rounds to 8.01 as 8.005 does.
+///
+/// `query --usage` and `portfolio capacity` round with it too, so they call
+/// a day over its limit where leveling does.
+pub fn rounded(value: f64) -> f64 {
+    (value * 100.0 * (1.0 + SLIP)).round() / 100.0
 }
 
 /// Whether `units` more, on top of `placed`, stay within `limit`, each

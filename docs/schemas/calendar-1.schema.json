@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "Day": {
+      "properties": {
+        "date": {
+          "description": "The date, or nothing for a day of the standard week.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hours": {
+          "format": "double",
+          "type": "number"
+        },
+        "shifts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weekday": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "weekday",
+        "hours",
+        "shifts"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.calendar/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.calendar/1`.",
+  "properties": {
+    "days": {
+      "description": "Every date in the range, when both ends are given.",
+      "items": {
+        "$ref": "#/$defs/Day"
+      },
+      "type": "array"
+    },
+    "exceptions": {
+      "items": {
+        "$ref": "#/$defs/Day"
+      },
+      "type": "array"
+    },
+    "exceptions_total": {
+      "description": "Dates that differ from the work week, within the range if there is one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "file": {
+      "type": "string"
+    },
+    "hours_per_day": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "hours_per_week": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "project": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "totalfloat.calendar/1",
+      "type": "string"
+    },
+    "week": {
+      "items": {
+        "$ref": "#/$defs/Day"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "file",
+    "id",
+    "name",
+    "kind",
+    "project",
+    "hours_per_day",
+    "hours_per_week",
+    "week",
+    "exceptions_total",
+    "exceptions",
+    "days"
+  ],
+  "title": "totalfloat.calendar/1",
+  "type": "object"
+}

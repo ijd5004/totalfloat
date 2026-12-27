@@ -1930,6 +1930,7 @@ version = "0.5.1"
 dependencies = [
  "proptest",
  "quick-xml",
+ "schemars",
  "serde",
  "thiserror",
  "totalfloat-model",

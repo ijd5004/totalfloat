@@ -1097,6 +1097,40 @@ fn emitted_commands_replay_to_the_same_report() {
     assert_eq!(code, Some(1));
 }
 
+/// An edits file saved with a UTF-8 byte-order mark, as some Windows tools
+/// save JSON, reads the same as one without: a bare list or a document.
+#[test]
+fn an_edits_file_with_a_byte_order_mark_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let list =
+        r#"[{"op": "add_activity", "code": "A1", "name": "Dig", "wbs": "P", "duration": "5d"}]"#;
+    let document = format!(r#"{{"schema": "totalfloat.command/1", "edits": {list}}}"#);
+    for (name, text) in [("list", list.to_owned()), ("document", document)] {
+        let mut built = Vec::new();
+        for (mark, prefix) in [("plain", ""), ("marked", "\u{feff}")] {
+            let edits = directory.path().join(format!("{name}-{mark}.json"));
+            std::fs::write(&edits, format!("{prefix}{text}")).unwrap();
+            let out = directory.path().join(format!("{name}-{mark}.xer"));
+            let (code, _, stderr) = run(&[
+                "new",
+                "--code",
+                "P",
+                "--name",
+                "N",
+                "--data-date",
+                "2026-03-02 08:00",
+                "--edits",
+                edits.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ]);
+            assert_eq!(code, Some(0), "{name} {mark}: {stderr}");
+            built.push(std::fs::read(&out).unwrap());
+        }
+        assert_eq!(built[0], built[1], "{name}");
+    }
+}
+
 #[test]
 fn a_command_document_from_a_later_version_is_refused_by_name() {
     let directory = tempfile::tempdir().unwrap();
@@ -3072,6 +3106,21 @@ fn early_start(file: &str, activity: &str) -> String {
 }
 
 #[test]
+fn a_link_names_only_the_activity_no_project_holds() {
+    for (file, link, said) in [
+        (FS_LINK, "ZZ>A2", "no project holds ZZ"),
+        (FS_LINK, "ZZ>ZZ", "no project holds ZZ"),
+        (TWO_PROJECTS, "A1>B1", "no one project holds both A1 and B1"),
+    ] {
+        let (code, stdout, _) = run(&["edit", file, "--link", link, "--json"]);
+        assert_ne!(code, Some(0), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "no-such-activity", "{doc}");
+        assert_eq!(doc["error"]["message"], said, "{doc}");
+    }
+}
+
+#[test]
 fn a_link_between_projects_is_one_row_and_both_recalculate() {
     let directory = tempfile::tempdir().unwrap();
     let file = TWO_PROJECTS;
@@ -3709,7 +3758,7 @@ const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
 
 /// The refusal TF-012 item 7 gives for the fixture's three unreadable lags.
 const UNREADABLE_LAGS_REFUSAL: &str = "project 1 lost 0 tasks and 3 relationships in mapping, so it isn't the network its stored results came from:
-  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes
+  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `99999999999999999999.004` hours, which is too large
   TASKPRED row 3: relationship 3 from A3 to A4 was left out: lag_hr_cnt is `1,5`, which isn't a number of hours
   TASKPRED row 4: relationship 4 from A4 to A5 was left out: lag_hr_cnt is `8h`, which isn't a number of hours";
 
@@ -3765,6 +3814,123 @@ fn an_edit_keeps_the_refusal_and_its_rows() {
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["error"]["code"], "incomplete-network", "{stdout}");
     assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+}
+
+const SUB_MINUTE_LAGS: &str = "../../fixtures/xer/sub-minute-lags.xer";
+
+/// TF-012 item 4: lags of 2.64, 2.475 and -2.475 hours are read as 158, 149
+/// and -149 minutes, with a warning for each naming the relationship, the
+/// value as written and the minutes used, and the project is calculated.
+#[test]
+fn a_lag_that_is_a_fraction_of_a_minute_is_read_as_the_nearest_minute() {
+    let (code, stdout, _) = run(&["schedule", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let read_as = |row: u32, from: &str, to: &str, lag: &str, minutes: i32| {
+        format!(
+            "TASKPRED row {row}: relationship {row} from {from} to {to}: lag_hr_cnt is `{lag}` hours, which isn't a whole number of minutes, so it's read as {minutes} minutes"
+        )
+    };
+    assert_eq!(
+        doc["rounded_lags"],
+        serde_json::json!([
+            read_as(2, "A2", "A3", "2.64", 158),
+            read_as(3, "A3", "A4", "2.475", 149),
+            read_as(4, "A4", "A5", "-2.475", -149),
+        ])
+    );
+    assert_eq!(doc["rounded_lags_total"], 3);
+    // Each lag counts on its predecessor's calendar: A2 and A3 work 08:00 to
+    // midnight every day, A4 08:00 to 17:00 on weekdays with lunch at 12:00.
+    let early_start = |code: &str| {
+        let activity = doc["projects"][0]["changes"]["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["code"] == code)
+            .unwrap();
+        let field = activity["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == "early_start")
+            .unwrap();
+        field["to"].as_str().unwrap().to_owned()
+    };
+    // A2 finishes 2026-01-13 17:00; 158 minutes later.
+    assert_eq!(early_start("A3"), "2026-01-13 19:38");
+    // A3 finishes 2026-01-14 11:38; 149 minutes later.
+    assert_eq!(early_start("A4"), "2026-01-14 14:07");
+    // A4 finishes 2026-01-15 14:07; 149 working minutes earlier.
+    assert_eq!(early_start("A5"), "2026-01-15 10:38");
+    let (_, human, _) = run(&["schedule", SUB_MINUTE_LAGS]);
+    assert!(
+        human.contains(&format!("warning: {}", read_as(2, "A2", "A3", "2.64", 158))),
+        "{human}"
+    );
+}
+
+/// TF-012 item 4: `check`, `query` and `export` warn on stderr about each
+/// lag read as the nearest minute, and leave their reports unchanged.
+#[test]
+fn check_query_and_export_warn_about_a_rounded_lag() {
+    let warnings = [
+        "warning: TASKPRED row 2: relationship 2 from A2 to A3: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes, so it's read as 158 minutes",
+        "warning: TASKPRED row 3: relationship 3 from A3 to A4: lag_hr_cnt is `2.475` hours, which isn't a whole number of minutes, so it's read as 149 minutes",
+        "warning: TASKPRED row 4: relationship 4 from A4 to A5: lag_hr_cnt is `-2.475` hours, which isn't a whole number of minutes, so it's read as -149 minutes",
+    ];
+    let warned = |what: &str, stderr: &str| {
+        for warning in warnings {
+            assert!(stderr.contains(warning), "{what}: {stderr}");
+        }
+    };
+    // check: the warning, and a JSON report that still parses.
+    let (code, stdout, stderr) = run(&["check", SUB_MINUTE_LAGS, "--json"]);
+    assert!(matches!(code, Some(0 | 3)), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("check", &stderr);
+    // query
+    let (code, stdout, stderr) = run(&["query", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("query", &stderr);
+    // export: the file written uses the minutes the lag is read as.
+    let dir = tempfile::tempdir().unwrap();
+    let xml = dir.path().join("out.xml");
+    let (code, stdout, stderr) = run(&[
+        "export",
+        SUB_MINUTE_LAGS,
+        "--to",
+        "msproject",
+        "-o",
+        xml.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("Wrote"), "{stdout}");
+    warned("export", &stderr);
+    // A file with whole-minute lags gives no such warning.
+    let (_, _, stderr) = run(&["query", FIXTURE, "--json"]);
+    assert!(!stderr.contains("lag_hr_cnt"), "{stderr}");
+}
+
+/// TF-012 items 4 and 6: a file written from one with rounded lags keeps
+/// each lag as written, since no edit changed it.
+#[test]
+fn a_rounded_lag_keeps_its_spelling_in_a_written_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.xer");
+    let (code, stdout, _) = run(&[
+        "schedule",
+        SUB_MINUTE_LAGS,
+        "-o",
+        out.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let written = std::fs::read_to_string(&out).unwrap();
+    for lag in ["\tPR_FS\t2.64\t", "\tPR_FS\t2.475\t", "\tPR_FS\t-2.475\t"] {
+        assert!(written.contains(lag), "{lag:?} in {written}");
+    }
 }
 
 /// The refusal names each value however many other warnings the file has:
@@ -3877,6 +4043,49 @@ fn a_reader_that_goes_away_ends_the_command_quietly() {
         .unwrap();
     drop(child.stdout.take());
     assert_eq!(child.wait().unwrap().code(), Some(0));
+}
+
+/// A loop through relationships is named by its activities' Activity IDs, in
+/// the order the relationships run, by `schedule` (with and without
+/// leveling), `explain` and `query --driving-path-to` (issue #267).
+#[test]
+fn a_loop_is_named_by_its_activity_ids() {
+    let directory = tempfile::tempdir().unwrap();
+    // leveling.xer links A2 -> A3 -> M1; this turns A1 -> M1 into M1 -> A2.
+    let file = edited(
+        directory.path(),
+        "leveling",
+        &[
+            ("TASKPRED", "903", "task_id", "103"),
+            ("TASKPRED", "903", "pred_task_id", "102"),
+        ],
+    );
+    let named = "project 1: relationships make a loop: M1 -> A2 -> A3 -> M1";
+    let hint = "remove or reverse one of the relationships in the loop";
+    for args in [
+        &["schedule", file.as_str(), "--json"][..],
+        &["schedule", file.as_str(), "--level", "--json"][..],
+    ] {
+        let (code, stdout, _) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+        assert_eq!(doc["error"]["message"], named, "{stdout}");
+        assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    }
+    for args in [
+        &["explain", file.as_str(), "A2"][..],
+        &["query", file.as_str(), "--driving-path-to", "A2"][..],
+    ] {
+        let (code, stdout, stderr) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        assert!(
+            stderr.starts_with(&format!("error[schedule-refused]: {named}\n")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("ActivityId("), "{stderr}");
+        assert!(stderr.ends_with(&format!("  hint: {hint}\n")), "{stderr}");
+    }
 }
 
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
@@ -4008,7 +4217,21 @@ fn query_json_matches_the_published_schema() {
     );
 
     let row = &schema["properties"]["rows"]["items"]["properties"];
-    assert_eq!(keys(&doc["rows"][0]), keys(row));
+    // `all` leaves out drag_hours, which is calculated only when named (TF-046).
+    let mut every = keys(row);
+    every.retain(|key| key != "drag_hours");
+    assert_eq!(keys(&doc["rows"][0]), every);
+    // Drag is calculated, so it needs a file the engine can schedule: this
+    // one links to a project it doesn't hold, and is refused.
+    let (code, stdout, _) = run(&["query", FIXTURE, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("schedule-refused"), "{stdout}");
+    let (code, stdout, stderr) = run(&["query", FS_LINK, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let named: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    for drag in named["rows"].as_array().unwrap() {
+        assert!(drag["drag_hours"].is_number(), "{drag}");
+    }
     for row in doc["rows"].as_array().unwrap() {
         assert!(row["id"].is_u64());
         assert!(row["code"].is_string());
@@ -6513,6 +6736,81 @@ fn trend_renders_text_markdown_and_csv() {
     let csv = render(Some("--csv"));
     assert!(csv.starts_with("Project,Source,Data date,Finish,"));
     assert_eq!(csv.lines().count(), 3);
+}
+
+/// A `--milestone` Activity ID that no point holds as a milestone gets a
+/// warning that says why: no activity has it, or it isn't a milestone. One
+/// some points hold and others don't gets none (#278).
+#[test]
+fn trend_warns_of_a_milestone_no_point_holds() {
+    let args = [
+        "trend",
+        FS_LINK,
+        FS_LINK,
+        "--milestone",
+        "ZZ",
+        "--milestone",
+        "A1",
+        "--json",
+    ];
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&args)).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        warnings.contains(&"Milestone ZZ: no point has an activity ZZ".into()),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(
+            &"Milestone A1: A1 isn't a milestone at any point; it is a task activity".into()
+        ),
+        "{warnings:?}"
+    );
+    // The readings themselves are as they were.
+    let point = &report["projects"][0]["points"][0];
+    assert_eq!(point["milestones"][0]["code"], "ZZ");
+    assert_eq!(point["milestones"][0]["date"], serde_json::Value::Null);
+    let text = trend_success(&args[..args.len() - 1]);
+    assert!(
+        text.contains("Warning: Milestone ZZ: no point has an activity ZZ"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Warning: Milestone A1: A1 isn't a milestone"),
+        "{text}"
+    );
+
+    // M1 is in the first file and not in the plain fixture.
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let first = files[0].to_str().unwrap();
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&[
+        "trend",
+        first,
+        FS_LINK,
+        "--milestone",
+        "M1",
+        "--json",
+    ]))
+    .unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("Milestone M1:")),
+        "{warnings:?}"
+    );
+    // One point has a date for M1 and the other has none.
+    let dates: Vec<_> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["points"].as_array().unwrap())
+        .map(|point| point["milestones"][0]["date"].clone())
+        .collect();
+    assert!(dates.iter().any(serde_json::Value::is_string), "{dates:?}");
+    assert!(dates.iter().any(serde_json::Value::is_null), "{dates:?}");
+    let text = trend_success(&["trend", first, FS_LINK, "--milestone", "M1"]);
+    assert!(!text.contains("Warning: Milestone M1:"), "{text}");
 }
 
 #[test]

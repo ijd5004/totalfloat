@@ -30,6 +30,7 @@ const FIELDS: Fields = {
     { label: "Owner", data_type: "text" },
     { label: "Weight", data_type: "number" },
   ],
+  notebook_topics: ["Scope", "Basis", "risk", "Access"],
 };
 
 /**
@@ -358,6 +359,25 @@ describe("the inspector's detail edits", () => {
     await settle(50);
     expect(previews.at(-1)?.[2]).toEqual({ op: "add_note", activity: "A2", topic: "Basis", text: "Quantities from the take-off" });
     expect(notes.getByText("Quantities from the take-off")).toBeTruthy();
+  });
+
+  it("offers the file's notebook topics, less those the activity has a note under", async () => {
+    const { api } = server();
+    inspect(api);
+    await settle();
+    const notes = within(section("Notes"));
+    const offered = () => {
+      const list = (notes.getByLabelText("Notebook topic") as HTMLInputElement).list;
+      return [...(list?.options ?? [])].map((option) => option.value);
+    };
+    // A2 has notes under Scope and Risk, in any case.
+    expect(offered()).toEqual(["Basis", "Access"]);
+    fireEvent.change(notes.getByLabelText("Notebook topic"), { target: { value: "Basis" } });
+    fireEvent.change(notes.getByLabelText("New note"), { target: { value: "Quantities from the take-off" } });
+    fireEvent.click(notes.getByRole("button", { name: "Add note" }));
+    await settle(50);
+    // One being added is held too.
+    expect(offered()).toEqual(["Access"]);
   });
 
   it("refuses a second note under a topic that has one, without sending it", async () => {
