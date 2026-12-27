@@ -895,88 +895,58 @@ fn under_way() -> Schedule {
 #[test]
 fn the_total_float_consumption_index_predicts_float_and_finish() {
     let id = "total-float-consumption-index";
-    let index = check(&under_way(), id);
+    let measure = "0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the \
+                   required finish, finishing 2026-02-10 08:00";
+    // It passes or fails only with a baseline; the baseline doesn't change
+    // what it measures.
+    let baseline = Baseline::default();
+    let index = checked(&under_way(), &baseline, &Thresholds::default(), id);
     assert_eq!(index.outcome, Outcome::Fail);
-    assert_eq!(
-        index.measure,
-        "0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the required \
-         finish, finishing 2026-02-10 08:00"
-    );
+    assert_eq!(index.measure, measure);
     let lenient = Thresholds {
         total_float_consumption_index: 0.75,
         ..Thresholds::default()
     };
-    let report = assess(&under_way(), &[], &lenient);
-    let lenient = report.checks.iter().find(|c| c.id == id).unwrap();
-    assert_eq!(lenient.outcome, Outcome::Pass);
-
-    // With no required finish, float runs to the baseline's finish: two days
-    // ahead gives 1.20, and 6.8 days of float over the 34 days to it.
-    let mut s = under_way();
-    s.project.must_finish_by = None;
-    let baseline = Baseline {
-        finish: Some(at("2026-02-08 08:00")),
-        ..Baseline::default()
-    };
-    let index = checked(&s, &baseline, &Thresholds::default(), id);
-    assert_eq!(index.outcome, Outcome::Pass);
     assert_eq!(
-        index.measure,
-        "1.20, limit 1, in elapsed time; at this rate 6.8 days of float to the baseline \
-         finish, finishing 2026-02-01 12:48"
+        checked(&under_way(), &baseline, &lenient, id).outcome,
+        Outcome::Pass
+    );
+
+    // Without a baseline it gives the same measure as n/a, so a plain check
+    // doesn't fail on it.
+    let alone = check(&under_way(), id);
+    assert_eq!(alone.outcome, Outcome::NotApplicable);
+    assert_eq!(
+        alone.measure,
+        format!("{measure}; it counts with a baseline")
+    );
+    assert_eq!(
+        assess(&under_way(), &[], &Thresholds::default()).failed(),
+        0
     );
 }
 
 #[test]
 fn the_total_float_consumption_index_says_why_it_cant_answer() {
     let id = "total-float-consumption-index";
+    let reason = |s: &Schedule| checked(s, &Baseline::default(), &Thresholds::default(), id);
+    // No required finish: n/a, with a baseline or without.
     let mut s = under_way();
     s.project.must_finish_by = None;
-    let check = check(&s, id);
-    assert_eq!(check.outcome, Outcome::NotApplicable);
-    assert_eq!(
-        check.measure,
-        "the project has no required finish date, and no baseline was given"
-    );
+    for check in [check(&s, id), reason(&s)] {
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        assert_eq!(check.measure, "the project has no required finish date");
+    }
     let mut s = under_way();
     s.project.data_date = Some(at("2026-01-05 08:00"));
-    let check = super::assess(&s, &[], &Thresholds::default())
-        .checks
-        .into_iter()
-        .find(|c| c.id == id)
-        .unwrap();
     assert_eq!(
-        check.measure,
+        reason(&s).measure,
         "no time has passed since the project's start"
     );
     let mut s = under_way();
     s.project.must_finish_by = Some(at("2026-01-01 08:00"));
-    let check = super::assess(&s, &[], &Thresholds::default())
-        .checks
-        .into_iter()
-        .find(|c| c.id == id)
-        .unwrap();
     assert_eq!(
-        check.measure,
-        "the finish it measures to isn't after the project's start"
+        reason(&s).measure,
+        "the required finish isn't after the project's start"
     );
-    let mut s = under_way();
-    s.project.must_finish_by = None;
-    for (baseline, wanted) in [
-        (
-            Baseline::unpaired(),
-            "no project in the baseline pairs with this one",
-        ),
-        (
-            Baseline::default(),
-            "the project has no required finish date, and the baseline has no finish",
-        ),
-    ] {
-        let check = assess_against(&s, &[], &Thresholds::default(), Some(&baseline))
-            .checks
-            .into_iter()
-            .find(|c| c.id == id)
-            .unwrap();
-        assert_eq!(check.measure, wanted);
-    }
 }

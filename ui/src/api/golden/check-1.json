@@ -213,7 +213,7 @@
         {
           "id": "total-float-consumption-index",
           "listed": [],
-          "measure": "the project has no required finish date, and no baseline was given",
+          "measure": "the project has no required finish date",
           "name": "Total float consumption index",
           "offenders": 0,
           "outcome": "not-applicable",

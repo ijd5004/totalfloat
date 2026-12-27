@@ -257,10 +257,6 @@ pub struct Baseline {
     /// The baseline's data date: where the status period the current
     /// execution index measures begins.
     pub data_date: Option<DateTime>,
-    /// The baseline project's finish: its stored scheduled finish, or else
-    /// its latest finish. The total float consumption index measures float
-    /// to it when the project has no required finish.
-    pub finish: Option<DateTime>,
     /// No project in the baseline pairs with the one checked, so the checks
     /// against it say so rather than measure.
     pub unpaired: bool,
@@ -283,17 +279,10 @@ impl Baseline {
             .filter(|a| !is_span(a) && a.activity_type.is_milestone())
             .map(|a| a.code.clone())
             .collect();
-        let latest = schedule
-            .activities
-            .values()
-            .filter(|a| !is_span(a))
-            .filter_map(|a| a.actual_finish.or(a.stored.early_finish))
-            .max();
         Self {
             finishes,
             milestones,
             data_date: schedule.project.data_date,
-            finish: schedule.project.stored.scheduled_finish.or(latest),
             unpaired: false,
         }
     }
@@ -780,36 +769,19 @@ impl Facts<'_> {
     }
 
     /// NDIA PASEG §10.4.6: (time since the project's start + float to the
-    /// required finish) / time since the start, in elapsed time. Float runs
-    /// to the baseline's finish when the project has no required finish.
-    /// The measure carries the index over the whole project: the float it
-    /// predicts at the finish, and the finish date that gives.
+    /// required finish) / time since the start, in elapsed time, and n/a
+    /// without a required finish. The measure carries the index over the
+    /// whole project: the float it predicts at the finish, and the finish
+    /// date that gives. Without a baseline it is n/a with that measure, so
+    /// it never fails a plain check.
     fn total_float_consumption_index(&self) -> Check {
         let head = (
             "total-float-consumption-index",
             "Total float consumption index",
         );
         let project = &self.schedule.project;
-        let (target, to) = match (project.must_finish_by, self.baseline) {
-            (Some(required), _) => (required, "the required finish"),
-            (None, Some(baseline)) if baseline.unpaired => {
-                return not_applicable(head, UNPAIRED);
-            }
-            (None, Some(baseline)) => match baseline.finish {
-                Some(finish) => (finish, "the baseline finish"),
-                None => {
-                    return not_applicable(
-                        head,
-                        "the project has no required finish date, and the baseline has no finish",
-                    );
-                }
-            },
-            (None, None) => {
-                return not_applicable(
-                    head,
-                    "the project has no required finish date, and no baseline was given",
-                );
-            }
+        let Some(target) = project.must_finish_by else {
+            return not_applicable(head, "the project has no required finish date");
         };
         let forecast = project
             .stored
@@ -833,10 +805,7 @@ impl Facts<'_> {
         let float = target.minutes_since(forecast).get();
         let duration = target.minutes_since(start).get();
         if duration <= 0 {
-            return not_applicable(
-                head,
-                "the finish it measures to isn't after the project's start",
-            );
+            return not_applicable(head, "the required finish isn't after the project's start");
         }
         #[allow(clippy::cast_precision_loss, reason = "minutes are far below 2^52")]
         let (index, predicted) = {
@@ -849,25 +818,26 @@ impl Facts<'_> {
         )]
         let finish_date = target.checked_add(Minutes::new(-(predicted.round() as i64)));
         let limit = self.thresholds.total_float_consumption_index;
-        let outcome = if index >= limit {
-            Outcome::Pass
-        } else {
-            Outcome::Fail
-        };
         // A predicted finish before the data date can't happen, so the
         // measure leaves it out and keeps only the predicted float.
         let finishes = finish_date
             .filter(|date| *date >= data_date)
             .map_or_else(String::new, |date| format!(", finishing {date}"));
-        finish_test(
-            head,
-            outcome,
-            format!(
-                "{index:.2}, limit {limit}, in elapsed time; at this rate {:.1} days of float to {to}{finishes}",
-                predicted / 1440.0
-            ),
-            Offenders::written(Vec::new()),
-        )
+        let measure = format!(
+            "{index:.2}, limit {limit}, in elapsed time; at this rate {:.1} days of float to the required finish{finishes}",
+            predicted / 1440.0
+        );
+        // It passes or fails only with a baseline, so a plain check exits as
+        // it did before this check was added.
+        if self.baseline.is_none() {
+            return not_applicable(head, &format!("{measure}; it counts with a baseline"));
+        }
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        finish_test(head, outcome, measure, Offenders::written(Vec::new()))
     }
 
     /// DCMA check 11: of the activities due by the data date in the
