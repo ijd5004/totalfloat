@@ -1,10 +1,10 @@
 use super::*;
 use std::collections::BTreeMap;
 use totalfloat_model::*;
-fn at(text: &str) -> DateTime {
+pub(super) fn at(text: &str) -> DateTime {
     text.parse().unwrap()
 }
-fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
+pub(super) fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
     Calendar {
         id: CalendarId(id),
         name: format!("Authored calendar {id}"),
@@ -30,7 +30,7 @@ fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
         source: None,
     }
 }
-fn network(durations: &[i64]) -> Schedule {
+pub(super) fn network(durations: &[i64]) -> Schedule {
     let mut project = Project::new(ProjectId(1), "AUTHORED");
     project.planned_start = Some(at("2026-01-05 08:00"));
     project.data_date = project.planned_start;
@@ -54,7 +54,7 @@ fn network(durations: &[i64]) -> Schedule {
     }
     s
 }
-fn edge(s: &mut Schedule, id: u64, a: u64, b: u64, kind: RelationshipType, lag: i64) {
+pub(super) fn edge(s: &mut Schedule, id: u64, a: u64, b: u64, kind: RelationshipType, lag: i64) {
     s.relationships.insert(
         RelationshipId(id),
         Relationship {
