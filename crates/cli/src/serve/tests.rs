@@ -109,6 +109,31 @@ fn published() -> Vec<(&'static str, String)> {
             "assignments-1",
             generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
+        (
+            "inspect-1",
+            generated::<crate::inspect::Report>("totalfloat.inspect/1"),
+        ),
+        (
+            "calendar-1",
+            generated::<crate::calendar::Report>("totalfloat.calendar/1"),
+        ),
+        (
+            "export-1",
+            generated::<crate::import::Exported>("totalfloat.export/1"),
+        ),
+        (
+            "import-1",
+            generated::<crate::import::Report>("totalfloat.import/1"),
+        ),
+        ("new-1", generated::<crate::new::Report>("totalfloat.new/1")),
+        (
+            "roundtrip-1",
+            generated::<crate::roundtrip::Report>("totalfloat.roundtrip/1"),
+        ),
+        (
+            "anonymize-1",
+            generated::<crate::anonymize::Report>("totalfloat.anonymize/1"),
+        ),
     ]
 }
 

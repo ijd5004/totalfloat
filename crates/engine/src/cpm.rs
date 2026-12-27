@@ -1234,7 +1234,7 @@ pub(crate) fn calculate_reusing(
 mod constraints_impl;
 #[path = "external.rs"]
 mod external_impl;
-pub(crate) use external_impl::other_date;
+pub(crate) use external_impl::{REFUSALS as EXTERNAL_REFUSALS, other_date};
 #[path = "level/place.rs"]
 mod level_impl;
 #[path = "paths.rs"]

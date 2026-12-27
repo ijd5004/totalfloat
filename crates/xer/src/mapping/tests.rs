@@ -418,6 +418,38 @@ fn with_cell(table: &str, field: &str, value: &str) -> RawXer {
     raw
 }
 
+/// A negative activity duration is damage to the file, so its row is left
+/// out; zero and positive durations read, and a lag may still be negative.
+#[test]
+fn a_negative_activity_duration_leaves_its_row_out() {
+    for field in ["target_drtn_hr_cnt", "remain_drtn_hr_cnt"] {
+        for (value, kept) in [("-40", false), ("0", true), ("8", true)] {
+            let raw = with_cell("TASK", field, value);
+            let (schedules, report) = to_model(&raw);
+            let at = RowRef {
+                table: raw.table_index("TASK").unwrap(),
+                row: 0,
+            };
+            assert_eq!(!report.omitted.contains(&at), kept, "{field} {value}");
+            assert_eq!(
+                schedules[0].activities.contains_key(&m::ActivityId(101)),
+                kept,
+                "{field} {value}"
+            );
+            let said = report.details.iter().any(|d| {
+                d.source == Some(at) && d.field == field && d.message.contains("negative")
+            });
+            assert_eq!(said, !kept, "{field} {value}");
+        }
+    }
+    let raw = with_cell("TASKPRED", "lag_hr_cnt", "-8");
+    let (schedules, _) = to_model(&raw);
+    assert_eq!(
+        schedules[0].relationships[&m::RelationshipId(1001)].lag,
+        m::Minutes::new(-480)
+    );
+}
+
 #[test]
 fn an_unreadable_scheduling_date_leaves_its_row_out() {
     for (field, value) in [
