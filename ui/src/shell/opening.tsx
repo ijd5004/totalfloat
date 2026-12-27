@@ -41,8 +41,6 @@ export function useOpening({
   const picker = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const nothingOpen = start?.showing === true;
-  const closed = useRef(nothingOpen);
-  closed.current = nothingOpen;
 
   const ask = useCallback(() => {
     api.start().then(
@@ -54,9 +52,9 @@ export function useOpening({
   useEffect(() => ask(), [ask, location]);
 
   useEffect(() => {
-    registry.whenOpen(() => !closed.current);
+    registry.whenOpen(() => !nothingOpen);
     return () => registry.whenOpen(() => true);
-  }, [registry]);
+  }, [registry, nothingOpen]);
 
   /** Opens with `open`, then shows what was opened and lists it. */
   const opening = useCallback(

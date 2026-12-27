@@ -171,12 +171,16 @@ fn sample() -> Result<View, CliError> {
 /// longer holds are deleted. A copy that can't be written is skipped.
 fn keep(list: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     use sha2::Digest;
+    use std::fmt::Write;
     let folder = list.parent().unwrap_or(Path::new(".")).join(KEPT);
-    let digest: String = sha2::Sha256::digest(bytes)
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest =
+        sha2::Sha256::digest(bytes)
+            .iter()
+            .take(16)
+            .fold(String::new(), |mut digest, byte| {
+                let _ = write!(digest, "{byte:02x}");
+                digest
+            });
     let copy = folder.join(digest).join(safe_name(name));
     if std::fs::read(&copy).ok().as_deref() != Some(bytes) {
         if let Some(parent) = copy.parent() {

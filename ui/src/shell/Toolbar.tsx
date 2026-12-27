@@ -6,7 +6,7 @@
 import { useState } from "react";
 
 import type { Leveling } from "../api";
-import { type Registry, describeKey } from "../commands";
+import { type Action, type Registry, describeKey } from "../commands";
 import type { ZoomChoice } from "../gantt/time";
 import { ToolPopover } from "../grid/ToolPopover";
 import { Icon, type IconName } from "./icons";
@@ -75,9 +75,11 @@ export function Toolbar({
   const [levelPicking, setLevelPicking] = useState(false);
   const action = (id: string) => registry.inOrder().find((a) => a.id === id);
   const levelKey = action("level.resource")?.keys[0];
+  // From `idle` as this render has it, which the registry's gate catches up with after it.
+  const runs = (found: Action) => (found.anytime === true || !idle) && (found.enabled?.() ?? true);
   const run = (id: string) => {
     const found = action(id);
-    if (found && registry.canRun(found)) found.run();
+    if (found && runs(found)) found.run();
   };
   return (
     <div className="toolbar">
@@ -176,7 +178,7 @@ export function Toolbar({
               aria-pressed={pressed}
               aria-keyshortcuts={key ? describeKey(key, false) : undefined}
               title={key ? `${name} (${describeKey(key, mac)})` : name}
-              disabled={!registry.canRun(found)}
+              disabled={!runs(found)}
               onClick={() => (onToggle ? onToggle() : run(command))}
             >
               <Icon name={icon} />
