@@ -490,12 +490,22 @@ fn the_forward_pass_alone_gives_the_network_finish_of_linked_leveled_empty_and_s
     let mut empty = network::generate(10, 5);
     empty.activities.clear();
     empty.relationships.clear();
-    forward_pass_agrees(&empty, &empty.project.options, &[], "no activities");
+    assert!(forward_pass_agrees(
+        &empty,
+        &empty.project.options,
+        &[],
+        "no activities"
+    ));
     let mut spans = network::generate(10, 6);
     for a in spans.activities.values_mut() {
         a.activity_type = ActivityType::LevelOfEffort;
     }
-    forward_pass_agrees(&spans, &spans.project.options, &[], "spans only");
+    assert!(forward_pass_agrees(
+        &spans,
+        &spans.project.options,
+        &[],
+        "spans only"
+    ));
 }
 
 #[test]

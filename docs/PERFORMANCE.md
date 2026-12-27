@@ -31,7 +31,7 @@ The unit tests in `ui/src/grid/model.test.ts` time the same work against a refer
 
 ## Targets and latest results
 
-Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Linux, headless Chromium, at 50,000 activities:
+Measured on 2026-12-25, and the two edit rows on 2026-12-26, on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Linux, headless Chromium, at 50,000 activities:
 
 | Measure | Latest | Target | Met |
 |---|---|---|---|
