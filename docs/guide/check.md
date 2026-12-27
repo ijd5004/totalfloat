@@ -46,7 +46,8 @@ Give the previous update as the baseline for two more:
 
 - **Current execution index** takes the activities the previous update forecast to finish between its data date and this file's, and gives the share that finished. It fails under 0.8 (`current_execution_index`), and lists those that didn't finish. Milestones count here.
 - **Total float consumption index** is (time since the start + float to the finish) / time since the start. Float runs to the required finish, and without one it says `n/a`. Under 1 the project is using float faster than time passes, and with a baseline it fails under 1.0 (`total_float_consumption_index`), a stricter limit than the critical path length index's 0.95. Without a baseline it gives the same measure as `n/a`, so a plain `check` exits as before. The measure gives the float that rate predicts at the finish, and the finish date it gives, such as `0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the required finish, finishing 2026-02-10 08:00`.
- In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for both. The MCP `check` tool takes `baseline` and `baseline_project` too.
+
+In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for missed tasks, the baseline execution index and the current execution index, the three that compare activities. The total float consumption index doesn't compare activities, so it still counts when a baseline is named. The MCP `check` tool takes `baseline` and `baseline_project` too.
 
 ## Your own thresholds
 

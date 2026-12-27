@@ -670,7 +670,13 @@ impl Facts<'_> {
         let mut new_since = 0;
         for a in self.schedule.activities.values().filter(kept) {
             here.insert(a.code.as_str());
-            if let Some(&finish) = baseline.finishes.get(&a.code) {
+            // A baseline milestone that is a task now isn't matched by
+            // checks 11 and 14, which leave milestones out.
+            let finish = baseline
+                .finishes
+                .get(&a.code)
+                .filter(|_| milestones || !baseline.milestones.contains(&a.code));
+            if let Some(&finish) = finish {
                 matched.push((a, finish));
             } else {
                 new_since += 1;

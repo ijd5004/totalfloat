@@ -204,7 +204,7 @@
         {
           "id": "current-execution-index",
           "listed": [],
-          "measure": "no baseline given",
+          "measure": "the file holds no baseline",
           "name": "Current execution index",
           "offenders": 0,
           "outcome": "not-applicable",

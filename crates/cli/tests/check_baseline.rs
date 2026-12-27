@@ -331,8 +331,8 @@ fn the_float_consumption_index_fails_only_with_a_baseline() {
 }
 
 /// A plain check, with no baseline, exits as it did before the two indexes
-/// were added: on every XER fixture both are n/a, so neither can fail it,
-/// and the exit code is 3 exactly when another check fails.
+/// were added: on every XER fixture both are n/a, so neither can count
+/// towards `failed`, which sets the exit code.
 #[test]
 fn a_plain_check_never_fails_on_the_indexes() {
     let mut files: Vec<PathBuf> = std::fs::read_dir("../../fixtures/xer")
@@ -350,7 +350,6 @@ fn a_plain_check_never_fails_on_the_indexes() {
             assert_eq!(code, Some(1), "{file:?}");
             continue;
         };
-        let mut failed = false;
         for project in report["projects"].as_array().unwrap() {
             for check in project["checks"].as_array().unwrap() {
                 if ["current-execution-index", "total-float-consumption-index"]
@@ -358,10 +357,11 @@ fn a_plain_check_never_fails_on_the_indexes() {
                 {
                     assert_eq!(check["outcome"], "not-applicable", "{file:?}: {check}");
                 }
-                failed |= check["outcome"] == "fail";
             }
         }
-        assert_eq!(code, Some(if failed { 3 } else { 0 }), "{file:?}");
+        // `failed` counts every failure, the file's own thresholds included.
+        let failed = report["failed"].as_u64().unwrap();
+        assert_eq!(code, Some(if failed > 0 { 3 } else { 0 }), "{file:?}");
         checked += 1;
     }
     assert!(checked > 10, "{checked}");

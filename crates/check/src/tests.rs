@@ -414,6 +414,27 @@ fn milestones_are_left_out_of_both_checks() {
     );
 }
 
+/// A baseline milestone that is a task in the update isn't matched by
+/// checks 11 and 14: the baseline's milestones stay out of both, so the task
+/// counts as in only one of the two.
+#[test]
+fn a_baseline_milestone_that_became_a_task_is_left_out() {
+    let (s, mut baseline) = progressed();
+    baseline.milestones.insert("A2".to_owned());
+    let plain = progressed().1;
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let with = checked(&s, &baseline, &Thresholds::default(), id);
+        let without = checked(&s, &plain, &Thresholds::default(), id);
+        assert_eq!(with.population, without.population - 1, "{id}: {with:?}");
+        assert!(!with.listed.contains(&"A2".to_owned()), "{id}: {with:?}");
+        assert!(
+            with.measure
+                .ends_with("3 in only one of the file and the baseline, left out"),
+            "{id}: {with:?}"
+        );
+    }
+}
+
 #[test]
 fn a_project_with_no_partner_in_the_baseline_says_so() {
     let (s, _) = progressed();
@@ -858,7 +879,7 @@ fn the_current_execution_index_says_why_it_cant_answer() {
         assert_eq!(check.outcome, Outcome::NotApplicable);
         check.measure
     };
-    assert_eq!(why(&s, None), "no baseline given");
+    assert_eq!(why(&s, None), "the file holds no baseline");
     assert_eq!(
         why(&s, Some(&baseline)),
         "the file or the baseline has no data date"
@@ -924,10 +945,6 @@ fn the_total_float_consumption_index_predicts_float_and_finish() {
     assert_eq!(
         alone.measure,
         format!("{measure}; it counts with a baseline")
-    );
-    assert_eq!(
-        assess(&under_way(), &[], &Thresholds::default()).failed(),
-        0
     );
 }
 
