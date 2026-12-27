@@ -1428,7 +1428,7 @@ pub fn fresh_from(
     Ok(Fresh {
         projects: run.reports,
         schedules: run.edited,
-        raw: raw.map_err(|(id, e)| refused(id.0, e))?,
+        raw: raw.map_err(|(id, e)| refused(id.0, e, (base.len(), false)))?,
         driving: run.driving,
         critical: run.critical,
         longest: run.longest,
