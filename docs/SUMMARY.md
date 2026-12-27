@@ -75,6 +75,7 @@
     - [TF-042: Activity steps](rules/TF-042-activity-steps.md)
     - [TF-043: Resource leveling](rules/TF-043-resource-leveling.md)
     - [TF-044: Attributing finish movement](rules/TF-044-attributing-finish-movement.md)
+    - [TF-046: Critical path drag](rules/TF-046-critical-path-drag.md)
     - [Rule sources](rules/sources.md)
     - [Open-source schedulers](rules/open-source-schedulers.md)
     - [Resource leveling literature](rules/resource-leveling-literature.md)
