@@ -3910,7 +3910,7 @@ fn check_query_and_export_warn_about_a_rounded_lag() {
     warned("export", &stderr);
     // A file with whole-minute lags gives no such warning.
     let (_, _, stderr) = run(&["query", FIXTURE, "--json"]);
-    assert!(!stderr.contains("nearest minute"), "{stderr}");
+    assert!(!stderr.contains("lag_hr_cnt"), "{stderr}");
 }
 
 /// TF-012 items 4 and 6: a file written from one with rounded lags keeps

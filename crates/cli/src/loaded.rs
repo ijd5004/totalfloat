@@ -159,6 +159,9 @@ fn lost_assignment((raw, diagnostics): (&RawXer, &Diagnostics), schedule: &Sched
 /// docs/rules/TF-012-xer-hours-and-whole-minutes.md).
 #[must_use]
 pub fn rounded_lags(raw: &RawXer, diagnostics: &Diagnostics) -> (Vec<String>, usize) {
+    if diagnostics.rounded_lags.is_empty() {
+        return (Vec::new(), 0);
+    }
     let codes = task_codes(raw);
     let lines = diagnostics
         .rounded_lags
