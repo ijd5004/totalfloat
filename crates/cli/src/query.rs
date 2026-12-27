@@ -2023,13 +2023,10 @@ pub fn run(file: &Path, query: &Query, json: bool) -> Result<u8, CliError> {
             totalfloat_model::Leveling::Off,
             crate::schedule::LevelArg::leveling,
         );
-        let report = crate::usage::report(
-            &label,
-            &Loaded::new(raw),
-            resource,
-            (by, query.project),
-            leveling,
-        )?;
+        let loaded = Loaded::new(raw);
+        let report =
+            crate::usage::report(&label, &loaded, resource, (by, query.project), leveling)?;
+        loaded.warn_rounded_lags();
         if json {
             print_line(&serde_json::to_string_pretty(&report).unwrap_or_default());
         } else {
@@ -2047,8 +2044,9 @@ pub fn run(file: &Path, query: &Query, json: bool) -> Result<u8, CliError> {
         let mut every = query.clone();
         every.limit = usize::MAX;
         every.offset = 0;
-        let raw = crate::location::read(file)?;
-        let report = report(&file.display().to_string(), &Loaded::new(raw), &every)?;
+        let loaded = Loaded::new(crate::location::read(file)?);
+        let report = report(&file.display().to_string(), &loaded, &every)?;
+        loaded.warn_rounded_lags();
         if let Some(output) = &query.xlsx {
             crate::export::xlsx(&report.columns, &report.rows, output)?;
             print_line(&format!(
@@ -2061,8 +2059,9 @@ pub fn run(file: &Path, query: &Query, json: bool) -> Result<u8, CliError> {
         }
         return Ok(exit::OK);
     }
-    let raw = crate::location::read(file)?;
-    let report = report(&file.display().to_string(), &Loaded::new(raw), query)?;
+    let loaded = Loaded::new(crate::location::read(file)?);
+    let report = report(&file.display().to_string(), &loaded, query)?;
+    loaded.warn_rounded_lags();
     if json {
         print_line(&serde_json::to_string_pretty(&report).unwrap_or_default());
     } else {
