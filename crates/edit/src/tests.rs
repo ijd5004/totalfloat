@@ -1351,6 +1351,45 @@ fn resource_dependent_work_keeps_one_calendar_and_some_resource() {
     refused(&s, staff("unassign_resource", "CREW"), "resource-calendar");
 }
 
+/// Resources or roles `R1 "Crane"`, `r1 "Hoist"` and `CR "R1"`.
+fn sharing_a_short_name(s: &mut Schedule) {
+    let names = [(1, "R1", "Crane"), (2, "r1", "Hoist"), (3, "CR", "R1")];
+    let resource = s.resources[&ResourceId(1)].clone();
+    run(s, role("BASE", "Base", None)).unwrap();
+    let base = s.roles.values().next().unwrap().clone();
+    s.roles.clear();
+    for (id, short, name) in names {
+        let mut r = resource.clone();
+        (r.id, r.short_name, r.name) = (ResourceId(id), short.to_owned(), name.to_owned());
+        s.resources.insert(r.id, r);
+        let mut r = base.clone();
+        (r.id, r.short_name, r.name) = (RoleId(id), short.to_owned(), name.to_owned());
+        s.roles.insert(r.id, r);
+    }
+}
+
+#[test]
+fn a_short_name_two_share_means_neither_and_no_long_name() {
+    let mut s = with_crew();
+    sharing_a_short_name(&mut s);
+    refused(&s, staff("assign_resource", "R1"), "no-such-resource");
+    refused(&s, assign_role("R1", None), "no-such-role");
+    // One short name, or no short name and one long name, still finds it.
+    for (name, id) in [("CR", 3), ("hoist", 2)] {
+        let mut copy = s.clone();
+        run(&mut copy, staff("assign_resource", name)).unwrap();
+        run(&mut copy, assign_role(name, None)).unwrap();
+        let resources: BTreeSet<_> = copy
+            .assignments
+            .values()
+            .filter_map(|a| a.resource)
+            .collect();
+        let roles: BTreeSet<_> = copy.assignments.values().filter_map(|a| a.role).collect();
+        assert_eq!(resources, BTreeSet::from([ResourceId(id)]), "{name}");
+        assert_eq!(roles, BTreeSet::from([RoleId(id)]), "{name}");
+    }
+}
+
 #[test]
 fn resource_refusals() {
     let mut s = with_crew();

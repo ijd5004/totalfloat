@@ -2615,7 +2615,10 @@ fn borrow_resource(schedules: &mut [Schedule], index: usize, edit: &Edit) -> Opt
             Some((id, s.resources.get(&id)?.clone()))
         })
         .collect();
-    if let [(id, found)] = found.into_iter().collect::<Vec<_>>().as_slice() {
+    // A resource already here has a name this project can't tell apart.
+    if let [(id, found)] = found.into_iter().collect::<Vec<_>>().as_slice()
+        && !schedules[index].resources.contains_key(id)
+    {
         schedules[index].resources.insert(*id, found.clone());
         return Some(*id);
     }
@@ -4534,10 +4537,10 @@ mod tests {
 
     use totalfloat_model::{
         Activity, ActivityId, Calendar, CalendarId, CalendarType, HoursPerPeriod, Project,
-        ProjectId, Schedule, WbsId, WorkWeek,
+        ProjectId, Resource, ResourceId, ResourceType, Schedule, WbsId, WorkWeek,
     };
 
-    use super::{LinkType, link, link_ends, with_units};
+    use super::{LinkType, borrow_resource, link, link_ends, with_units};
     use super::{calendar_owner, calendar_users, check_calendar_edits, resolve_calendar};
     use totalfloat_edit::Edit;
 
@@ -5131,5 +5134,45 @@ mod tests {
         let error =
             check_calendar_edits(&schedules, &edits, None, &mut BTreeMap::new()).unwrap_err();
         assert_eq!(error.code, "related-calendars");
+    }
+
+    fn resource(id: u64, short_name: &str) -> Resource {
+        Resource {
+            id: ResourceId(id),
+            short_name: short_name.to_owned(),
+            name: format!("Resource {id}"),
+            kind: ResourceType::Labor,
+            calendar: None,
+            parent: None,
+            default_units_per_hour: None,
+            default_cost_follows_units: false,
+            rates: Vec::new(),
+            roles: Vec::new(),
+            udfs: BTreeMap::new(),
+            source: None,
+        }
+    }
+
+    #[test]
+    fn a_resource_already_here_is_never_borrowed_over() {
+        // Here, CREW is two resources; the other project knows only one.
+        let mut schedules = [project(1, 1), project(2, 1)];
+        schedules[0]
+            .resources
+            .insert(ResourceId(7), resource(7, "CREW"));
+        schedules[0]
+            .resources
+            .insert(ResourceId(8), resource(8, "crew"));
+        let mut other = resource(7, "CREW");
+        other.name = "Elsewhere".to_owned();
+        schedules[1].resources.insert(ResourceId(7), other);
+        let edit = Edit::AssignResource {
+            activity: "A1".to_owned(),
+            resource: "CREW".to_owned(),
+            units: None,
+        };
+        assert_eq!(borrow_resource(&mut schedules, 0, &edit), None);
+        assert_eq!(schedules[0].resources[&ResourceId(7)].name, "Resource 7");
+        assert_eq!(schedules[0].resources.len(), 2);
     }
 }

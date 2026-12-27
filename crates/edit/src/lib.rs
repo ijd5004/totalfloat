@@ -2112,20 +2112,29 @@ pub fn role_named(schedule: &Schedule, wanted: &str) -> Option<RoleId> {
 }
 
 /// The one item a name means: by short name, or else by name, ignoring case.
+/// A short name several items share means none of them, and names aren't
+/// tried.
 fn one_named<'a, T: 'a>(
     items: &(impl Iterator<Item = &'a T> + Clone),
     wanted: &str,
     names: fn(&T) -> (&str, &str),
 ) -> Option<&'a T> {
     let lower = wanted.to_lowercase();
+    // The first match, and whether there's another.
     let by = |part: fn((&'a str, &'a str)) -> &'a str| {
         let mut found = items
             .clone()
             .filter(|item| part(names(item)).to_lowercase() == lower);
-        let first = found.next()?;
-        found.next().is_none().then_some(first)
+        (found.next(), found.next().is_some())
     };
-    by(|(short, _)| short).or_else(|| by(|(_, name)| name))
+    match by(|(short, _)| short) {
+        (Some(one), false) => Some(one),
+        (Some(_), true) => None,
+        (None, _) => match by(|(_, name)| name) {
+            (Some(one), false) => Some(one),
+            _ => None,
+        },
+    }
 }
 
 fn no_role(wanted: &str) -> EditError {
