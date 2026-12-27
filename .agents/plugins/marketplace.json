@@ -1,0 +1,20 @@
+{
+  "name": "totalfloat",
+  "interface": {
+    "displayName": "TotalFloat"
+  },
+  "plugins": [
+    {
+      "name": "totalfloat",
+      "source": {
+        "source": "local",
+        "path": "./plugins/totalfloat"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

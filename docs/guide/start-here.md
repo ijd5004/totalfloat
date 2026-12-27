@@ -59,6 +59,10 @@ To upgrade, download the file again and open it. An extension installed from a f
 
 On a Mac, or to use the copy of TotalFloat you already installed, [connect Claude Desktop by hand](../agents.md#connect-by-hand). Use the extension or the connection by hand, so Claude doesn't get TotalFloat twice.
 
+#### Codex, Antigravity and T3 Code
+
+Codex and Antigravity add TotalFloat with a plugin, and T3 Code with one entry in its settings. Each runs the TotalFloat you installed with the command above, so install it first. [Using TotalFloat from an agent](../agents.md#codex) has the steps for each.
+
 #### Claude Code
 
 Install TotalFloat with the command above, then run this once in a terminal:
