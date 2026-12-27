@@ -20,7 +20,7 @@ expression: stdout
         "source": "--add B1;New;NOWBS;2d",
         "code": "no-such-wbs",
         "message": "no WBS node has the code NOWBS",
-        "hint": "`query --columns code,wbs` shows WBS codes"
+        "hint": "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes"
       },
       {
         "edit": 2,

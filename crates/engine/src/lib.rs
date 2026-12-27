@@ -43,7 +43,9 @@ pub use explain::{
     ExplainError, ExplainStep, Explanation, RENDERED_ENDS, explain, explain_with_projects,
     explain_with_results,
 };
-pub use level::capacity::{activity_leveling_calendar, period_limit, resource_limit};
+pub use level::capacity::{
+    activity_leveling_calendar, period_limit, resource_limit, rounded as hundredths,
+};
 pub use level::{
     CalendarWarning, Held, LevelingReport, Overload, OverloadUse, ResourceLink, ResourceLinkSource,
 };

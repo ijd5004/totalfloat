@@ -1097,6 +1097,40 @@ fn emitted_commands_replay_to_the_same_report() {
     assert_eq!(code, Some(1));
 }
 
+/// An edits file saved with a UTF-8 byte-order mark, as some Windows tools
+/// save JSON, reads the same as one without: a bare list or a document.
+#[test]
+fn an_edits_file_with_a_byte_order_mark_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let list =
+        r#"[{"op": "add_activity", "code": "A1", "name": "Dig", "wbs": "P", "duration": "5d"}]"#;
+    let document = format!(r#"{{"schema": "totalfloat.command/1", "edits": {list}}}"#);
+    for (name, text) in [("list", list.to_owned()), ("document", document)] {
+        let mut built = Vec::new();
+        for (mark, prefix) in [("plain", ""), ("marked", "\u{feff}")] {
+            let edits = directory.path().join(format!("{name}-{mark}.json"));
+            std::fs::write(&edits, format!("{prefix}{text}")).unwrap();
+            let out = directory.path().join(format!("{name}-{mark}.xer"));
+            let (code, _, stderr) = run(&[
+                "new",
+                "--code",
+                "P",
+                "--name",
+                "N",
+                "--data-date",
+                "2026-03-02 08:00",
+                "--edits",
+                edits.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ]);
+            assert_eq!(code, Some(0), "{name} {mark}: {stderr}");
+            built.push(std::fs::read(&out).unwrap());
+        }
+        assert_eq!(built[0], built[1], "{name}");
+    }
+}
+
 #[test]
 fn a_command_document_from_a_later_version_is_refused_by_name() {
     let directory = tempfile::tempdir().unwrap();
@@ -3072,6 +3106,21 @@ fn early_start(file: &str, activity: &str) -> String {
 }
 
 #[test]
+fn a_link_names_only_the_activity_no_project_holds() {
+    for (file, link, said) in [
+        (FS_LINK, "ZZ>A2", "no project holds ZZ"),
+        (FS_LINK, "ZZ>ZZ", "no project holds ZZ"),
+        (TWO_PROJECTS, "A1>B1", "no one project holds both A1 and B1"),
+    ] {
+        let (code, stdout, _) = run(&["edit", file, "--link", link, "--json"]);
+        assert_ne!(code, Some(0), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "no-such-activity", "{doc}");
+        assert_eq!(doc["error"]["message"], said, "{doc}");
+    }
+}
+
+#[test]
 fn a_link_between_projects_is_one_row_and_both_recalculate() {
     let directory = tempfile::tempdir().unwrap();
     let file = TWO_PROJECTS;
@@ -3994,6 +4043,49 @@ fn a_reader_that_goes_away_ends_the_command_quietly() {
         .unwrap();
     drop(child.stdout.take());
     assert_eq!(child.wait().unwrap().code(), Some(0));
+}
+
+/// A loop through relationships is named by its activities' Activity IDs, in
+/// the order the relationships run, by `schedule` (with and without
+/// leveling), `explain` and `query --driving-path-to` (issue #267).
+#[test]
+fn a_loop_is_named_by_its_activity_ids() {
+    let directory = tempfile::tempdir().unwrap();
+    // leveling.xer links A2 -> A3 -> M1; this turns A1 -> M1 into M1 -> A2.
+    let file = edited(
+        directory.path(),
+        "leveling",
+        &[
+            ("TASKPRED", "903", "task_id", "103"),
+            ("TASKPRED", "903", "pred_task_id", "102"),
+        ],
+    );
+    let named = "project 1: relationships make a loop: M1 -> A2 -> A3 -> M1";
+    let hint = "remove or reverse one of the relationships in the loop";
+    for args in [
+        &["schedule", file.as_str(), "--json"][..],
+        &["schedule", file.as_str(), "--level", "--json"][..],
+    ] {
+        let (code, stdout, _) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+        assert_eq!(doc["error"]["message"], named, "{stdout}");
+        assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    }
+    for args in [
+        &["explain", file.as_str(), "A2"][..],
+        &["query", file.as_str(), "--driving-path-to", "A2"][..],
+    ] {
+        let (code, stdout, stderr) = run(args);
+        assert_eq!(code, Some(1), "{stdout}");
+        assert!(
+            stderr.starts_with(&format!("error[schedule-refused]: {named}\n")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("ActivityId("), "{stderr}");
+        assert!(stderr.ends_with(&format!("  hint: {hint}\n")), "{stderr}");
+    }
 }
 
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
@@ -6630,6 +6722,81 @@ fn trend_renders_text_markdown_and_csv() {
     let csv = render(Some("--csv"));
     assert!(csv.starts_with("Project,Source,Data date,Finish,"));
     assert_eq!(csv.lines().count(), 3);
+}
+
+/// A `--milestone` Activity ID that no point holds as a milestone gets a
+/// warning that says why: no activity has it, or it isn't a milestone. One
+/// some points hold and others don't gets none (#278).
+#[test]
+fn trend_warns_of_a_milestone_no_point_holds() {
+    let args = [
+        "trend",
+        FS_LINK,
+        FS_LINK,
+        "--milestone",
+        "ZZ",
+        "--milestone",
+        "A1",
+        "--json",
+    ];
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&args)).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        warnings.contains(&"Milestone ZZ: no point has an activity ZZ".into()),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(
+            &"Milestone A1: A1 isn't a milestone at any point; it is a task activity".into()
+        ),
+        "{warnings:?}"
+    );
+    // The readings themselves are as they were.
+    let point = &report["projects"][0]["points"][0];
+    assert_eq!(point["milestones"][0]["code"], "ZZ");
+    assert_eq!(point["milestones"][0]["date"], serde_json::Value::Null);
+    let text = trend_success(&args[..args.len() - 1]);
+    assert!(
+        text.contains("Warning: Milestone ZZ: no point has an activity ZZ"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Warning: Milestone A1: A1 isn't a milestone"),
+        "{text}"
+    );
+
+    // M1 is in the first file and not in the plain fixture.
+    let dir = tempfile::tempdir().unwrap();
+    let files = trend_fixtures(dir.path());
+    let first = files[0].to_str().unwrap();
+    let report: serde_json::Value = serde_json::from_str(&trend_success(&[
+        "trend",
+        first,
+        FS_LINK,
+        "--milestone",
+        "M1",
+        "--json",
+    ]))
+    .unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("Milestone M1:")),
+        "{warnings:?}"
+    );
+    // One point has a date for M1 and the other has none.
+    let dates: Vec<_> = report["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["points"].as_array().unwrap())
+        .map(|point| point["milestones"][0]["date"].clone())
+        .collect();
+    assert!(dates.iter().any(serde_json::Value::is_string), "{dates:?}");
+    assert!(dates.iter().any(serde_json::Value::is_null), "{dates:?}");
+    let text = trend_success(&["trend", first, FS_LINK, "--milestone", "M1"]);
+    assert!(!text.contains("Warning: Milestone M1:"), "{text}");
 }
 
 #[test]
