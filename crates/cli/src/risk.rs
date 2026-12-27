@@ -507,7 +507,9 @@ fn udf_estimates(
     let min = field(&udfs.min, problems);
     let max = field(&udfs.max, problems);
     let likely = udfs.likely.as_deref().map(|name| field(name, problems));
-    let (Some(min), Some(max)) = (min, max) else {
+    // A field that isn't there was reported; estimates read without it
+    // would only add problems that follow from it.
+    let (Some(min), Some(max), false) = (min, max, matches!(likely, Some(None))) else {
         return;
     };
     for a in schedule

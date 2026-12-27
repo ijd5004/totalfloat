@@ -310,6 +310,25 @@ fn review_fixes_on_inputs() {
         inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Likely", "max": "Pessimistic"}}"#);
     let report = json(&[file, "--inputs", &path, "--iterations", "50"]);
     assert_eq!(report["sampled_activities"], 1);
+    // A most-likely field that isn't there is named, and A1 isn't also
+    // reported out of order against its remaining 4h in its place.
+    let later = dir.path().join("later.xer");
+    let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args(["edit", file, "--udf", "A1=Optimistic=1", "-o"])
+        .arg(&later)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (_i, path) =
+        inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Nope", "max": "Pessimistic"}}"#);
+    let (code, _, stderr) = risk(&[later.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("udf Nope"), "{stderr}");
+    assert!(!stderr.contains("out of order"), "{stderr}");
     // Fields that exist but hold nothing say so.
     let (_i, path) = inputs(r#"{"udfs": {"min": "Likely", "max": "Likely"}}"#);
     let (code, _, stderr) = risk(&[file, "--inputs", &path]);
