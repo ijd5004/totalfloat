@@ -25,6 +25,8 @@ None.
 - `standard`: [Lyaschenko (2024)](sources.md#lyaschenko-2024), pp. 3–5: Devaux's definitions and the parallel-float formula, zero off the critical path, and drags that don't add up. Items 1, 4 and 7. Pp. 5–9: drag is worked out by setting the activity's duration to zero, and is best given in the unit of its duration and float. Item 2. Pp. 10–12: through finish-to-finish and start-to-start logic, removing an activity can lengthen the project, and the first definition gives zero drag there. Item 8. Pp. 16–18: drag without resource limits can mislead where there are limits. Item 6.
 - `own-choice`: items 5, 6 and 9, comparing the finish date in item 1, the cap in item 3, and computing only the longest path in item 4; the reasoning is under Rationale.
 
+Devaux's own book, *Total Project Control* (Wiley, 1999), where drag was defined, was not read. Neither was his article "The Drag Efficient" (*Defense AT&L*, January–February 2012), which couldn't be fetched. The sources read are the three above: the Wikipedia article, AACE 10S-90 and Lyaschenko (2024). Devaux's definitions come into this rule only as the Wikipedia article and Lyaschenko restate them.
+
 ## Rationale
 
 Taking the activity's work away and calculating again applies the definition directly, so it holds for every link type, lag, calendar and constraint the engine handles (items 2 and 8). The parallel-float formula in item 7 is the same answer for the networks it names, which is how the tests check it. Outside them the two can differ, and the calculation is the rule: an expected finish the engine honours, for example, keeps the activity's finish where it is when its remaining duration is set to zero (TF-018), so its drag is zero though the formula would give its remaining duration. Each calculation after the first reuses whatever the change doesn't reach, so the cost is close to one pass over the work each activity leads to.
@@ -33,7 +35,7 @@ Drag is compared with the activity's own duration, so it is measured in the same
 
 Finished work has no remaining work to take away, and level of effort and WBS summaries measure other work, so none of them has drag (item 5). An activity with nothing left to do adds nothing (item 4).
 
-Drag compares the project's finish, so work that only moves the project's start doesn't count (item 1). Where removing an activity makes the finish later, Devaux's first definition, the time an activity adds to the project, gives zero, and that is what TotalFloat reports; the second, the time removing it saves, would give a negative number (item 8).
+Drag compares the project's finish, so work that only moves the project's start doesn't count (item 1). Where removing an activity makes the finish later, Devaux's first definition as Lyaschenko restates it, the time an activity adds to the project, gives zero, and that is what TotalFloat reports; the second, the time removing it saves, would give a negative number (item 8).
 
 With several calendars, work off the longest path can sometimes shorten the project too. Calculating every activity again would cost one calculation per activity, so only the longest path is calculated, where the finish is set, and the rest have zero drag (item 4).
 
