@@ -35,6 +35,9 @@ fn text(path: &Path) -> &str {
 /// date.
 fn plant(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    // A run before this one left its files, which the commands won't
+    // write over.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let edits = dir.join("build.json");
     std::fs::write(
