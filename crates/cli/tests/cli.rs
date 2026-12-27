@@ -3821,6 +3821,49 @@ fn a_lag_that_is_a_fraction_of_a_minute_is_read_as_the_nearest_minute() {
     );
 }
 
+/// TF-012 item 4: `check`, `query` and `export` warn on stderr about each
+/// lag read as the nearest minute, and leave their reports unchanged.
+#[test]
+fn check_query_and_export_warn_about_a_rounded_lag() {
+    let warnings = [
+        "warning: TASKPRED row 2: relationship 2 from A2 to A3: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes, so it's read as 158 minutes",
+        "warning: TASKPRED row 3: relationship 3 from A3 to A4: lag_hr_cnt is `2.475` hours, which isn't a whole number of minutes, so it's read as 149 minutes",
+        "warning: TASKPRED row 4: relationship 4 from A4 to A5: lag_hr_cnt is `-2.475` hours, which isn't a whole number of minutes, so it's read as -149 minutes",
+    ];
+    let warned = |what: &str, stderr: &str| {
+        for warning in warnings {
+            assert!(stderr.contains(warning), "{what}: {stderr}");
+        }
+    };
+    // check: the warning, and a JSON report that still parses.
+    let (code, stdout, stderr) = run(&["check", SUB_MINUTE_LAGS, "--json"]);
+    assert!(matches!(code, Some(0 | 3)), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("check", &stderr);
+    // query
+    let (code, stdout, stderr) = run(&["query", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("query", &stderr);
+    // export: the file written uses the minutes the lag is read as.
+    let dir = tempfile::tempdir().unwrap();
+    let xml = dir.path().join("out.xml");
+    let (code, stdout, stderr) = run(&[
+        "export",
+        SUB_MINUTE_LAGS,
+        "--to",
+        "msproject",
+        "-o",
+        xml.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("Wrote"), "{stdout}");
+    warned("export", &stderr);
+    // A file with whole-minute lags gives no such warning.
+    let (_, _, stderr) = run(&["query", FIXTURE, "--json"]);
+    assert!(!stderr.contains("nearest minute"), "{stderr}");
+}
+
 /// TF-012 items 4 and 6: a file written from one with rounded lags keeps
 /// each lag as written, since no edit changed it.
 #[test]

@@ -38,6 +38,23 @@ impl Loaded {
         }
     }
 
+    /// Warns on stderr about each lag read as the nearest minute (TF-012
+    /// item 4, docs/rules/TF-012-xer-hours-and-whole-minutes.md), for the
+    /// commands whose report has no place for it: `check`, `query` and
+    /// `export`. Standard output, and so a JSON report, is unchanged.
+    pub fn warn_rounded_lags(&self) {
+        let (lines, total) = rounded_lags(&self.raw, &self.diagnostics);
+        for line in &lines {
+            eprintln!("warning: {line}");
+        }
+        if total > lines.len() {
+            eprintln!(
+                "warning: and {} more lags read as the nearest minute",
+                total - lines.len()
+            );
+        }
+    }
+
     /// Refuses a project that isn't the network its stored results came from: it lost tasks or
     /// relationships in mapping, or an assignment that sets a calendar, or the
     /// file has network rows that can't be traced to any project.
