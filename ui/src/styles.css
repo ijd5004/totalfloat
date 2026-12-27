@@ -3,12 +3,13 @@
  * frame reads as a drawing's title block: Night, with ruled cells for the
  * project, where in its history, the data date, finish and float. Green is
  * the one accent: Northern on dark, Deep green on light, where Northern can't
- * be read. In the grid and Gantt it means what drives a date and nothing
- * else; elsewhere it marks buttons and links. Selection and focus are
- * neutral, from Night and Starlight, as every panel, line and hover is.
- * Red is for critical work and errors. No meaning rests on colour alone:
- * critical work is a double line, a driving path is outlined and heavier,
- * and a status has its word. Sentence case everywhere, one 4 px radius, line
+ * be read. It is the tool's own look: buttons, links, checkboxes and the
+ * mark. Colours that carry meaning are chosen apart from it, each with its
+ * own variable: amber for what drives a date, red for critical work and
+ * errors, plum for caution. Selection and focus are neutral, from Night and
+ * Starlight, as every panel, line and hover is. No meaning rests on colour
+ * alone: a critical bar has an ink edge, a driving path is outlined and
+ * heavier, an error starts with the word, and a status has its word. Sentence case everywhere, one 4 px radius, line
  * icons drawn in the app's own code, and the system's fonts, so nothing is
  * fetched or bundled (ARCHITECTURE.md, Local app); tabular figures wherever numbers line up.
  *
@@ -23,12 +24,13 @@
  * night       #08111f   #08111f   title block           --night
  * mist        #f2f5fd   #151e2c   toolbars, raised      --bg-raised
  * brand green #00794f   #55f08e   buttons and links     --accent
- *                                 what drives a date    --drive
+ * amber       #ffb000   #ffb000   what drives a date    --driving
+ *             #a86400   #ffb000   its lines on the page --driving-line
  * neutral     #08111f   #e6ecfa   selection and focus   --focus
  * line red    #b71c1c   #ff6b66   critical work, errors --bad
  * steel       #44729f   #6e9bc8   other work            --steel
  * leaf        #4a7300   #b7d957   good, live            --live
- * ember       #9a4d00   #ffa05c   caution               --warn
+ * plum        #9c2f75   #f49ad0   caution               --warn
  *
  * Type: 12 px data, 13 px interface, 15 px the project's name; 400 and 600.
  */
@@ -61,7 +63,7 @@
   /* Selection, focus and what's pointed at. */
   --focus: #08111f;
   --live: #4a7300;
-  --warn: #9a4d00;
+  --warn: #9c2f75;
   --bad: #b71c1c;
   --steel: #44729f;
   --graphite: #58606e;
@@ -86,9 +88,15 @@
   --leveled: #7b3fa0;
   /* The resource critical path's leveled bars and its resource links: critical after leveling. */
   --leveled-critical: #c2185b;
-  /* What drives a date: the driving path and the explain chain. */
-  --drive: var(--accent);
-  --drive-ink: var(--accent-ink);
+  /*
+   * What drives a date: the driving path and the explain chain, in amber,
+   * never the accent. Filled marks carry ink and a dark edge; lines and
+   * outlines on the page take the darker shade, 3:1 on light paper.
+   */
+  --driving: #ffb000;
+  --driving-ink: #3d2600;
+  --driving-line: #a86400;
+  --driving-wash: #fff3d6;
   /* Menus float over the work, so they alone cast a shadow. */
   --float-shadow: 0 6px 18px rgb(8 17 31 / 18%), 0 1px 3px rgb(8 17 31 / 12%);
 
@@ -117,13 +125,15 @@
     --accent-wash: #132f2f;
     --focus: #e6ecfa;
     --live: #b7d957;
-    --warn: #ffa05c;
+    --warn: #f49ad0;
     --bad: #ff6b66;
     --steel: #6e9bc8;
     --graphite: #828997;
     --menu-active: #404856;
     --leveled: #c38ee0;
     --leveled-critical: #f06292;
+    --driving-line: #ffb000;
+    --driving-wash: #3a2c05;
     --float-shadow: 0 6px 18px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
@@ -1089,6 +1099,18 @@ kbd {
   padding: calc(var(--gap) * 2);
   color: var(--bad);
 }
+/* An error says so in a word as well as in red. */
+.failed > p:first-child::before,
+.history-failed::before,
+.explain-refused::before,
+.inspector-problem::before,
+.grid-find-problem::before,
+.changes-refusal::before,
+.edit-bar .notice.bad::before,
+.changes-notice.bad::before {
+  content: "Error: ";
+  font-weight: 600;
+}
 
 .overlay {
   position: fixed;
@@ -1657,10 +1679,10 @@ kbd {
   border-radius: 2px;
   background: var(--bad);
 }
-/* On the driving path to the project's finish: green, as what drives a date. */
+/* On the driving path to the project's finish: amber, as what drives a date. */
 .inspector-tag.drives {
-  background: var(--drive);
-  color: var(--drive-ink);
+  background: var(--driving);
+  color: var(--driving-ink);
   font-weight: 600;
 }
 .inspector-section {
@@ -1966,8 +1988,8 @@ button.inspector-value.refused {
 }
 /* A driving link: filled, in the colour kept for what drives a date. */
 .inspector-dot.driving {
-  border-color: var(--drive);
-  background: var(--drive);
+  border-color: var(--driving-line);
+  background: var(--driving);
 }
 .inspector-empty {
   margin: 0;
@@ -2258,7 +2280,7 @@ button.inspector-value.refused {
 }
 .explain-stop:hover,
 .explain-stop:focus-visible {
-  background: var(--accent-wash);
+  background: var(--driving-wash);
   outline: none;
 }
 .explain-n {
@@ -2267,10 +2289,10 @@ button.inspector-value.refused {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 1.5px solid var(--drive-ink);
+  border: 1.5px solid var(--driving-ink);
   border-radius: 50%;
-  background: var(--drive);
-  color: var(--drive-ink);
+  background: var(--driving);
+  color: var(--driving-ink);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -3269,7 +3291,7 @@ button.why-row:focus-visible {
   font-size: 12px;
 }
 
-/* The activity network: boxes and arrows, the driving links in green and heavier. */
+/* The activity network: boxes and arrows, the driving links in amber and heavier. */
 .network-depth {
   display: flex;
   align-items: center;
@@ -3351,10 +3373,10 @@ button.why-row:focus-visible {
   fill: var(--muted);
 }
 .network-arrowhead.driving {
-  fill: var(--drive);
+  fill: var(--driving-line);
 }
 .network-link.driving polyline {
-  stroke: var(--drive);
+  stroke: var(--driving-line);
   stroke-width: 2.5;
 }
 

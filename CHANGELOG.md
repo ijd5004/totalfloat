@@ -17,8 +17,8 @@
 
 ### Changed
 
-- The app and the docs site have new colors, in light and dark. Green is the accent, and in the grid and Gantt it marks what drives a date, in place of amber. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
-- Critical work no longer rests on red alone. Its bars are a double line in the Gantt and in print, critical milestones have an open middle, and critical boxes in the network have a double outline. Work done is a thinner bar than work left.
+- The app and the docs site have new colors, in light and dark. Green is the accent, for buttons, links and checkboxes. What drives a date stays amber, with a darker amber for its lines in the light theme. Caution is plum. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
+- Critical work no longer rests on red alone. Its bars and milestones are solid red with an ink edge, in the Gantt and in print, and critical boxes in the network have a double outline. Errors start with the word "Error". Work done is a thinner bar than work left.
 
 ### Fixed
 
