@@ -319,7 +319,9 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
+It doesn't change what the server shows.
+Without `at`, the answers of `summary`, `rows`, `links`, `wbs`, `fields`, `explain`, `check`, `assignments`, `query` and `usage` carry an `x-totalfloat-view` header that numbers the view they came from, and each new view shown gets a new number.
+Send the number back to these reads as `?view=N` to read from that view only: once the server shows another, the read is refused with `view-moved` (409), and the reads start again from the summary. The app reads this way. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 
@@ -363,7 +365,7 @@ the token as `?session=TOKEN`. Each event's data is a `totalfloat.event/1` docum
 | `changeset` | a changeset was recorded: its log entry, and the branch it's on or proposed for |
 | `proposal` | a proposal was made (`new`) or accepted or rejected (`decided`), with the changeset |
 | `branch` | a branch was `created`, `moved` or `deleted`, with where it points now and before |
-| `view` | the schedule shown is now another point, already calculated: fetch what you show again |
+| `view` | the server shows a new view, already calculated, usually of another point: fetch what you show again unless you show that point |
 
 The schedule is calculated again only when the point served moved; a look at an unchanged store
 reads three small things and nothing more. A page that falls too far behind gets `resync`
