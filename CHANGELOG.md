@@ -20,7 +20,7 @@
 
 ### Fixed
 
-- `import` of a text schedule, and `new` or `edit` with `--edits`, no longer scan the whole project for each link they add. A text schedule of 20,000 activities now builds in about 5 seconds, where it took about 6 minutes. See [Building from text](docs/PERFORMANCE.md#building-from-text).
+- `import` of a text schedule, and `new` or `edit` with `--edits`, no longer search the whole project for duplicate links and loops for each link they add. A text schedule of 20,000 activities now builds in about 5 seconds, where it took about 6 minutes. See [Building from text](docs/PERFORMANCE.md#building-from-text).
 - When `edit` refuses a pair of constraints (`constraints-clash`), the hint names the kinds as the CLI spells them, such as `mandatory-start`, and gives the one reason that applies, with what to do. Before, it gave Rust names such as `MandatoryStart` and an either/or with one false half.
 - `export --to tfs` writes one resource, or one role, for each short name, ignoring case, and notes the others. It names the first in their place on assignments and parent lines, and gives an activity's resource or role once, with the units of each assignment. Before, two resources or roles with the same short name, or a resource assigned twice to one activity, gave text that `import` and `edit --apply` refused.
 - `schedule`, `explain`, `query --driving-path-to`, `risk` and `attribute` name a loop through relationships by its activities' Activity IDs, such as `relationships make a loop: A1010 -> A1020 -> A1030 -> A1010`, with a hint to remove or reverse one of them. Before, the message listed internal task IDs, such as `ActivityId(1)`, and the hint suggested scheduling another project.

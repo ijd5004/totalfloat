@@ -4686,8 +4686,12 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
         json!({"op": "add_link", "predecessor": "A3", "successor": "A2"}),
     ];
     let (mut alone, mut kept) = (chain(), chain());
+    // A default calendar, so the added activities are added.
+    alone.project.default_calendar = Some(CalendarId(1));
+    kept.project.default_calendar = Some(CalendarId(1));
     let (mut alone_ids, mut kept_ids) = (ids(), ids());
     let mut lookups = super::Lookups::default();
+    let mut outcomes = Vec::new();
     for json in batch {
         let edit = edit(json);
         let one = apply(&mut alone, &edit, &mut alone_ids).map_err(|e| (e.code, e.message));
@@ -4695,7 +4699,29 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
             .map_err(|e| (e.code, e.message));
         assert_eq!(one, both, "{edit:?}");
         assert_eq!(alone, kept, "{edit:?}");
+        outcomes.push(one.map_or_else(|(code, _)| code, |_| "ok"));
     }
+    assert_eq!(
+        outcomes,
+        [
+            "ok",
+            "duplicate-activity",
+            "ok",
+            "ok",
+            "ok",
+            "duplicate-link",
+            "ok",
+            "circular-logic",
+            "self-link",
+            "no-such-activity",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+        ]
+    );
 }
 
 /// A schedule changed between edits by something other than an edit, such
