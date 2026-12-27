@@ -82,7 +82,7 @@ totalfloat query plant-scheduled.xer --driving-path-to A2
 
 ## Choose what comes back
 
-`--columns` picks columns, or use `all` to see every one. `resources` lists each activity's resources and `roles` the roles its assignments are for, including those with no resource yet. `obs` names the OBS node responsible for the activity's WBS node. `wbs` is the activity's WBS node's code, and `wbs_path` its codes from the top of the tree joined with `.`, which tells apart nodes that share a code. `udf:NAME` gives an activity's value of a user-defined field, by label (any case) or `udf_type_id`, as text, a number or a date. `code:TYPE` gives the value it holds of one activity code type, by the type's name (any case), where `codes` lists them all. `steps` lists the activity's steps with their percent complete, and `steps_percent` gives their percents weighted by step weight, which is the physical percent where the project measures by steps ([TF-042](../rules/TF-042-activity-steps.md)). `notes` gives the activity's notebook notes as plain text, each as `TOPIC: TEXT` in the topics' order. In JSON a line break is `\n` and a blank line separates notes; the table shows them as ` / ` and ` | `. Results come 50 at a time: `--limit` and `--offset` page through them, and the last line always gives the total.
+`--columns` picks columns, or use `all` to see every one except `drag_hours`, which is worked out only when named. `resources` lists each activity's resources and `roles` the roles its assignments are for, including those with no resource yet. `obs` names the OBS node responsible for the activity's WBS node. `wbs` is the activity's WBS node's code, and `wbs_path` its codes from the top of the tree joined with `.`, which tells apart nodes that share a code. `udf:NAME` gives an activity's value of a user-defined field, by label (any case) or `udf_type_id`, as text, a number or a date. `code:TYPE` gives the value it holds of one activity code type, by the type's name (any case), where `codes` lists them all. `steps` lists the activity's steps with their percent complete, and `steps_percent` gives their percents weighted by step weight, which is the physical percent where the project measures by steps ([TF-042](../rules/TF-042-activity-steps.md)). `notes` gives the activity's notebook notes as plain text, each as `TOPIC: TEXT` in the topics' order. In JSON a line break is `\n` and a blank line separates notes; the table shows them as ` / ` and ` | `. Results come 50 at a time: `--limit` and `--offset` page through them, and the last line always gives the total.
 
 ```sh
 totalfloat query plant-scheduled.xer --columns all --limit 1 --offset 1
@@ -139,6 +139,14 @@ Total 16 actual, 48 remaining over 2 assignments
 The dates are the ones `schedule --level` gives, so with `--project` only that project is opened and leveled. JSON adds `"leveling"`.
 
 An assignment with units but no dates to spread them over is listed under `not_spread`, with why. In JSON, `limits` gives the limit over time in units per hour: the first entry, with `from` null, is the limit in force before any change, and each later one starts on its `from`. `--json` gives `totalfloat.usage/1` ([schema](../schemas/usage-1.schema.json)), as does MCP `usage` and `GET /api/1/usage`.
+
+## Critical path drag
+
+`drag_hours` gives each activity's critical path drag: what the activity's remaining work adds to the project's finish, in working hours on its calendar, never more than its remaining duration ([TF-046](../rules/TF-046-critical-path-drag.md)). It ranks the places to look for time on the longest path. In a network of finish-to-start links on one calendar, with no constraints or expected finishes and float measured from the project's finish, an activity with work running beside it, such as work with an 8-hour float, has a drag no larger than that float. Activities off the longest path have zero drag, and finished work, level of effort and WBS summaries have none. TotalFloat calculates the project again for each activity on the longest path, without leveling, so the column is worked out only when you name it, and `all` leaves it out.
+
+```sh
+totalfloat query plant-scheduled.xer --columns code,name,total_float_hours,drag_hours --limit 5
+```
 
 ## Export to a spreadsheet
 
