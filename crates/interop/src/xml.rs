@@ -42,9 +42,48 @@ impl Element {
         self.text_of(name)?.parse().ok()
     }
 
-    /// True if a child's text says `1`.
+    /// True if a child's text says `1` or `true`.
     pub(crate) fn flag(&self, name: &str) -> bool {
-        self.text_of(name) == Some("1")
+        matches!(self.text_of(name), Some("1" | "true"))
+    }
+
+    /// A child's text as a whole number: `None` when it's left out or empty,
+    /// and refused as `what` when the file gives text that isn't one, so a
+    /// value the file gives is never taken for the default.
+    pub(crate) fn whole(&self, name: &str, what: &'static str) -> Result<Option<i64>, ImportError> {
+        self.text_of(name)
+            .map(|text| {
+                text.parse().map_err(|_| ImportError::BadValue {
+                    what,
+                    value: text.to_owned(),
+                })
+            })
+            .transpose()
+    }
+
+    /// A child's text as a yes or no, as XML Schema writes one (`1`, `0`,
+    /// `true` or `false`): no when it's left out or empty, and refused as
+    /// `what` otherwise.
+    pub(crate) fn yes_no(&self, name: &str, what: &'static str) -> Result<bool, ImportError> {
+        self.yes_no_or(name, what, false)
+    }
+
+    /// [`Self::yes_no`], with `default` when it's left out or empty.
+    pub(crate) fn yes_no_or(
+        &self,
+        name: &str,
+        what: &'static str,
+        default: bool,
+    ) -> Result<bool, ImportError> {
+        match self.text_of(name) {
+            None => Ok(default),
+            Some("0" | "false") => Ok(false),
+            Some("1" | "true") => Ok(true),
+            Some(text) => Err(ImportError::BadValue {
+                what,
+                value: text.to_owned(),
+            }),
+        }
     }
 }
 

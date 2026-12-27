@@ -119,7 +119,7 @@ fn activity(s: &mut Schedule, n: u64) -> &mut Activity {
 fn a_clean_chain_passes_everything_it_can_measure() {
     let assessment = assess(&chain(60), &[], &Thresholds::default());
     assert_eq!(assessment.failed(), 0, "{:#?}", assessment.checks);
-    assert_eq!(assessment.checks.len(), 21);
+    assert_eq!(assessment.checks.len(), 23);
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn progressed() -> (Schedule, Baseline) {
         .into_iter()
         .map(|(code, finish)| (code.to_owned(), finish.map(at)))
         .collect(),
-        unpaired: false,
+        ..Baseline::default()
     };
     (s, baseline)
 }
@@ -396,8 +396,8 @@ fn milestones_are_left_out_of_both_checks() {
     let (mut s, mut baseline) = progressed();
     let a = s.activities.get_mut(&ActivityId(2)).unwrap();
     a.activity_type = ActivityType::FinishMilestone;
-    assert!(!Baseline::of(&s).finishes.contains_key("A2"));
-    baseline.finishes.remove("A2");
+    assert!(Baseline::of(&s).milestones.contains("A2"));
+    baseline.milestones.insert("A2".to_owned());
     let missed = checked(
         &s,
         &baseline,
@@ -412,6 +412,27 @@ fn milestones_are_left_out_of_both_checks() {
         index.measure.starts_with("1.00 (2 finished of 2 due)"),
         "{index:?}"
     );
+}
+
+/// A baseline milestone that is a task in the update isn't matched by
+/// checks 11 and 14: the baseline's milestones stay out of both, so the task
+/// counts as in only one of the two.
+#[test]
+fn a_baseline_milestone_that_became_a_task_is_left_out() {
+    let (s, mut baseline) = progressed();
+    baseline.milestones.insert("A2".to_owned());
+    let plain = progressed().1;
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let with = checked(&s, &baseline, &Thresholds::default(), id);
+        let without = checked(&s, &plain, &Thresholds::default(), id);
+        assert_eq!(with.population, without.population - 1, "{id}: {with:?}");
+        assert!(!with.listed.contains(&"A2".to_owned()), "{id}: {with:?}");
+        assert!(
+            with.measure
+                .ends_with("3 in only one of the file and the baseline, left out"),
+            "{id}: {with:?}"
+        );
+    }
 }
 
 #[test]
@@ -476,6 +497,73 @@ fn the_critical_path_test_moves_the_project_s_own_finish() {
         .find(|check| check.id == "dcma-12-critical-path-test")
         .unwrap();
     assert_eq!(result.outcome, Outcome::Pass, "{result:?}");
+}
+
+/// The case where check 12 answers differently since it runs the forward
+/// pass alone. A1 is the first activity on the longest path; its successor
+/// A2 must finish on or before a date in year 1. As the file is, every pass
+/// succeeds. Delayed 600 days, A1's late start falls before year 1, the
+/// earliest date the engine works with, so the backward pass fails, while
+/// the forward pass, which gives the network finish, still succeeds. The
+/// check used to calculate the delayed schedule whole and said `n/a` ("the
+/// delayed schedule can't be calculated"). Now it passes: the finish moves.
+#[test]
+fn the_critical_path_test_needs_only_the_delayed_forward_pass() {
+    use totalfloat_engine::{network_finish_reusing, schedule};
+
+    let mut s = chain(5);
+    activity(&mut s, 2).primary_constraint = Some(Constraint {
+        kind: ConstraintType::FinishOnOrBefore,
+        date: Some(at("0001-03-30 16:00")),
+    });
+    let options = s.project.options.clone();
+    assert!(schedule(&s, &options).is_ok(), "as the file is");
+    let mut delayed = s.clone();
+    let a1 = activity(&mut delayed, 1);
+    a1.remaining_duration = Minutes(a1.remaining_duration.get() + 600 * DAY);
+    assert!(
+        schedule(&delayed, &options).is_err(),
+        "delayed, calculated whole"
+    );
+    let finish = network_finish_reusing(&delayed, &options, &[], None).unwrap();
+    assert!(finish.is_some(), "delayed, the forward pass alone");
+    let result = check(&s, "dcma-12-critical-path-test");
+    assert_eq!(result.outcome, Outcome::Pass, "{result:?}");
+    assert!(
+        result.measure.starts_with("A1 delayed 600 days"),
+        "{result:?}"
+    );
+}
+
+/// A schedule near the latest date the engine works with: delaying A1 600
+/// days takes the forward pass past it, so neither the forward pass alone nor
+/// the whole calculation gives a finish, and the check says `n/a`.
+#[test]
+fn the_critical_path_test_is_n_a_when_the_delayed_forward_pass_fails() {
+    use totalfloat_engine::{network_finish_reusing, schedule};
+
+    let mut s = chain(5);
+    s.project.planned_start = Some(at("9999-01-04 08:00"));
+    s.project.data_date = s.project.planned_start;
+    let options = s.project.options.clone();
+    assert!(schedule(&s, &options).is_ok(), "as the file is");
+    let mut delayed = s.clone();
+    let a1 = activity(&mut delayed, 1);
+    a1.remaining_duration = Minutes(a1.remaining_duration.get() + 600 * DAY);
+    assert!(
+        network_finish_reusing(&delayed, &options, &[], None).is_err(),
+        "delayed, the forward pass alone"
+    );
+    assert!(
+        schedule(&delayed, &options).is_err(),
+        "delayed, calculated whole"
+    );
+    let result = check(&s, "dcma-12-critical-path-test");
+    assert_eq!(result.outcome, Outcome::NotApplicable, "{result:?}");
+    assert_eq!(
+        result.measure, "the delayed schedule can't be calculated",
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -813,4 +901,141 @@ fn no_work_between_the_dates_is_never_listed() {
     let a = activity(&mut s, 1);
     a.stored.remaining_early_start = Some(at("2026-01-10 08:00"));
     assert_eq!(check(&s, "resource-calendar-days").offenders, 0);
+}
+
+/// NDIA PASEG §10.4.5. The baseline, the previous update, has its data date
+/// on Thursday 2026-01-01 08:00, so A1 to A3 were forecast to finish by this
+/// file's data date, Monday 08:00. A1 and A2 finished; A3 didn't. A4 was
+/// forecast for Friday. A5 and the baseline's X9 are in only one file.
+#[test]
+fn the_current_execution_index_counts_what_finished_of_what_was_forecast() {
+    let (s, mut baseline) = progressed();
+    baseline.data_date = Some(at("2026-01-01 08:00"));
+    let id = "current-execution-index";
+    let index = checked(&s, &baseline, &Thresholds::default(), id);
+    assert_eq!(index.outcome, Outcome::Fail);
+    assert_eq!((index.offenders, index.population), (1, 3));
+    assert_eq!(index.listed, ["A3"]);
+    assert_eq!(
+        index.measure,
+        "0.67 (2 finished of 3 forecast from 2026-01-01 08:00 to 2026-01-05 08:00), limit 0.8; \
+         2 in only one of the file and the baseline, left out"
+    );
+    let lenient = Thresholds {
+        current_execution_index: 0.6,
+        ..Thresholds::default()
+    };
+    assert_eq!(checked(&s, &baseline, &lenient, id).outcome, Outcome::Pass);
+
+    // Milestones count, unlike in checks 11 and 14.
+    let mut milestone = s.clone();
+    let a = milestone.activities.get_mut(&ActivityId(3)).unwrap();
+    a.activity_type = ActivityType::FinishMilestone;
+    baseline.milestones.insert("A3".to_owned());
+    let index = checked(&milestone, &baseline, &Thresholds::default(), id);
+    assert_eq!((index.offenders, index.population), (1, 3));
+}
+
+#[test]
+fn the_current_execution_index_says_why_it_cant_answer() {
+    let (s, mut baseline) = progressed();
+    let id = "current-execution-index";
+    let why = |s: &Schedule, baseline: Option<&Baseline>| {
+        let report = assess_against(s, &[], &Thresholds::default(), baseline);
+        let check = report.checks.into_iter().find(|c| c.id == id).unwrap();
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        check.measure
+    };
+    assert_eq!(why(&s, None), "the file holds no baseline");
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the file or the baseline has no data date"
+    );
+    baseline.data_date = s.project.data_date;
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the baseline's data date isn't before the file's"
+    );
+    // From Friday 16:00, when A1 and A2 were due, only A3 fell in the
+    // period; without it, nothing did.
+    baseline.finishes.remove("A3");
+    baseline.data_date = Some(at("2026-01-02 16:00"));
+    assert_eq!(
+        why(&s, Some(&baseline)),
+        "the baseline forecast no activity to finish between its data date and the file's"
+    );
+    assert_eq!(
+        why(&s, Some(&Baseline::unpaired())),
+        "no project in the baseline pairs with this one"
+    );
+}
+
+/// A project started Monday 2026-01-05 08:00, with its data date ten days
+/// on and its forecast finish two days past its required finish thirty days
+/// from the start: (10 - 2) / 10 = 0.80. Over the thirty days that's 6.0
+/// days of float lost, so the finish comes six days late.
+fn under_way() -> Schedule {
+    let mut s = chain(5);
+    let a = activity(&mut s, 1);
+    a.status = ActivityStatus::InProgress;
+    a.actual_start = Some(at("2026-01-05 08:00"));
+    s.project.data_date = Some(at("2026-01-15 08:00"));
+    s.project.must_finish_by = Some(at("2026-02-04 08:00"));
+    s.project.stored.scheduled_finish = Some(at("2026-02-06 08:00"));
+    s
+}
+
+#[test]
+fn the_total_float_consumption_index_predicts_float_and_finish() {
+    let id = "total-float-consumption-index";
+    let measure = "0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the \
+                   required finish, finishing 2026-02-10 08:00";
+    // It passes or fails only with a baseline; the baseline doesn't change
+    // what it measures.
+    let baseline = Baseline::default();
+    let index = checked(&under_way(), &baseline, &Thresholds::default(), id);
+    assert_eq!(index.outcome, Outcome::Fail);
+    assert_eq!(index.measure, measure);
+    let lenient = Thresholds {
+        total_float_consumption_index: 0.75,
+        ..Thresholds::default()
+    };
+    assert_eq!(
+        checked(&under_way(), &baseline, &lenient, id).outcome,
+        Outcome::Pass
+    );
+
+    // Without a baseline it gives the same measure as n/a, so a plain check
+    // doesn't fail on it.
+    let alone = check(&under_way(), id);
+    assert_eq!(alone.outcome, Outcome::NotApplicable);
+    assert_eq!(
+        alone.measure,
+        format!("{measure}; it counts with a baseline")
+    );
+}
+
+#[test]
+fn the_total_float_consumption_index_says_why_it_cant_answer() {
+    let id = "total-float-consumption-index";
+    let reason = |s: &Schedule| checked(s, &Baseline::default(), &Thresholds::default(), id);
+    // No required finish: n/a, with a baseline or without.
+    let mut s = under_way();
+    s.project.must_finish_by = None;
+    for check in [check(&s, id), reason(&s)] {
+        assert_eq!(check.outcome, Outcome::NotApplicable);
+        assert_eq!(check.measure, "the project has no required finish date");
+    }
+    let mut s = under_way();
+    s.project.data_date = Some(at("2026-01-05 08:00"));
+    assert_eq!(
+        reason(&s).measure,
+        "no time has passed since the project's start"
+    );
+    let mut s = under_way();
+    s.project.must_finish_by = Some(at("2026-01-01 08:00"));
+    assert_eq!(
+        reason(&s).measure,
+        "the required finish isn't after the project's start"
+    );
 }
