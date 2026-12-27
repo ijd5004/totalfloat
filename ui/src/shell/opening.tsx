@@ -21,7 +21,9 @@ function kindWords(entry: StartState["recent"][number]): string {
 /**
  * Registers the open commands on `registry` and gates the others on a
  * schedule being open. `load` shows what the server shows; `say` reports.
- * Returns whether nothing is open yet, and the hidden file field to render.
+ * Returns whether nothing is open yet (`empty`), whether the commands that
+ * need a schedule wait (`gated`: also until the server says), how many
+ * schedules this page has opened, and the hidden file field to render.
  */
 export function useOpening({
   api,
@@ -36,25 +38,28 @@ export function useOpening({
   say: Say;
   /** The location shown, so the list is asked for again when it changes. */
   location: string | null;
-}): { nothingOpen: boolean; field: ReactNode } {
+}): { empty: boolean; gated: boolean; opened: number; field: ReactNode } {
   const [start, setStart] = useState<StartState | null>(null);
+  const [opened, setOpened] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
-  const nothingOpen = start?.showing === true;
+  const empty = start?.showing === true;
+  const gated = start === null || empty;
 
   const ask = useCallback(() => {
     api.start().then(
       (state) => setStart(state),
-      () => setStart(OPENS_NOTHING),
+      // A server that can't say opens nothing; once it has said, what it said stands.
+      () => setStart((known) => known ?? OPENS_NOTHING),
     );
   }, [api]);
   // Asked again whenever the schedule shown changes, from this page or another.
   useEffect(() => ask(), [ask, location]);
 
   useEffect(() => {
-    registry.whenOpen(() => !nothingOpen);
+    registry.whenOpen(() => !gated);
     return () => registry.whenOpen(() => true);
-  }, [registry, nothingOpen]);
+  }, [registry, gated]);
 
   /** Opens with `open`, then shows what was opened and lists it. */
   const opening = useCallback(
@@ -64,6 +69,7 @@ export function useOpening({
       say(`Opening ${what}…`);
       try {
         await open();
+        setOpened((n) => n + 1);
         await load();
         ask();
         say(`Opened ${what}.`, "done");
@@ -135,5 +141,5 @@ export function useOpening({
       }}
     />
   ) : null;
-  return { nothingOpen, field };
+  return { empty, gated, opened, field };
 }

@@ -44,10 +44,6 @@ const EMPTY: &str = concat!(
     "<Tasks></Tasks></Project>",
 );
 
-/// The folder in the data folder that keeps copies of files picked in the
-/// page, beside `recent.json`.
-const KEPT: &str = "opened";
-
 /// `totalfloat.start/1`: whether anything has been opened from the page, and
 /// what the open menu lists.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -164,48 +160,6 @@ fn sample() -> Result<View, CliError> {
     ))
 }
 
-/// Keeps a copy of a file picked in the page in the data folder beside the
-/// list at `list`, and puts it first in the list, so it can be opened again.
-/// The copy is `opened/<digest>/<name>`, where the digest is the file's
-/// SHA-256, so the same file picked again is kept once. Copies the list no
-/// longer holds are deleted. A copy that can't be written is skipped.
-fn keep(list: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    use sha2::Digest;
-    use std::fmt::Write;
-    let folder = list.parent().unwrap_or(Path::new(".")).join(KEPT);
-    let digest =
-        sha2::Sha256::digest(bytes)
-            .iter()
-            .take(16)
-            .fold(String::new(), |mut digest, byte| {
-                let _ = write!(digest, "{byte:02x}");
-                digest
-            });
-    let copy = folder.join(digest).join(safe_name(name));
-    if std::fs::read(&copy).ok().as_deref() != Some(bytes) {
-        if let Some(parent) = copy.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let partial = copy.with_extension("partial");
-        std::fs::write(&partial, bytes)?;
-        std::fs::rename(&partial, &copy).inspect_err(|_| {
-            let _ = std::fs::remove_file(&partial);
-        })?;
-    }
-    recent::remember(list, &copy)?;
-    let listed: Vec<PathBuf> = recent::read(list)
-        .into_iter()
-        .filter_map(|entry| entry.path.parent().map(Path::to_path_buf))
-        .collect();
-    for kept in std::fs::read_dir(&folder)?.flatten() {
-        let path = std::path::absolute(kept.path()).unwrap_or_else(|_| kept.path());
-        if !listed.contains(&path) {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-    }
-    Ok(())
-}
-
 /// A name the page gave, as a file name of its own: the part after any
 /// folder, with characters a file name can't hold replaced.
 fn safe_name(name: &str) -> String {
@@ -228,9 +182,10 @@ fn safe_name(name: &str) -> String {
     }
 }
 
-/// Whether `path` is a copy [`keep`] made beside the list at `list`.
+/// Whether `path` is a copy [`recent::remember_copy`] made beside the list
+/// at `list`.
 fn is_kept(list: &Path, path: &Path) -> bool {
-    let folder = list.parent().unwrap_or(Path::new(".")).join(KEPT);
+    let folder = list.parent().unwrap_or(Path::new(".")).join(recent::KEPT);
     std::path::absolute(folder).is_ok_and(|folder| path.starts_with(folder))
 }
 
@@ -485,11 +440,13 @@ pub async fn open(
             })?
             .to_owned();
         let raw = read(&name, body.to_vec())?;
-        app.set_location(Path::new(""));
-        let view = app.show_opened(View::opened(name.clone(), raw));
+        // Kept and listed before other pages hear of it, so they list it too.
+        // A copy that can't be written is skipped.
         if let Some(list) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {
-            let _ = keep(list, &name, &body);
+            let _ = recent::remember_copy(list, &safe_name(&name), &body);
         }
+        app.set_location(Path::new(""));
+        let view = app.show_opened(View::opened(name, raw));
         Ok(json(&view.summary().in_portfolio(None)))
     })
     .await

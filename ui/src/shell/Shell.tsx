@@ -467,6 +467,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const view = useMemo(() => new View(), []);
   const [split, setSplit] = useState(() => storedSplit());
   const [zoom, setZoom] = useState<ZoomChoice>(DEFAULT_ZOOM);
+  // With no schedule open, the Gantt's own zoom (Ctrl and the wheel) leaves the zoom as it is.
+  const keepZoom = useCallback(() => {}, []);
   // The pixels a day the Gantt last fitted to, so a zoom step from fit goes to the nearest level.
   const fitted = useRef(8);
   const onFitted = useCallback((pxPerDay: number) => {
@@ -594,6 +596,20 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   const say = useCallback<Say>((text, tone, hint) => editing.say(text, tone, hint), [editing]);
   // With `serve` started on no file: the open commands, and whether nothing is open yet.
   const opening = useOpening({ api, registry, load, say, location: shown.summary?.location ?? null });
+  // The empty app shows its details pane, as the app does with a schedule in it.
+  const emptyShown = useRef(false);
+  useEffect(() => {
+    if (!opening.empty || emptyShown.current) return;
+    emptyShown.current = true;
+    setPanel((open) => open ?? "inspector");
+  }, [opening.empty]);
+  // Views shown since the page loaded: two files opened under one name are
+  // two schedules, so what's kept for one (risk, usage, trend) isn't shown for the other.
+  const [viewsShown, setViewsShown] = useState(0);
+  const identity = useMemo(() => {
+    const id = scheduleIdentity(shown.summary);
+    return id === null ? null : `${id}#${viewsShown + opening.opened}`;
+  }, [shown.summary, viewsShown, opening.opened]);
   // Why leveling was refused, said once for each refusal.
   const levelRefused = shown.levelRefused ?? null;
   useEffect(() => {
@@ -1050,6 +1066,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       onEvent: (event) => {
         // The view moved: what's shown is calculated anew. A branch made or
         // dropped changes the picker.
+        if (event.event === "view") setViewsShown((n) => n + 1);
         if (event.event === "view" || event.event === "branch") void load();
         // A proposal made or decided changes what waits for review; a head
         // that moves lists them again too (below).
@@ -1563,15 +1580,15 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     <div className="shell">
       {opening.field}
       <TitleBlock
-        summary={opening.nothingOpen ? null : shown.summary}
+        summary={opening.empty ? null : shown.summary}
         connection={connection}
         mac={mac}
         onSearch={() => setOverlay("palette")}
         project={
           <ProjectPicker
-            summary={opening.nothingOpen ? null : shown.summary}
-            disabled={opening.nothingOpen}
-            open={picking && !opening.nothingOpen}
+            summary={opening.empty ? null : shown.summary}
+            disabled={opening.empty}
+            open={picking && !opening.empty}
             onOpen={setPicking}
             portfolio={
               shown.summary?.portfolio ? (
@@ -1588,7 +1605,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             }
           />
         }
-        views={VIEWS.map(({ id, label, keys }) => ({ id, label, key: keys[0], disabled: opening.nothingOpen && id !== "schedule" }))}
+        views={VIEWS.map(({ id, label, keys }) => ({ id, label, key: keys[0], disabled: opening.gated && id !== "schedule" }))}
         view={page}
         onView={setPage}
         branch={
@@ -1636,7 +1653,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           { command: "view.panel", icon: "panel", pressed: panel !== null && page === "schedule" },
         ]}
         onSlot={setToolbar}
-        idle={opening.nothingOpen}
+        idle={opening.gated}
         leveling={leveling}
         onLeveling={(next) => void chooseLeveling(next)}
         onAdd={
@@ -1694,9 +1711,9 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
               <section className="pane gantt-pane" aria-label="Gantt chart">
                 <Gantt
                   view={view}
-                  summary={shown.summary}
+                  summary={opening.empty ? null : shown.summary}
                   zoom={zoom}
-                  onZoom={setZoom}
+                  onZoom={opening.gated ? keepZoom : setZoom}
                   onFitted={onFitted}
                   today={today}
                   links={shown.links}
@@ -1764,7 +1781,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           <UsagePanel
             api={api}
             resources={shown.summary?.inspect.resources ?? []}
-            head={scheduleIdentity(shown.summary)}
+            head={identity}
             leveling={isLeveled(shown.rows) ? (shown.rows?.leveling as Leveling) : "off"}
             onClose={() => setPage("schedule")}
             limits={usageLimits}
@@ -1777,7 +1794,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             api={api}
             view={view}
             projects={shown.summary?.inspect.projects ?? []}
-            head={scheduleIdentity(shown.summary)}
+            head={identity}
             memory={risk.current}
             onClose={() => setPage("schedule")}
             onShow={() => setPage("schedule")}
@@ -1789,7 +1806,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           <TrendPanel
             key={trendSet}
             api={api}
-            head={scheduleIdentity(shown.summary)}
+            head={identity}
             location={shown.summary?.location ?? null}
             memory={trend.current}
             dayOf={(code) => dayOf(shown.rows, shown.summary, code)}
@@ -1824,9 +1841,9 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           editing={editing}
           state={edit}
           moved={outlook.pending?.moved ?? null}
-          calculated={shown.summary?.calculated ? calculatedAt : null}
+          calculated={shown.summary?.calculated && !opening.empty ? calculatedAt : null}
           mac={mac}
-          saved={savedWords(shown.summary)}
+          saved={opening.empty ? null : savedWords(shown.summary)}
           onOpen={() => {
             setPage("schedule");
             setPanel("changes");

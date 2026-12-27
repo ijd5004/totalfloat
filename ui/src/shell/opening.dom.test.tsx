@@ -107,6 +107,9 @@ describe("opening a schedule from the page", () => {
     expect(screen.getByRole("button", { name: /Driving path/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Right column" })).toHaveProperty("disabled", false);
     expect(document.querySelector(".toolbar-grid")?.hasAttribute("inert")).toBe(true);
+    // The details pane shows, empty, and nothing says a file is open.
+    expect(screen.getByRole("complementary", { name: "Inspector" })).toBeTruthy();
+    expect(screen.queryByText("Plain file, read-only")).toBeNull();
     // The Menu opens files first; the rest is there, marked as unable to run.
     openMenu();
     const file = itemsOf("File");
@@ -150,6 +153,29 @@ describe("opening a schedule from the page", () => {
     openMenu();
     expect(itemsOf("Opened lately").map((item) => item.textContent)).toEqual(["plan.xer (read-only)"]);
     expect(itemsOf("Schedule").some((item) => item.getAttribute("aria-disabled") === null)).toBe(true);
+  });
+
+  it("keeps the commands that need a schedule waiting until the server says whether one is open", async () => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const fetcher: typeof fetch = (input) => {
+      const url = String(input);
+      // The server never answers what it opens.
+      if (url === "/api/1/start") return new Promise<Response>(() => {});
+      if (url.startsWith("/api/1/summary")) {
+        return Promise.resolve(json({ location: "plant.xer", branch: null, head: null, writable: false, calculated: true, inspect: inspectOf("plant.xer", []) }));
+      }
+      if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
+      if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(NO_WBS));
+      return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
+    };
+    const registry = new Registry();
+    render(<Shell api={new Api(null, fetcher)} registry={registry} follow={false} />);
+    await settle();
+    expect(screen.getByRole("radio", { name: "Fit" })).toHaveProperty("disabled", true);
+    expect(registry.search("reload").map((action) => action.id)).not.toContain("data.reload");
+    // Nothing yet says nothing is open: the schedule's name shows, and no details pane opens.
+    expect(screen.queryByRole("button", { name: /No schedule open/ })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
   });
 
   it("opens the sample from the Menu", async () => {

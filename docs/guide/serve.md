@@ -41,7 +41,7 @@ An agent can open the same app for you: in Claude Desktop, ask it to show you th
 - Only this computer can reach the server: it listens on `127.0.0.1`, which other machines can't connect to.
 - The link holds a secret made new each time `serve` starts. Opening it signs that browser in, and every request after needs that sign-in. Treat the link like a password, and stop the server when you're done: the link stops working with it.
 - Other web pages open in the same browser can't use the app. The server answers only requests addressed to `127.0.0.1` or `localhost` on its port, refuses changes sent from any other site, and gives other sites no access to its answers.
-- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served. The only other file `serve` writes is the list of schedules opened lately, in your own data folder.
+- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served. The only other files `serve` writes are the list of schedules opened lately and the copies of files picked in the page, in your own data folder.
 - Every change is recorded in the store's history under your name, the same way a change from the command line is. Nothing is deleted: a change you regret can be taken out with a revert, which is recorded too.
 
 ## Keys
