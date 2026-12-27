@@ -532,6 +532,19 @@
       },
       "type": "array"
     },
+    "rounded_lags": {
+      "description": "Relationships whose lag the file holds as a fraction of a minute, each\nread as the nearest whole minute (TF-012 item 4): the first 20, one\nline each with the row, the relationship, the lag as written and the\nminutes used. Absent when there are none.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rounded_lags_total": {
+      "description": "Lags read as the nearest minute, listed or not. Absent when there are\nnone.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
     "schema": {
       "const": "totalfloat.schedule/1",
       "type": "string"

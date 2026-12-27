@@ -107,7 +107,7 @@ TotalFloat is free, and companies must be able to adopt it and build on it.
 TotalFloat has one canonical model, and every format maps into it.
 
 - **Common scheduling concepts.** Activity types, duration types, percent-complete types, constraint types, relationship types, calendars and schedule options follow the conventions CPM scheduling tools share. Model fields document the file fields they map to. What a calculation does with them is decided by the [scheduling rules](#scheduling-rules).
-- **Time:** civil datetimes (no time zones) at minute resolution. Durations, lags and float are integer minutes, so no rounding error builds up. Conversions to decimal-hour fields happen only in codecs. Files whose values need sub-minute precision would reopen this decision.
+- **Time:** civil datetimes (no time zones) at minute resolution. Durations, lags and float are integer minutes, so no rounding error builds up. Conversions to decimal-hour fields happen only in codecs. A lag a file stores as a fraction of a minute is read as the nearest whole minute, with a warning, and a patched file keeps it as written ([TF-012](rules/TF-012-xer-hours-and-whole-minutes.md), [#102](https://github.com/ijd5004/totalfloat/issues/102)). Files whose values need sub-minute precision elsewhere would reopen this decision.
 - **Identity:** every entity keeps its IDs from the source file so round trips and re-imports match up. New entities get IDs above the file's maximum.
 - **Provenance link:** model entities keep a reference to the raw row they came from, so the writer can patch instead of regenerate.
 - **Extras:** fields the model doesn't understand ride along untouched.
