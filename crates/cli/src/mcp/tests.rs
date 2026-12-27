@@ -384,15 +384,38 @@ async fn check_and_variance_return_documents_when_asked() {
 /// and a `baseline_project` that isn't in the baseline is refused.
 #[tokio::test]
 async fn check_measures_against_a_baseline() {
+    // The current file is two-projects.xer a week later, measured against
+    // the fixture itself: A1 (SYN1) and B1 (SYN2) were due and haven't
+    // finished.
+    const TWO: &str = "../../fixtures/xer/two-projects.xer";
+    let directory = tempfile::tempdir().unwrap();
+    let later = directory.path().join("later.xer");
+    let mut table = String::new();
+    let text: Vec<String> = std::fs::read_to_string(TWO)
+        .unwrap()
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                name.trim_end().clone_into(&mut table);
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&later, text.join("\n")).unwrap();
+    let later = later.to_str().unwrap();
     let client = client().await;
-    let now = open(&client, LINKED).await;
-    let loaded = crate::loaded::Loaded::new(crate::location::read(LINKED.as_ref()).unwrap());
+    let now = open(&client, later).await;
+    let loaded = crate::loaded::Loaded::new(crate::location::read(later.as_ref()).unwrap());
     let against = crate::check::Against {
-        location: Some(LINKED),
+        location: Some(TWO),
         project: None,
     };
     let checked = crate::check::report(
-        LINKED,
+        later,
         &loaded,
         (None, against),
         (
@@ -401,18 +424,21 @@ async fn check_measures_against_a_baseline() {
         ),
     )
     .unwrap();
-    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": LINKED})).await;
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": TWO})).await;
     assert!(!failed, "{got}");
     assert_eq!(got, serde_json::to_value(&checked).unwrap());
-    let missed = got["projects"][0]["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "dcma-11-missed-tasks")
-        .unwrap()
-        .clone();
-    assert_ne!(missed["measure"], "no baseline given", "{missed}");
-    let args = json!({"handle": now, "baseline": LINKED, "baseline_project": 999_999});
+    for (index, code) in [(0, "A1"), (1, "B1")] {
+        let missed = got["projects"][index]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "dcma-11-missed-tasks")
+            .unwrap()
+            .clone();
+        assert_eq!(missed["outcome"], "fail", "{missed}");
+        assert_eq!(missed["listed"], json!([code]), "{missed}");
+    }
+    let args = json!({"handle": now, "baseline": TWO, "baseline_project": 999_999});
     let (failed, doc) = call(&client, "check", args).await;
     assert!(failed);
     assert_eq!(doc["error"]["code"], "no-such-project");

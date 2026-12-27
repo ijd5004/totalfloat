@@ -217,3 +217,99 @@ fn a_history_point_is_a_baseline_and_a_missing_project_is_refused() {
     assert_ne!(code, Some(0));
     assert!(stderr.contains("missing-argument"), "{stderr}");
 }
+
+const TWO_PROJECTS: &str = "../../fixtures/xer/two-projects.xer";
+const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
+
+/// `two-projects.xer` with its data dates a week later, 2026-01-12 08:00.
+/// In the fixture A1 (SYN1) has its early finish on 2026-01-10 and B1 (SYN2)
+/// on 2026-01-06, so both are due by the later data date and neither has
+/// finished.
+fn a_week_later(dir: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(TWO_PROJECTS).unwrap();
+    let mut table = "";
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                table = name.trim_end();
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    let path = dir.join("later.xer");
+    std::fs::write(&path, lines.join("\n")).unwrap();
+    path
+}
+
+fn measured(report: &Value, id: &str) -> (Value, Value) {
+    let check = check_of(report, id);
+    (check["outcome"].clone(), check["listed"].clone())
+}
+
+/// `--baseline-project` names which of the baseline's projects this file's
+/// project is measured against.
+#[test]
+fn baseline_project_picks_the_baseline_s_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let later = a_week_later(dir.path());
+    let against = |baseline_project: &str| -> Value {
+        let (code, stdout, stderr) = run(&[
+            "check",
+            text(&later),
+            "--project",
+            "1",
+            "--baseline",
+            TWO_PROJECTS,
+            "--baseline-project",
+            baseline_project,
+            "--json",
+        ]);
+        assert_eq!(code, Some(3), "{stderr}");
+        serde_json::from_str(&stdout).unwrap()
+    };
+    // SYN1 against its own earlier self: A1 was due and hasn't finished.
+    let own = against("1");
+    assert_eq!(
+        measured(&own, "dcma-11-missed-tasks"),
+        (Value::from("fail"), serde_json::json!(["A1"]))
+    );
+    assert_eq!(
+        check_of(&own, "dcma-14-bei")["measure"],
+        "0.00 (0 finished of 1 due), limit 0.95"
+    );
+    // SYN1 against SYN2: no activity is in both, so nothing is due.
+    let other = against("2");
+    assert_eq!(
+        check_of(&other, "dcma-11-missed-tasks")["outcome"],
+        "not-applicable"
+    );
+    // Without --project, one baseline project can't stand for both.
+    let (code, _, stderr) = run(&[
+        "check",
+        text(&later),
+        "--baseline",
+        TWO_PROJECTS,
+        "--baseline-project",
+        "1",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("needs-project"), "{stderr}");
+}
+
+/// A baseline that lost rows in mapping is refused, since a lost row would
+/// read as an activity or link taken out, with the rows named.
+#[test]
+fn a_baseline_that_lost_rows_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, current) = updates(dir.path());
+    let (code, stdout, stderr) = run(&["check", text(&current), "--baseline", UNREADABLE_LAGS]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stderr.contains("incomplete-network"), "{stderr}");
+    assert!(stderr.contains("TASKPRED row 3"), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+}
