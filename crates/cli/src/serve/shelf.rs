@@ -70,28 +70,49 @@ pub fn checked_name<'a>(kind: &Kind, name: &'a str) -> Result<&'a str, CliError>
 }
 
 /// The folder a view's files of this kind live in: `plant.layouts/` beside
-/// `plant.tfdb` or `plant.xer`.
-pub fn directory(kind: &Kind, view: &View) -> PathBuf {
+/// `plant.tfdb` or `plant.xer`. A schedule opened from the start screen has
+/// no folder beside it, so none.
+pub fn directory(kind: &Kind, view: &View) -> Option<PathBuf> {
     let served: &Path = match view.source() {
         Source::File(file) => file,
         Source::Store { path, .. } => path,
+        Source::Opened { .. } => return None,
     };
-    served.with_extension(kind.folder)
+    Some(served.with_extension(kind.folder))
+}
+
+/// [`directory`], refusing a schedule opened from the start screen, which has
+/// nowhere to save to.
+fn saving_directory(kind: &Kind, view: &View) -> Result<PathBuf, CliError> {
+    directory(kind, view).ok_or_else(|| {
+        CliError::new(
+            "read-only",
+            format!(
+                "{} was opened in the page, so it has no folder to save {} in",
+                view.label(),
+                kind.folder
+            ),
+            "serve the file by its path, `totalfloat serve plant.xer`, to save them beside it",
+        )
+    })
 }
 
 fn file_of(kind: &Kind, view: &View, name: &str) -> Result<PathBuf, CliError> {
-    Ok(directory(kind, view).join(format!("{}.json", checked_name(kind, name)?)))
+    Ok(saving_directory(kind, view)?.join(format!("{}.json", checked_name(kind, name)?)))
 }
 
 /// The file saved under `name`, compared without case, as filesystems on
 /// Windows and macOS do, if there is one.
 fn existing(kind: &Kind, view: &View, name: &str) -> Result<Option<PathBuf>, CliError> {
     checked_name(kind, name)?;
+    let Some(dir) = directory(kind, view) else {
+        return Ok(None);
+    };
     let wanted = name.to_lowercase();
     Ok(list(kind, view)?
         .into_iter()
         .find(|saved| saved.to_lowercase() == wanted)
-        .map(|saved| directory(kind, view).join(format!("{saved}.json"))))
+        .map(|saved| dir.join(format!("{saved}.json"))))
 }
 
 fn io_error(kind: &Kind, what: &str, error: &std::io::Error) -> CliError {
@@ -119,7 +140,9 @@ fn no_such(kind: &Kind, name: &str) -> CliError {
 ///
 /// `serve-failed` if the folder can't be read.
 pub fn list(kind: &Kind, view: &View) -> Result<Vec<String>, CliError> {
-    let dir = directory(kind, view);
+    let Some(dir) = directory(kind, view) else {
+        return Ok(Vec::new());
+    };
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -186,7 +209,7 @@ pub fn write(kind: &Kind, view: &View, name: &str, body: &[u8]) -> Result<Vec<u8
     let noun = kind.noun;
     let file = file_of(kind, view, name)?;
     let bytes = (kind.canonical)(body)?;
-    let dir = directory(kind, view);
+    let dir = saving_directory(kind, view)?;
     std::fs::create_dir_all(&dir).map_err(|e| {
         io_error(
             kind,

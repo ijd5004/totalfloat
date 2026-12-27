@@ -218,6 +218,7 @@ fn serve_and_browse(
     let mut child = Command::new(binary)
         .args(["serve", store_text])
         .current_dir(place)
+        .env("TOTALFLOAT_DATA_DIR", place.join(".totalfloat-data"))
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;

@@ -42,6 +42,9 @@ export type ProjectSummary = Inspect["projects"][number];
 /** An error as the server reports it, inside `totalfloat.error/1`. */
 export type Refused = import("./schemas/summary-1").CliError;
 
+/** `GET /api/1/start`: whether the page shows the start screen, for `serve` with no location. */
+export type StartState = import("./schemas/start-1").TotalfloatStart1;
+
 /** `GET /api/1/fields`: every activity code type with all its values, and every activity user field. */
 export type Fields = Answers["fields-1"];
 

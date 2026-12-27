@@ -123,7 +123,7 @@ try {
   writeFileSync(join(dir, "plant.xer"), xer.replaceAll("Synthetic Project One", NAME), "latin1");
   totalfloat("history", "init", "plant.xer", "-m", "Start");
 
-  server = spawn(bin, ["serve", store], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", store], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

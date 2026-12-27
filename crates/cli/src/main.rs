@@ -477,8 +477,9 @@ enum Command {
     /// Ctrl-C (docs/guide/serve.md).
     Serve {
         /// A history store (`plant.tfdb`, `plant.tfdb@branch`) or an XER file,
-        /// which is shown read-only.
-        location: PathBuf,
+        /// which is shown read-only. Without one, the app starts on a screen
+        /// that opens a file picked in the browser, or a sample schedule.
+        location: Option<PathBuf>,
         /// The port; default is any free one.
         #[arg(long)]
         port: Option<u16>,
@@ -805,7 +806,7 @@ fn main() -> ExitCode {
             location,
             port,
             open,
-        }) => (serve::run(&location, port, open), false),
+        }) => (serve::run(location.as_deref(), port, open), false),
         Some(Command::Textconv { file }) => (textconv::run(&file), false),
         Some(Command::Fmt { files, check, json }) => (fmt::run(&files, check, json), json),
         Some(Command::History { action }) => (history::run(&action), action.json()),

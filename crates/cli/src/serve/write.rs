@@ -123,6 +123,16 @@ fn shown(view: &View, changing: bool) -> Result<Shown, CliError> {
             format!("{} is a file, which has no history", file.display()),
             "start one with `totalfloat history init`, then serve the store",
         )),
+        Source::Opened { name, .. } if changing => Err(CliError::new(
+            "read-only",
+            format!("{name} was opened in the page, so changes can't be recorded"),
+            "start a history for the file with `totalfloat history init`, then serve the store",
+        )),
+        Source::Opened { name, .. } => Err(CliError::new(
+            "no-history",
+            format!("{name} was opened in the page, which gives it no history"),
+            "start one with `totalfloat history init`, then serve the store",
+        )),
     }
 }
 
@@ -228,10 +238,11 @@ async fn change_after(
     let task = tokio::spawn(async move {
         let _turn = app.writing.lock().await;
         let view = app.current();
-        let location = app.location.clone();
-        // A portfolio's location is its file, not a schedule, and its views
+        let location = app.location();
+        // A portfolio's location is its file, not a schedule, and a start
+        // screen's app has none until it opens one on disk; their views
         // never change, so there's nothing to follow.
-        let follows = app.portfolio.is_none();
+        let follows = app.portfolio.is_none() && !location.as_os_str().is_empty();
         let done = tokio::task::spawn_blocking(move || {
             let (answer, after) = work(&view);
             if !follows {

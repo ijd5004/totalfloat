@@ -3891,3 +3891,87 @@ tr.usage-over td,
   text-align: left;
   white-space: nowrap;
 }
+
+/* The start screen, for `serve` with no location. */
+.start-screen {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 14vh calc(var(--gap) * 3) 0;
+  color: var(--text);
+}
+.start-screen h1 {
+  margin: 0 0 var(--gap);
+  font-size: 22px;
+  font-weight: 600;
+}
+.start-actions {
+  display: flex;
+  gap: var(--gap);
+  margin: calc(var(--gap) * 3) 0;
+}
+.start-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.start-actions button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.start-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.start-recent h2 {
+  margin: 0 0 calc(var(--gap) / 2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.start-recent ul {
+  margin: 0 0 calc(var(--gap) * 2);
+  padding: 0;
+  list-style: none;
+}
+.start-recent button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.start-recent button:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+.start-recent button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.start-recent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.start-recent-where {
+  flex: none;
+  color: var(--muted);
+}
+.start-note {
+  color: var(--muted);
+}
+.start-failed {
+  color: var(--bad);
+}
