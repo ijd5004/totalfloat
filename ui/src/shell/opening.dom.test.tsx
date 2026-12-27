@@ -21,17 +21,22 @@ const NO_FIELDS = { schema: "totalfloat.fields/1", activity_codes: [], activity_
 /**
  * A server started with no file when `opensFiles`, recording requests. A
  * file picked in the page joins the list of schedules opened lately; one
- * named `refused.xer` is refused as not a schedule.
+ * named `refused.xer` is refused as not a schedule. With `crews`, each file
+ * opened has its own one resource: `R1` for the first, `R2` for the next.
  */
-function serving(opensFiles: boolean, recent: StartState["recent"] = []) {
+function serving(opensFiles: boolean, recent: StartState["recent"] = [], crews = false) {
   const asked: Asked[] = [];
   const state: StartState = { schema: "totalfloat.start/1", showing: opensFiles, opens_files: opensFiles, recent };
   let location = opensFiles ? "No schedule open" : "plant.xer";
+  let opens = 0;
+  let resources: { short_name: string; name: string }[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const summary = () =>
-    json({ location, branch: null, head: null, writable: false, calculated: true, inspect: inspectOf(location, []) });
+    json({ location, branch: null, head: null, writable: false, calculated: true, inspect: { ...inspectOf(location, []), resources } });
   const opened = (name: string) => {
     location = name;
+    opens += 1;
+    if (crews) resources = [{ short_name: `R${opens}`, name: `Crew ${opens}` }];
     state.showing = false;
     return summary();
   };
@@ -59,6 +64,10 @@ function serving(opensFiles: boolean, recent: StartState["recent"] = []) {
       return Promise.resolve(opened(state.recent.find((entry) => entry.location === wanted)?.name ?? wanted));
     }
     if (url.startsWith("/api/1/summary")) return Promise.resolve(summary());
+    if (url.startsWith("/api/1/usage")) {
+      const error = { code: "no-usage", message: "No usage in this test.", hint: "" };
+      return Promise.resolve(json({ schema: "totalfloat.error/1", error }, 422));
+    }
     if (url.startsWith("/api/1/rows")) return Promise.resolve(json({ count: 0 }));
     if (url.startsWith("/api/1/wbs")) return Promise.resolve(json(NO_WBS));
     if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
@@ -83,8 +92,8 @@ function itemsOf(section: string): HTMLElement[] {
   return within(screen.getByRole("group", { name: section })).getAllByRole("menuitem");
 }
 
-async function shown(opensFiles: boolean, recent: StartState["recent"] = []) {
-  const server = serving(opensFiles, recent);
+async function shown(opensFiles: boolean, recent: StartState["recent"] = [], crews = false) {
+  const server = serving(opensFiles, recent, crews);
   const registry = new Registry();
   render(<Shell api={server.api} registry={registry} follow={false} />);
   await settle();
@@ -155,6 +164,24 @@ describe("opening a schedule from the page", () => {
     expect(itemsOf("Schedule").some((item) => item.getAttribute("aria-disabled") === null)).toBe(true);
   });
 
+  it("shows a second file opened under the same name as a new schedule", async () => {
+    const { asked } = await shown(true, [], true);
+    const field = screen.getByLabelText<HTMLInputElement>("Schedule file");
+    const pick = async () => {
+      fireEvent.change(field, { target: { files: [new File(["ERMHDR\t23.12"], "plan.xer")] } });
+      await settle();
+    };
+    const usageOf = () =>
+      asked.filter((a) => a.url.startsWith("/api/1/usage")).map((a) => new URL(a.url, "http://x").searchParams.get("resource"));
+    await pick();
+    fireEvent.click(screen.getByRole("tab", { name: "Resources" }));
+    await settle();
+    expect(usageOf()).toEqual(["R1"]);
+    // The second plan.xer has R2 and no R1: the usage panel starts over on R2.
+    await pick();
+    expect(usageOf().at(-1)).toBe("R2");
+  });
+
   it("keeps the commands that need a schedule waiting until the server says whether one is open", async () => {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     const fetcher: typeof fetch = (input) => {
@@ -172,6 +199,7 @@ describe("opening a schedule from the page", () => {
     render(<Shell api={new Api(null, fetcher)} registry={registry} follow={false} />);
     await settle();
     expect(screen.getByRole("radio", { name: "Fit" })).toHaveProperty("disabled", true);
+    expect(document.querySelector(".project-picker .project")).toHaveProperty("disabled", true);
     expect(registry.search("reload").map((action) => action.id)).not.toContain("data.reload");
     // Nothing yet says nothing is open: the schedule's name shows, and no details pane opens.
     expect(screen.queryByRole("button", { name: /No schedule open/ })).toBeNull();

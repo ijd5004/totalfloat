@@ -22,8 +22,8 @@ function kindWords(entry: StartState["recent"][number]): string {
  * Registers the open commands on `registry` and gates the others on a
  * schedule being open. `load` shows what the server shows; `say` reports.
  * Returns whether nothing is open yet (`empty`), whether the commands that
- * need a schedule wait (`gated`: also until the server says), how many
- * schedules this page has opened, and the hidden file field to render.
+ * need a schedule wait (`gated`: also until the server says), and the
+ * hidden file field to render. `load` is called after each open.
  */
 export function useOpening({
   api,
@@ -38,9 +38,8 @@ export function useOpening({
   say: Say;
   /** The location shown, so the list is asked for again when it changes. */
   location: string | null;
-}): { empty: boolean; gated: boolean; opened: number; field: ReactNode } {
+}): { empty: boolean; gated: boolean; field: ReactNode } {
   const [start, setStart] = useState<StartState | null>(null);
-  const [opened, setOpened] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const empty = start?.showing === true;
@@ -69,7 +68,6 @@ export function useOpening({
       say(`Opening ${what}…`);
       try {
         await open();
-        setOpened((n) => n + 1);
         await load();
         ask();
         say(`Opened ${what}.`, "done");
@@ -141,5 +139,5 @@ export function useOpening({
       }}
     />
   ) : null;
-  return { empty, gated, opened, field };
+  return { empty, gated, field };
 }

@@ -211,7 +211,9 @@ fn prune(folder: &Path, entries: &[Entry]) {
         return;
     };
     for digest in digests.flatten() {
-        if !is_digest(&digest.file_name()) {
+        // A link is never followed, so nothing outside `opened` is touched.
+        let folder = digest.file_type().is_ok_and(|kind| kind.is_dir());
+        if !folder || !is_digest(&digest.file_name()) {
             continue;
         }
         let Ok(files) = std::fs::read_dir(digest.path()) else {
@@ -301,6 +303,26 @@ mod tests {
         assert!(!same.exists());
         assert!(!same.parent().unwrap().exists(), "an emptied folder goes");
         assert!(other.join("notes.txt").exists(), "what isn't a copy stays");
+    }
+
+    /// A link named like a copy's folder isn't followed: what it points to stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("recent.json");
+        let elsewhere = folder.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("plan.xer"), "kept").unwrap();
+        std::fs::create_dir_all(folder.path().join(KEPT)).unwrap();
+        let link = folder
+            .path()
+            .join(KEPT)
+            .join("0123456789abcdef0123456789abcdef");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+        remember(&file, &folder.path().join("served.xer")).unwrap();
+        assert!(elsewhere.join("plan.xer").exists());
+        assert!(link.exists());
     }
 
     /// A list that isn't one reads as empty, and remembering replaces it.

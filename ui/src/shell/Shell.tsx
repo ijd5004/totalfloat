@@ -536,6 +536,12 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   // asks for the rows with the leveling chosen when it starts.
   const [leveling, setLeveling] = useState<Leveling>("off");
   const levelingNow = useRef<Leveling>("off");
+  // Schedules shown since the page loaded. A file opened or a view moved
+  // marks the next load shown as a new schedule, counted in the same render
+  // as its summary: two files opened under one name are two schedules, so
+  // what's kept for one (risk, usage, trend) isn't shown for the other.
+  const fresh = useRef(false);
+  const [generation, setGeneration] = useState(0);
 
   /** Fetches everything shown again, and shows it; resolves with it, or null if it isn't shown. */
   const load = useCallback((): Promise<Shown | null> => {
@@ -552,6 +558,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
         setLeveling("off");
       }
       setShown(result);
+      if (fresh.current) {
+        fresh.current = false;
+        setGeneration((n) => n + 1);
+      }
       setFailed(null);
       setCalculatedAt(new Date());
       return result;
@@ -595,7 +605,11 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   }, [addAsked, editing]);
   const say = useCallback<Say>((text, tone, hint) => editing.say(text, tone, hint), [editing]);
   // With `serve` started on no file: the open commands, and whether nothing is open yet.
-  const opening = useOpening({ api, registry, load, say, location: shown.summary?.location ?? null });
+  const loadOpened = useCallback(() => {
+    fresh.current = true;
+    return load();
+  }, [load]);
+  const opening = useOpening({ api, registry, load: loadOpened, say, location: shown.summary?.location ?? null });
   // The empty app shows its details pane, as the app does with a schedule in it.
   const emptyShown = useRef(false);
   useEffect(() => {
@@ -603,13 +617,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     emptyShown.current = true;
     setPanel((open) => open ?? "inspector");
   }, [opening.empty]);
-  // Views shown since the page loaded: two files opened under one name are
-  // two schedules, so what's kept for one (risk, usage, trend) isn't shown for the other.
-  const [viewsShown, setViewsShown] = useState(0);
   const identity = useMemo(() => {
     const id = scheduleIdentity(shown.summary);
-    return id === null ? null : `${id}#${viewsShown + opening.opened}`;
-  }, [shown.summary, viewsShown, opening.opened]);
+    return id === null ? null : `${id}#${generation}`;
+  }, [shown.summary, generation]);
   // Why leveling was refused, said once for each refusal.
   const levelRefused = shown.levelRefused ?? null;
   useEffect(() => {
@@ -1066,7 +1077,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       onEvent: (event) => {
         // The view moved: what's shown is calculated anew. A branch made or
         // dropped changes the picker.
-        if (event.event === "view") setViewsShown((n) => n + 1);
+        if (event.event === "view") fresh.current = true;
         if (event.event === "view" || event.event === "branch") void load();
         // A proposal made or decided changes what waits for review; a head
         // that moves lists them again too (below).
@@ -1587,8 +1598,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
         project={
           <ProjectPicker
             summary={opening.empty ? null : shown.summary}
-            disabled={opening.empty}
-            open={picking && !opening.empty}
+            disabled={opening.gated}
+            open={picking && !opening.gated}
             onOpen={setPicking}
             portfolio={
               shown.summary?.portfolio ? (
