@@ -158,6 +158,41 @@ fn nothing_to_sample_is_refused() {
     assert!(stderr.contains("nothing to sample"), "{stderr}");
 }
 
+/// A project with no activities is refused for that: it calculates, so
+/// the message doesn't send the user to `schedule` (#276).
+#[test]
+fn a_project_with_no_activities_is_refused_for_that() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("empty.xer");
+    let file = file.to_str().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args([
+            "new",
+            "--code",
+            "EMPTY",
+            "--name",
+            "No activities",
+            "--data-date",
+            "2026-03-02 08:00",
+            "-o",
+            file,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, _, stderr) = risk(&[file, "--range=-10,25"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("risk-refused"), "{stderr}");
+    assert!(stderr.contains("EMPTY has no activities"), "{stderr}");
+    assert!(!stderr.contains("doesn't calculate"), "{stderr}");
+    assert!(!stderr.contains("`schedule`"), "{stderr}");
+    assert!(stderr.contains("add activities"), "{stderr}");
+}
+
 #[test]
 fn estimates_from_user_defined_fields() {
     // Add two number fields and give A1 an estimate in days with
@@ -275,6 +310,38 @@ fn review_fixes_on_inputs() {
         inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Likely", "max": "Pessimistic"}}"#);
     let report = json(&[file, "--inputs", &path, "--iterations", "50"]);
     assert_eq!(report["sampled_activities"], 1);
+    // A most-likely field that isn't there is named, and A1 isn't also
+    // reported out of order against its remaining duration in its place.
+    // Another activity's empty field is still reported.
+    let later = dir.path().join("later.xer");
+    let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args([
+            "edit",
+            file,
+            "--udf",
+            "A1=Optimistic=2",
+            "--udf",
+            "A2=Optimistic=1",
+            "-o",
+        ])
+        .arg(&later)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (_i, path) =
+        inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Nope", "max": "Pessimistic"}}"#);
+    let (code, _, stderr) = risk(&[later.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("udf Nope"), "{stderr}");
+    assert!(!stderr.contains("out of order"), "{stderr}");
+    assert!(
+        stderr.contains("A2: an estimate field is empty"),
+        "{stderr}"
+    );
     // Fields that exist but hold nothing say so.
     let (_i, path) = inputs(r#"{"udfs": {"min": "Likely", "max": "Likely"}}"#);
     let (code, _, stderr) = risk(&[file, "--inputs", &path]);
@@ -354,6 +421,28 @@ fn risk_events_are_ranked() {
     let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("r: two risks have this code"), "{stderr}");
+    // The simulation's own checks run as well, so a problem of each kind is
+    // listed in one refusal (#302).
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "8d", "max": "4d"}},
+            "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+            "risks": [
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}},
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}}
+        ]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    for expected in [
+        "R: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
     // A risk alone is enough to run, and a bad one is named.
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R9", "probability": 2, "impacts": {"NOPE": {"min": "1h", "max": "2h"}}}]}"#,
@@ -367,6 +456,8 @@ fn risk_events_are_ranked() {
         stderr.contains("R9: probability 2 is outside 0 to 1"),
         "{stderr}"
     );
+    // Once, in the CLI's words.
+    assert!(!stderr.contains("a risk's probability"), "{stderr}");
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R8", "probability": 0.5, "impacts": {"A1": {"min": "1w", "max": "2w"}}}]}"#,
     );
@@ -376,4 +467,17 @@ fn risk_events_are_ranked() {
         stderr.contains("R8: A1: there's no number of hours in a week for A1"),
         "{stderr}"
     );
+    // An estimate the CLI can't read doesn't also make A1 a correlated
+    // activity with no estimate.
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "1w", "max": "2w"}},
+            "correlations": [{"activities": ["A1", "A2"], "coefficient": 0.5}]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(
+        stderr.contains("there's no number of hours in a week for A1"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("A1: correlated"), "{stderr}");
 }

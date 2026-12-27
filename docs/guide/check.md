@@ -6,7 +6,7 @@
 totalfloat check plant.xer
 ```
 
-Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. One of them, "Work on days its resources don't work", lists activities whose calendar works on a day one of their resources' calendars doesn't, such as a seven-day activity with a five-day crew. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index always say so, because an XER export doesn't hold a baseline.
+Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. One of them, "Work on days its resources don't work", lists activities whose calendar works on a day one of their resources' calendars doesn't, such as a seven-day activity with a five-day crew. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index need a baseline, which an XER export doesn't hold, so they say `n/a` until you give one with `--baseline`.
 
 For a report to keep, use `--markdown`:
 
@@ -32,6 +32,15 @@ high_float_days = 30.0
 ```sh
 totalfloat check plant.xer --config my-thresholds.toml
 ```
+
+## Against a baseline
+
+`--baseline` names an earlier update of the same project, or the approved plan: an XER file, or a point in a history store such as `plant.tfdb@contract`. For example, `totalfloat check update-2.xer --baseline update-1.xer`. Activities match by Activity ID, and projects pair as [`query --baseline`](query.md#compare-with-a-baseline) pairs them; `--baseline-project` names the baseline's project when it has several. A baseline that lost rows when it was read is refused.
+
+- **Missed tasks** looks at the activities whose baseline finish is on or before the data date. It counts those that finished after their baseline finish, or haven't finished. It fails over 5% (`missed_tasks_percent`).
+- **Baseline execution index** is the activities finished, early ones included, over the activities whose baseline finish is on or before the data date. It fails under 0.95 (`baseline_execution_index`), and lists the activities due that haven't finished.
+
+Both leave out level of effort, WBS summaries and milestones, and activities in only one of the two files; the measure says how many were left out. In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for both. The MCP `check` tool takes `baseline` and `baseline_project` too.
 
 ## Your own thresholds
 

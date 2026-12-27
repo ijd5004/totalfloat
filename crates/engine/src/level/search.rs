@@ -17,7 +17,7 @@
 use totalfloat_calendar::WorkCalendar;
 use totalfloat_model::{Date, DateTime, Minutes, ResourceId, TimeOfDay};
 
-use super::capacity::{Demand, Misfit, NONE, Pool, Profile, Use, demand, rounded, within};
+use super::capacity::{Demand, Misfit, NONE, Pool, Profile, SLIP, Use, demand, rounded, within};
 use crate::EngineError;
 use crate::spread::Shape;
 
@@ -452,8 +452,9 @@ impl Mover<'_> {
                 continue;
             };
             // Rounded to hundredths, the total is within the limit while it
-            // stays below half a hundredth over it.
-            let room = rounded(limit) + 0.005 - on;
+            // stays below half a hundredth over it, less what `rounded`
+            // allows for floating-point error.
+            let room = (rounded(limit) + 0.005) / (1.0 + SLIP) - on;
             let (fits_a, fits_b) = (ua < room, ub < room);
             if ua.abs() <= NONE && !fits_a {
                 zero_at_a = true;

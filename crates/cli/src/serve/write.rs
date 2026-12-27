@@ -296,14 +296,19 @@ fn guard_head(seen: Option<&str>, shown: &Shown) -> Result<(), CliError> {
     if seen == live.to_string() {
         return Ok(());
     }
-    Err(CliError::new(
+    Err(moved(shown.branch.as_deref()))
+}
+
+/// `branch-moved`, in the page's words: it has no handle to open again.
+fn moved(branch: Option<&str>) -> CliError {
+    CliError::new(
         "branch-moved",
         format!(
             "{} has moved on since the page saw it",
-            shown.branch.as_deref().unwrap_or("the branch")
+            branch.unwrap_or("the branch")
         ),
         "reload to see what changed, then try again",
-    ))
+    )
 }
 
 /// Refuses a change the CLI makes on the checked-out branch, such as a revert
@@ -402,6 +407,13 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
             (options, view.held()),
             (asked, body.dry_run),
         )
+    })
+    .map_err(|e| {
+        if e.code == "branch-moved" {
+            moved(Some(branch.as_str()))
+        } else {
+            e
+        }
     })?;
     // The edited file isn't needed here; it's freed on another thread.
     crate::aside::drop_later(raw);

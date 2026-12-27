@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(lost[&2].relationships, 1);
     }
 
-    /// TF-012 items 3, 4 and 7: a lag that isn't whole minutes or isn't a
+    /// TF-012 items 3, 4 and 7: a lag too large to read or that isn't a
     /// number leaves its relationship out, and the list names its row; a
     /// readable lag in the same file keeps its relationship.
     #[test]

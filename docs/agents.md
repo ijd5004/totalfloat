@@ -39,6 +39,56 @@ On Windows, if Claude Desktop can't start `totalfloat`, give the full path to `t
 "command": "C:\\Users\\YOUR-NAME\\AppData\\Local\\Programs\\totalfloat\\totalfloat.exe"
 ```
 
+### Codex
+
+TotalFloat has a plugin for Codex, the CLI and the ChatGPT desktop app. The plugin runs the `totalfloat` you installed, so install TotalFloat first. This repository is its marketplace. In a terminal:
+
+```sh
+codex plugin marketplace add ijd5004/totalfloat
+codex plugin add totalfloat@totalfloat
+```
+
+`codex plugin list` then shows `totalfloat@totalfloat` as installed and enabled. Start a new Codex session and ask about a schedule, giving the file's full path, such as "What's the finish date of /home/me/plant.xer?".
+
+To update, run `codex plugin marketplace upgrade totalfloat`, then `codex plugin add totalfloat@totalfloat` again. To remove it:
+
+```sh
+codex plugin remove totalfloat@totalfloat
+codex plugin marketplace remove totalfloat
+```
+
+### Antigravity
+
+The same plugin works in Antigravity. It runs the `totalfloat` you installed, so install TotalFloat first. In a terminal:
+
+```sh
+agy plugin install https://github.com/ijd5004/totalfloat/tree/main/plugins/totalfloat
+```
+
+`agy plugin list` then shows `totalfloat` as enabled, with 1 MCP server. Start a new conversation and ask about a schedule, giving the file's full path.
+
+To update, run the same `agy plugin install` command again. To remove it, run `agy plugin uninstall totalfloat`.
+
+### T3 Code
+
+These steps haven't been tested in T3 Code yet. T3 Code passes the MCP servers in its **Settings → Tools** on to every agent it runs, Claude and Codex among them. Install TotalFloat first. In **Settings → Tools**, add a server named `totalfloat` with the command `totalfloat` and the argument `mcp`. You can also add it to T3 Code's settings file, `~/.t3/userdata/settings.json` by default, under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "totalfloat": { "command": "totalfloat", "args": ["mcp"] }
+  }
+}
+```
+
+Agent sessions get it when they next start, so start a new thread and ask about a schedule.
+
+To remove it, delete the server in **Settings → Tools**.
+
+### If the agent can't find TotalFloat
+
+An app that was open when you installed TotalFloat may not find the new `totalfloat` until you quit it and open it again: it keeps the `PATH` it started with. On Windows, if it still can't, give the full path to `totalfloat.exe` in place of `totalfloat`, as under [Connect by hand](#connect-by-hand).
+
 ### Other clients
 
 Point the client at the command `totalfloat mcp` with the stdio transport. It takes no arguments. On a computer with no browser, set the environment variable `TOTALFLOAT_NO_BROWSER` to any value, and `open_app` gives the sign-in link in its answer instead of opening a browser.
@@ -52,13 +102,13 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | Tool | What it does |
 |---|---|
 | `open` | Opens an XER, or a history store (`plant.tfdb`, or `plant.tfdb@NAME` for any branch, baseline or changeset), and returns a handle, with each project's activity count, data date and stored finish |
-| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped |
-| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate |
+| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped, as [`totalfloat.inspect/1`](schemas/inspect-1.schema.json) |
+| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate, as [`totalfloat.import/1`](schemas/import-1.schema.json) |
 | `new` | Starts a new schedule in a new file and returns a handle |
 | `edit` | Changes the schedule, recalculates and reports the impact. `dry_run` looks without keeping it |
 | `global_change` | Makes one change to each activity a filter finds: `filter` takes `query`'s filters other than `any`, and `set` lists the changes, such as `duration+=2d`, `calendar=NAME` or an expression. A duration change skips milestones, level of effort and WBS summaries. The changes then behave as `edit`'s do |
 | `apply_text` | Makes the schedule match [schedule text](guide/text.md): get the text with `export` `format` `tfs`, change it, and apply it. The difference becomes edits that behave as `edit`'s do. Activities and links the text leaves out are refused unless `missing` is `keep` or `delete` |
-| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range |
+| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range, as [`totalfloat.calendar/1`](schemas/calendar-1.schema.json) |
 | `schedule` | Calculates dates, float and the critical path, and keeps the results on the handle. Stops before changing anything if a project can't be calculated |
 | `query` | Finds activities by filter, or follows `preds`, `succs` and `driving_path_to` |
 | `explain` | Walks a date, or total float, back to its origin |
