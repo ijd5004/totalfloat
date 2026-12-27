@@ -1409,6 +1409,47 @@ async fn risk_matches_the_command() {
     client.cancel().await.unwrap();
 }
 
+/// The MCP `risk` tool refuses #302's example with every problem in one
+/// message, as the command does: it calls the same code.
+#[tokio::test]
+async fn risk_lists_every_problem_as_the_command_does() {
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let inputs = json!({
+        "schema": "totalfloat.risk-inputs/1",
+        "estimates": {"A1": {"min": "8d", "max": "4d"}},
+        "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+        "risks": [
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}},
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}}
+        ]
+    });
+    let (failed, doc) = call(&client, "risk", json!({"handle": handle, "inputs": inputs})).await;
+    assert!(failed, "{doc}");
+    assert_eq!(doc["error"]["code"], "risk-refused");
+    let text = doc["error"].to_string();
+    for expected in [
+        "R1: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in {text}");
+    }
+    let loaded = crate::loaded::Loaded::new(crate::location::read(LINKED.as_ref()).unwrap());
+    let file: crate::risk::InputsFile = serde_json::from_value(inputs).unwrap();
+    let run = crate::risk::Run {
+        project: None,
+        iterations: 300,
+        seed: 4,
+        target: None,
+    };
+    let Err(cli) = crate::risk::report(LINKED, &loaded, &file, &run) else {
+        panic!("the command accepted the inputs");
+    };
+    assert_eq!(doc["error"]["message"], cli.message);
+    client.cancel().await.unwrap();
+}
+
 /// `portfolio_show` gives what `portfolio show --json` gives.
 #[tokio::test]
 async fn portfolio_show_reads_a_portfolio_file() {
