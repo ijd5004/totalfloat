@@ -278,6 +278,14 @@
       },
       "type": "array"
     },
+    "drag_hours": {
+      "description": "For `total_float`, an unfinished activity on the longest path: its\ncritical path drag, in working hours on its calendar\n(docs/rules/TF-046-critical-path-drag.md). Absent when a calculation\nwithout its remaining work is refused.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "field": {
       "type": "string"
     },

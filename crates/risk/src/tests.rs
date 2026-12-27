@@ -75,6 +75,25 @@ fn minutes(date: DateTime) -> i64 {
     date.minutes_since(at("2026-01-05 00:00")).get()
 }
 
+/// A project with no activities calculates but has no finish, so there's
+/// nothing to simulate, and the error says so (#276).
+#[test]
+fn a_project_with_no_activities_has_nothing_to_simulate() {
+    let s = parallel(&[]);
+    let inputs = Inputs {
+        default: Some(Range {
+            min_percent: -10.0,
+            max_percent: 25.0,
+            distribution: Distribution::Triangle,
+        }),
+        ..Inputs::default()
+    };
+    assert_eq!(
+        simulate(&s, &[], &inputs, settings(10, 1)),
+        Err(RiskError::NoActivities)
+    );
+}
+
 #[test]
 fn collapsed_estimates_give_the_deterministic_finish_every_time() {
     let s = parallel(&[600, 900]);
@@ -239,6 +258,39 @@ fn every_problem_with_the_inputs_is_listed() {
             (None, "a correlation coefficient outside 0 to 1"),
         ]
     );
+}
+
+#[test]
+fn check_lists_the_problems_simulate_would_and_names_a_repeat_in_a_group() {
+    let s = parallel(&[500, 600]);
+    let mut inputs = Inputs::default();
+    inputs.estimates.insert(ActivityId(1), uniform(900, 100));
+    inputs.estimates.insert(ActivityId(2), uniform(0, 1_000));
+    inputs.correlations.push(Correlation {
+        activities: vec![ActivityId(2), ActivityId(2)],
+        coefficient: 0.5,
+    });
+    let Err(RiskError::Invalid(problems)) = check(&s, &[], &inputs) else {
+        panic!("inputs accepted");
+    };
+    let reasons: Vec<_> = problems.iter().map(|p| (p.activity, p.reason)).collect();
+    assert_eq!(
+        reasons,
+        [
+            (
+                Some(ActivityId(1)),
+                "minimum, most likely and maximum out of order"
+            ),
+            (Some(ActivityId(2)), "named twice in one correlation group"),
+        ]
+    );
+    let Err(RiskError::Invalid(same)) = simulate(&s, &[], &inputs, settings(10, 1)) else {
+        panic!("inputs accepted");
+    };
+    assert_eq!(same, problems);
+    inputs.estimates.remove(&ActivityId(1));
+    inputs.correlations.clear();
+    assert_eq!(check(&s, &[], &inputs), Ok(()));
 }
 
 #[test]

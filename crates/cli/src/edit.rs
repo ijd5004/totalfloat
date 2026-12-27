@@ -505,6 +505,8 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             "check the path and that the file is readable",
         )
     })?;
+    // Some Windows tools save UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let not_edits = |error: serde_json::Error| {
         CliError::new(
             "invalid-edit",
@@ -513,12 +515,12 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
         )
     };
     if text.trim_start().starts_with('[') {
-        let edits = serde_json::from_str(&text).map_err(not_edits)?;
+        let edits = serde_json::from_str(text).map_err(not_edits)?;
         return Ok(Commands::new(edits, CommandOptions::default()));
     }
     // The schema is checked first, so a later version isn't misread as a
     // broken one.
-    let schema = serde_json::from_str::<Value>(&text)
+    let schema = serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|doc| doc.get("schema")?.as_str().map(str::to_owned));
     if let Some(schema) = schema
@@ -533,7 +535,7 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             ),
         ));
     }
-    serde_json::from_str(&text).map_err(|error| {
+    serde_json::from_str(text).map_err(|error| {
         CliError::new(
             "invalid-edit",
             format!("{} isn't a command document: {error}", path.display()),
@@ -2032,15 +2034,14 @@ fn owner(
         return calendar_owner(schedules, wanted, project);
     }
     let names = activities_named(edit);
-    let holds = |index: usize, s: &Schedule| {
-        names
-            .iter()
-            .all(|code| s.activity_by_code(code).is_some() || added.get(code) == Some(&index))
+    let has = |index: usize, s: &Schedule, code: &str| {
+        s.activity_by_code(code).is_some() || added.get(code) == Some(&index)
     };
+    let in_reach = |s: &Schedule| project.is_none_or(|id| s.project.id.0 == id);
     let found: Vec<usize> = schedules
         .iter()
         .enumerate()
-        .filter(|(index, s)| project.is_none_or(|id| s.project.id.0 == id) && holds(*index, s))
+        .filter(|(index, s)| in_reach(s) && names.iter().all(|code| has(*index, s, code)))
         .map(|(index, _)| index)
         .collect();
     if let Edit::AddCodeValue { code_type, .. } = edit {
@@ -2083,7 +2084,7 @@ fn owner(
             [] => Err(CliError::new(
                 "no-such-wbs",
                 format!("no project holds the WBS node {wanted}"),
-                "`query --columns code,wbs` shows WBS codes",
+                "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
             )),
             _ => Err(CliError::new(
                 "needs-project",
@@ -2109,17 +2110,36 @@ fn owner(
     }
     match found.as_slice() {
         [one] => Ok(*one),
-        [] => Err(CliError::new(
-            "no-such-activity",
-            format!("no project holds {}", names.join(" and ")),
-            "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
-        )),
+        [] => Err(none_holds(&names, |code| {
+            schedules
+                .iter()
+                .enumerate()
+                .any(|(index, s)| in_reach(s) && has(index, s, code))
+        })),
         _ => Err(CliError::new(
             "ambiguous-activity",
             format!("{} projects hold {}", found.len(), names.join(" and ")),
             "name the project: --project, or `project` over MCP",
         )),
     }
+}
+
+/// `no-such-activity` for an edit no one project can take: it names the
+/// activities no project in reach holds, or, if each is held, says no one
+/// project holds them all.
+fn none_holds(names: &[&str], held: impl Fn(&str) -> bool) -> CliError {
+    let mut missing: Vec<&str> = names.iter().copied().filter(|code| !held(code)).collect();
+    missing.dedup();
+    let message = if missing.is_empty() {
+        format!("no one project holds both {}", names.join(" and "))
+    } else {
+        format!("no project holds {}", missing.join(" and "))
+    };
+    CliError::new(
+        "no-such-activity",
+        message,
+        "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
+    )
 }
 
 /// A link's ends once `PROJECT:CODE` has told them apart.
@@ -2398,14 +2418,14 @@ fn owned(
             return Err(CliError::new(
                 "no-such-activity",
                 format!("that link isn't in project {id}"),
-                "name the project it's in with --project, or leave it out",
+                "name the project it's in with --project, or `project` over MCP, or leave it out",
             ));
         }
         if outside.contains(&true) {
             return Err(CliError::new(
                 "link-leaves-project",
                 format!("that link reaches beyond project {id}"),
-                "leave out --project, so both its projects recalculate",
+                "leave out --project, or `project` over MCP, so both its projects recalculate",
             ));
         }
     }
@@ -2595,7 +2615,10 @@ fn borrow_resource(schedules: &mut [Schedule], index: usize, edit: &Edit) -> Opt
             Some((id, s.resources.get(&id)?.clone()))
         })
         .collect();
-    if let [(id, found)] = found.into_iter().collect::<Vec<_>>().as_slice() {
+    // A resource already here has a name this project can't tell apart.
+    if let [(id, found)] = found.into_iter().collect::<Vec<_>>().as_slice()
+        && !schedules[index].resources.contains_key(id)
+    {
         schedules[index].resources.insert(*id, found.clone());
         return Some(*id);
     }
@@ -4550,10 +4573,10 @@ mod tests {
 
     use totalfloat_model::{
         Activity, ActivityId, Calendar, CalendarId, CalendarType, HoursPerPeriod, Project,
-        ProjectId, Schedule, WbsId, WorkWeek,
+        ProjectId, Resource, ResourceId, ResourceType, Schedule, WbsId, WorkWeek,
     };
 
-    use super::{LinkType, link, link_ends, with_units};
+    use super::{LinkType, borrow_resource, link, link_ends, with_units};
     use super::{calendar_owner, calendar_users, check_calendar_edits, resolve_calendar};
     use totalfloat_edit::Edit;
 
@@ -5254,5 +5277,45 @@ mod tests {
         let error =
             check_calendar_edits(&schedules, &edits, None, &mut BTreeMap::new()).unwrap_err();
         assert_eq!(error.code, "related-calendars");
+    }
+
+    fn resource(id: u64, short_name: &str) -> Resource {
+        Resource {
+            id: ResourceId(id),
+            short_name: short_name.to_owned(),
+            name: format!("Resource {id}"),
+            kind: ResourceType::Labor,
+            calendar: None,
+            parent: None,
+            default_units_per_hour: None,
+            default_cost_follows_units: false,
+            rates: Vec::new(),
+            roles: Vec::new(),
+            udfs: BTreeMap::new(),
+            source: None,
+        }
+    }
+
+    #[test]
+    fn a_resource_already_here_is_never_borrowed_over() {
+        // Here, CREW is two resources; the other project knows only one.
+        let mut schedules = [project(1, 1), project(2, 1)];
+        schedules[0]
+            .resources
+            .insert(ResourceId(7), resource(7, "CREW"));
+        schedules[0]
+            .resources
+            .insert(ResourceId(8), resource(8, "crew"));
+        let mut other = resource(7, "CREW");
+        other.name = "Elsewhere".to_owned();
+        schedules[1].resources.insert(ResourceId(7), other);
+        let edit = Edit::AssignResource {
+            activity: "A1".to_owned(),
+            resource: "CREW".to_owned(),
+            units: None,
+        };
+        assert_eq!(borrow_resource(&mut schedules, 0, &edit), None);
+        assert_eq!(schedules[0].resources[&ResourceId(7)].name, "Resource 7");
+        assert_eq!(schedules[0].resources.len(), 2);
     }
 }

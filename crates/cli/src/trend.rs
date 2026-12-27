@@ -125,6 +125,10 @@ pub(crate) struct Milestone {
     pub(crate) total_float_hours: Option<f64>,
     #[serde(skip)]
     name: Option<String>,
+    /// The type of an activity with this Activity ID that isn't a
+    /// milestone, for the warning when no point holds the milestone.
+    #[serde(skip)]
+    other: Option<ActivityType>,
     /// The milestone is completed or has an actual finish, or it is a start
     /// milestone with an actual start. False when the point has no
     /// milestone with this Activity ID.
@@ -242,7 +246,7 @@ impl Reading {
             && limit.is_none()
             && saved
         {
-            warnings.push(format!("{source}, {project} has no project calendar length for {span}. Use hours for --near-critical."));
+            warnings.push(format!("{source}, {project} has no project calendar length for {span}. Use hours for --near-critical, or `near_critical` over MCP."));
         }
         let row = Point {
             source: source.to_owned(),
@@ -292,9 +296,8 @@ fn milestones(schedule: &Schedule, codes: &[String]) -> Vec<Milestone> {
     codes
         .iter()
         .map(|code| {
-            let milestone = schedule
-                .activity_by_code(code)
-                .filter(|a| a.activity_type.is_milestone());
+            let found = schedule.activity_by_code(code);
+            let milestone = found.filter(|a| a.activity_type.is_milestone());
             Milestone {
                 code: code.clone(),
                 date: milestone
@@ -302,6 +305,9 @@ fn milestones(schedule: &Schedule, codes: &[String]) -> Vec<Milestone> {
                     .map(|date| date.to_string()),
                 total_float_hours: milestone.and_then(|a| a.stored.total_float).map(hours_of),
                 name: milestone.map(|a| a.name.clone()),
+                other: found
+                    .map(|a| a.activity_type)
+                    .filter(|kind| !kind.is_milestone()),
                 achieved: milestone.is_some_and(|a| {
                     a.status == ActivityStatus::Completed
                         || a.actual_finish.is_some()
@@ -444,12 +450,46 @@ impl Series {
             }
             projects.push(ProjectTrend { code, points });
         }
+        // Only the points the report keeps count, so a snapshot a newer one
+        // at its date supersedes has no say.
+        warnings.extend(missing_milestones(&projects));
         Report {
             schema: SCHEMA,
             projects,
             warnings,
         }
     }
+}
+
+/// A warning for each `--milestone` Activity ID that no point holds as a
+/// milestone: no activity has it, or the activities that do aren't
+/// milestones. A milestone some points hold and others don't is normal.
+fn missing_milestones(projects: &[ProjectTrend]) -> Vec<String> {
+    // By Activity ID, in the order asked: whether a point holds it as a
+    // milestone, and the type of one that holds it as something else.
+    let mut seen: Vec<(&str, bool, Option<ActivityType>)> = Vec::new();
+    for point in projects.iter().flat_map(|p| &p.points) {
+        for m in &point.milestones {
+            let at = seen.iter().position(|(code, ..)| *code == m.code);
+            let at = at.unwrap_or_else(|| {
+                seen.push((m.code.as_str(), false, None));
+                seen.len() - 1
+            });
+            let entry = &mut seen[at];
+            entry.1 |= m.name.is_some();
+            entry.2 = entry.2.or(m.other);
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, held, _)| !held)
+        .map(|(code, _, other)| match other {
+            Some(kind) => format!(
+                "Milestone {code}: {code} isn't a milestone at any point; it is a {} activity",
+                crate::query::type_label(kind)
+            ),
+            None => format!("Milestone {code}: no point has an activity {code}"),
+        })
+        .collect()
 }
 
 fn read_files(mut points: Vec<Snapshot>) -> Report {
@@ -529,7 +569,7 @@ pub(crate) fn history(
         return Err(CliError::new(
             "not-on-branch",
             format!("the requested range is outside one line of history on {branch}"),
-            "choose --from and --to on that branch, in first-parent order",
+            "choose --from and --to, or `from` and `to` over MCP, on that branch, in first-parent order",
         ));
     }
     let mut series = Series::default();
@@ -729,7 +769,7 @@ pub(crate) fn run(args: &Args) -> Result<u8, CliError> {
             return Err(CliError::new(
                 "trend-inputs",
                 "trend needs one history store or several files",
-                "--from and --to select a range in a history store",
+                "--from and --to, or `from` and `to` over MCP, select a range in a history store",
             ));
         }
     };

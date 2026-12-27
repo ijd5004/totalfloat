@@ -1,10 +1,10 @@
 use super::*;
 use std::collections::BTreeMap;
 use totalfloat_model::*;
-fn at(text: &str) -> DateTime {
+pub(super) fn at(text: &str) -> DateTime {
     text.parse().unwrap()
 }
-fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
+pub(super) fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
     Calendar {
         id: CalendarId(id),
         name: format!("Authored calendar {id}"),
@@ -30,7 +30,7 @@ fn calendar(id: u64, days: &[usize], start: u16, finish: u16) -> Calendar {
         source: None,
     }
 }
-fn network(durations: &[i64]) -> Schedule {
+pub(super) fn network(durations: &[i64]) -> Schedule {
     let mut project = Project::new(ProjectId(1), "AUTHORED");
     project.planned_start = Some(at("2026-01-05 08:00"));
     project.data_date = project.planned_start;
@@ -54,7 +54,7 @@ fn network(durations: &[i64]) -> Schedule {
     }
     s
 }
-fn edge(s: &mut Schedule, id: u64, a: u64, b: u64, kind: RelationshipType, lag: i64) {
+pub(super) fn edge(s: &mut Schedule, id: u64, a: u64, b: u64, kind: RelationshipType, lag: i64) {
     s.relationships.insert(
         RelationshipId(id),
         Relationship {
@@ -1699,6 +1699,56 @@ fn links_the_engine_cannot_honor_are_refused() {
         schedule_with_projects(&bare, &bare.project.options, &[other]).unwrap_err(),
         EngineError::Unsupported("linked activity in another project has no stored dates")
     );
+}
+
+/// Each refusal of a link to another project says so, and ignoring
+/// external relationships clears it (#264).
+#[test]
+fn link_refusals_are_cleared_by_ignoring_external_links() {
+    let mut span = network(&[60]);
+    typed(&mut span, 1, ActivityType::LevelOfEffort);
+    external_edge(&mut span, 9, 1, RelationshipType::StartToStart, 0);
+    let mut alap = network(&[60]);
+    external_edge(&mut alap, 1, 9, RelationshipType::FinishToStart, 0);
+    alap.activities
+        .get_mut(&ActivityId(1))
+        .unwrap()
+        .primary_constraint = Some(Constraint {
+        kind: ConstraintType::AsLateAsPossible,
+        date: None,
+    });
+    let mut expected = network(&[60]);
+    expected.project.options.use_expected_finish = true;
+    external_edge(&mut expected, 9, 1, RelationshipType::FinishToFinish, 0);
+    expected
+        .activities
+        .get_mut(&ActivityId(1))
+        .unwrap()
+        .expected_finish = Some(at("2026-01-05 09:00"));
+    let mut missing = network(&[60]);
+    external_edge(&mut missing, 9, 1, RelationshipType::FinishToStart, 30);
+    let mut bare = network(&[60]);
+    external_edge(&mut bare, 9, 1, RelationshipType::FinishToStart, 0);
+    let mut unstored = other_project();
+    unstored.activities.get_mut(&ActivityId(9)).unwrap().stored = StoredResults::default();
+    for (s, others) in [
+        (&span, vec![span.clone(), other_project()]),
+        (&alap, vec![alap.clone(), other_project()]),
+        (&expected, vec![expected.clone(), other_project()]),
+        (&missing, vec![missing.clone()]),
+        (&bare, vec![unstored]),
+    ] {
+        let error = schedule_with_projects(s, &s.project.options, &others).unwrap_err();
+        assert!(error.is_external_link(), "{error}");
+        let mut options = s.project.options.clone();
+        options.ignore_external_relationships = true;
+        assert!(
+            schedule_with_projects(s, &options, &others).is_ok(),
+            "{error}"
+        );
+    }
+    assert!(!EngineError::InvalidInput("negative duration").is_external_link());
+    assert!(!EngineError::Unsupported("something else").is_external_link());
 }
 
 #[test]
