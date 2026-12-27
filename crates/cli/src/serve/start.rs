@@ -288,7 +288,9 @@ fn follow(app: &Arc<App>, view: &View) -> Result<(), CliError> {
     let Some(start) = &app.start else {
         return Ok(());
     };
-    let Some(feed) = super::feed::Feed::of(view)? else {
+    // `view` is shown next, with the number after the one shown now: the
+    // caller holds `app.writing`, and `show_opened` announces it itself.
+    let Some(feed) = super::feed::Feed::of(view, app.numbered().0 + 1)? else {
         return Ok(());
     };
     let events = app.events.get().cloned().unwrap_or_default();

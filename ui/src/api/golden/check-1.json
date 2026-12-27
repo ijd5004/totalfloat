@@ -200,6 +200,24 @@
           "offenders": 0,
           "outcome": "not-applicable",
           "population": 0
+        },
+        {
+          "id": "current-execution-index",
+          "listed": [],
+          "measure": "the file holds no baseline",
+          "name": "Current execution index",
+          "offenders": 0,
+          "outcome": "not-applicable",
+          "population": 0
+        },
+        {
+          "id": "total-float-consumption-index",
+          "listed": [],
+          "measure": "the project has no required finish date",
+          "name": "Total float consumption index",
+          "offenders": 0,
+          "outcome": "not-applicable",
+          "population": 0
         }
       ],
       "code": "rel-fs-positive",
