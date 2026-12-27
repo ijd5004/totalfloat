@@ -11,7 +11,7 @@
 
 ### Changed
 
-- A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
+- A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
 
 ### Fixed
 
