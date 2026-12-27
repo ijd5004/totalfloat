@@ -507,11 +507,10 @@ fn udf_estimates(
     let min = field(&udfs.min, problems);
     let max = field(&udfs.max, problems);
     let likely = udfs.likely.as_deref().map(|name| field(name, problems));
-    // A field that isn't there was reported; estimates read without it
-    // would only add problems that follow from it.
-    let (Some(min), Some(max), false) = (min, max, matches!(likely, Some(None))) else {
+    let (Some(min), Some(max)) = (min, max) else {
         return;
     };
+    let unresolved = matches!(likely, Some(None));
     for a in schedule
         .activities
         .values()
@@ -541,6 +540,9 @@ fn udf_estimates(
             _ => Some(a.remaining_duration),
         };
         match (low, most, high) {
+            // A most-likely field that isn't there was reported; an estimate
+            // read without it would only add problems that follow from it.
+            (Some(_), _, Some(_)) if unresolved => {}
             (Some(low), Some(most), Some(high)) => {
                 inputs.estimates.insert(
                     a.id,
