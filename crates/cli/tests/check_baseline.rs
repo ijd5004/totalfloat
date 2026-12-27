@@ -282,11 +282,15 @@ fn baseline_project_picks_the_baseline_s_project() {
         check_of(&own, "dcma-14-bei")["measure"],
         "0.00 (0 finished of 1 due), limit 0.95"
     );
-    // SYN1 against SYN2: no activity is in both, so nothing is due.
+    // SYN1 against SYN2: no activity is in both, so nothing is due, and the
+    // measure counts the two left out (A1 here, B1 there).
     let other = against("2");
+    let missed = check_of(&other, "dcma-11-missed-tasks");
+    assert_eq!(missed["outcome"], "not-applicable");
     assert_eq!(
-        check_of(&other, "dcma-11-missed-tasks")["outcome"],
-        "not-applicable"
+        missed["measure"],
+        "no activity's baseline finish is on or before the data date; 2 in only one of the \
+         file and the baseline, left out"
     );
     // Without --project, one baseline project can't stand for both.
     let (code, _, stderr) = run(&[
@@ -312,4 +316,55 @@ fn a_baseline_that_lost_rows_is_refused() {
     assert!(stderr.contains("incomplete-network"), "{stderr}");
     assert!(stderr.contains("TASKPRED row 3"), "{stderr}");
     assert!(stdout.is_empty(), "{stdout}");
+}
+
+/// A project `--project` picks alone that pairs with nothing in the
+/// baseline gets n/a for checks 11 and 14, when another project in the file
+/// pairs; the other checks still run.
+#[test]
+fn a_project_picked_alone_that_pairs_with_nothing_is_n_a() {
+    let dir = tempfile::tempdir().unwrap();
+    let later = a_week_later(dir.path());
+    let edits = dir.path().join("syn1.json");
+    std::fs::write(
+        &edits,
+        r#"[{"op":"add_activity","code":"A1","name":"Work","wbs":"SYN1","duration":"8h"}]"#,
+    )
+    .unwrap();
+    let baseline = dir.path().join("syn1.xer");
+    ok(&[
+        "new",
+        "--code",
+        "SYN1",
+        "--name",
+        "Synthetic one",
+        "--data-date",
+        "2026-01-05 08:00",
+        "--edits",
+        text(&edits),
+        "-o",
+        text(&baseline),
+    ]);
+    let report: Value = serde_json::from_str(&ok(&[
+        "check",
+        text(&later),
+        "--project",
+        "2",
+        "--baseline",
+        text(&baseline),
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(report["projects"][0]["code"], "SYN2");
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let check = check_of(&report, id);
+        assert_eq!(check["outcome"], "not-applicable", "{id}");
+        assert_eq!(
+            check["measure"], "no project in the baseline pairs with this one",
+            "{id}"
+        );
+    }
+    let checks = report["projects"][0]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 21);
+    assert!(checks.iter().any(|c| c["outcome"] != "not-applicable"));
 }
