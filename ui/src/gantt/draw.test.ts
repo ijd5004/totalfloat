@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { CRITICAL_EDGE, type LineMode, type Logic, type Picture, barOf, doneIn, drawBody } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -435,7 +435,32 @@ describe("logic lines on the chart", () => {
     expect(red).toHaveLength(1);
     expect(steel).toHaveLength(2);
     expect(red[0]?.h).toBe(steel[0]?.h);
-    expect(edges).toEqual([{ style: "ink", width: CRITICAL_EDGE, h: (red[0]?.h ?? 0) - CRITICAL_EDGE }]);
+    expect(edges).toEqual([{ style: "ink", width: 1, h: (red[0]?.h ?? 0) - 1 }]);
+  });
+
+  it("edges a critical bar too narrow for an outline along its top and bottom", () => {
+    const { ctx } = recorder();
+    const fills: { style: string; y: number; h: number }[] = [];
+    let fill = "";
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "fillStyle") fill = value as string;
+        return true;
+      },
+      get: (target, key) =>
+        key === "fillRect" ? (_x: number, y: number, _w: number, h: number) => fills.push({ style: fill, y, h }) : target[key as keyof CanvasRenderingContext2D],
+    });
+    const shown = picture(400, "none");
+    // One working hour: under a pixel wide at this scale.
+    shown.rows = sample({ critical: [true, false, false], remaining_duration_hours: [1, 40, 40], early_finish: ["2026-01-05 09:00", "2026-01-09 17:00", "2026-01-09 17:00"] });
+    shown.times = timesOf(shown.rows);
+    drawBody(watched, { ...colours, text: "ink", critical: "red", bar: "steel" }, shown);
+    const red = fills.find((f) => f.style === "red");
+    const ink = fills.filter((f) => f.style === "ink");
+    expect(ink).toHaveLength(2);
+    expect(ink.map((f) => f.h)).toEqual([1, 1]);
+    expect(ink[0]?.y).toBe(red?.y);
+    expect((ink[1]?.y ?? 0) + 1).toBe((red?.y ?? 0) + (red?.h ?? 0));
   });
 
   it("draws only the selected activity's lines, or none", () => {

@@ -31,6 +31,8 @@
  * steel       #44729f   #6e9bc8   other work            --steel
  * leaf        #4a7300   #b7d957   good, live            --live
  * plum        #9c2f75   #f49ad0   caution               --warn
+ * indigo      #4f46b8   #a5a0ff   an agent's work       --agent
+ * teal        #0b7285   #66d9e8   proposals             --proposal
  *
  * Type: 12 px data, 13 px interface, 15 px the project's name; 400 and 600.
  */
@@ -97,6 +99,15 @@
   --driving-ink: #3d2600;
   --driving-line: #a86400;
   --driving-wash: #fff3d6;
+  /* The first lane of the history graph, the checked-out branch's. */
+  --lane-first: #08111f;
+  /* Work an agent recorded, named in the history. */
+  --agent: #4f46b8;
+  /* Proposals: a proposal's tag, and the count waiting for review in the title block. */
+  --proposal: #0b7285;
+  --proposal-wash: #e3f4f7;
+  --night-proposal: #66d9e8;
+  --night-proposal-ink: #08111f;
   /* Menus float over the work, so they alone cast a shadow. */
   --float-shadow: 0 6px 18px rgb(8 17 31 / 18%), 0 1px 3px rgb(8 17 31 / 12%);
 
@@ -134,6 +145,10 @@
     --leveled-critical: #f06292;
     --driving-line: #ffb000;
     --driving-wash: #3a2c05;
+    --lane-first: #e6ecfa;
+    --agent: #a5a0ff;
+    --proposal: #66d9e8;
+    --proposal-wash: #0f2d33;
     --float-shadow: 0 6px 18px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
@@ -497,8 +512,8 @@ kbd {
   font-weight: 700;
 }
 .title-button .count.waiting {
-  background: var(--night-accent);
-  color: var(--night-accent-ink);
+  background: var(--night-proposal);
+  color: var(--night-proposal-ink);
 }
 
 /* Narrower windows keep the search as its icon and keys, so the views fit. */
@@ -1102,6 +1117,7 @@ kbd {
 /* An error says so in a word as well as in red. */
 .failed > p:first-child::before,
 .history-failed::before,
+.filter-problem::before,
 .explain-refused::before,
 .inspector-problem::before,
 .grid-find-problem::before,
@@ -1681,6 +1697,7 @@ kbd {
 }
 /* On the driving path to the project's finish: amber, as what drives a date. */
 .inspector-tag.drives {
+  border: 1px solid var(--driving-ink);
   background: var(--driving);
   color: var(--driving-ink);
   font-weight: 600;
@@ -2572,7 +2589,7 @@ button.inspector-value.refused {
   cursor: pointer;
 }
 .tone-0 {
-  --tone: var(--accent);
+  --tone: var(--lane-first);
 }
 .tone-1 {
   --tone: var(--steel);
@@ -2617,7 +2634,7 @@ button.inspector-value.refused {
   font-size: 11px;
 }
 .history-agent {
-  color: var(--accent);
+  color: var(--agent);
   font-weight: 600;
 }
 .history-tag {
@@ -2632,9 +2649,9 @@ button.inspector-value.refused {
   vertical-align: 1px;
 }
 .history-tag.proposal {
-  border-color: var(--accent);
-  background: var(--accent-wash);
-  color: var(--accent);
+  border-color: var(--proposal);
+  background: var(--proposal-wash);
+  color: var(--proposal);
 }
 .history-tag.revert,
 .history-tag.rejected {
@@ -3012,8 +3029,8 @@ button.why-row:focus-visible {
   text-align: center;
 }
 .review-badge .count.waiting {
-  background: var(--night-accent);
-  color: var(--night-accent-ink);
+  background: var(--night-proposal);
+  color: var(--night-proposal-ink);
 }
 .review-conflicts {
   margin: 8px 0;

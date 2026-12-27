@@ -462,12 +462,12 @@ export function PrintView({
                         width={Math.max(remaining[1] - remaining[0], 0.8)}
                         height={6}
                         fill={colour}
-                        {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.5 } : {})}
+                        {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.75 } : {})}
                       />
                     )}
                     {actual && <rect x={actual[0]} y={y + 3 + DONE.top} width={Math.max(actual[1] - actual[0], 0.8)} height={DONE.height} fill={COLOURS.actual} />}
                     {bar.kind === "milestone" && at !== null && at >= ganttLeft && at <= ganttLeft + ganttWidth && (
-                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z`} fill={colour} {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.5 } : {})} />
+                      <path d={`M ${at} ${y + 2} l 4 4 l -4 4 l -4 -4 z`} fill={colour} {...(bar.critical ? { stroke: COLOURS.ink, strokeWidth: 0.75 } : {})} />
                     )}
                     </g>
                   </g>
@@ -497,7 +497,7 @@ export function PrintView({
               ].map((item, k) => (
                 <g key={item.label} transform={`translate(${k * 70} 0)`}>
                   {item.kind === "bar" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} />}
-                  {item.kind === "critical" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} stroke={COLOURS.ink} strokeWidth={0.5} />}
+                  {item.kind === "critical" && <rect x={0} y={-6} width={12} height={6} fill={item.colour} stroke={COLOURS.ink} strokeWidth={0.75} />}
                   {item.kind === "done" && <rect x={0} y={-6 + DONE.top} width={12} height={DONE.height} fill={item.colour} />}
                   {item.kind === "milestone" && <path d="M 6 -8 l 4 4 l -4 4 l -4 -4 z" fill={item.colour} />}
                   {item.kind === "line" && <line x1={0} x2={12} y1={-3} y2={-3} stroke={item.colour} strokeWidth={0.6} />}

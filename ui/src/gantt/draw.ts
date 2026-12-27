@@ -210,12 +210,18 @@ function barBox(h: number, split: boolean): { top: number; height: number } {
 }
 
 /** The width of the ink edge round critical work's solid red, so it doesn't rest on red alone. */
-export const CRITICAL_EDGE = 1;
+const CRITICAL_EDGE = 1;
 
-/** Fills a bar, solid; critical work then takes an ink edge inside it. */
+/** Fills a bar, solid; critical work then takes an ink edge inside it, or on a bar too narrow for one, along its top and bottom. */
 function fillBar(ctx: CanvasRenderingContext2D, colours: Colours, x: number, y: number, w: number, h: number, critical: boolean): void {
   ctx.fillRect(x, y, w, h);
-  if (!critical || w < 3) return;
+  if (!critical) return;
+  if (w < 3) {
+    ctx.fillStyle = colours.text;
+    ctx.fillRect(x, y, w, CRITICAL_EDGE);
+    ctx.fillRect(x, y + h - CRITICAL_EDGE, w, CRITICAL_EDGE);
+    return;
+  }
   ctx.strokeStyle = colours.text;
   ctx.lineWidth = CRITICAL_EDGE;
   ctx.strokeRect(x + CRITICAL_EDGE / 2, y + CRITICAL_EDGE / 2, w - CRITICAL_EDGE, h - CRITICAL_EDGE);
