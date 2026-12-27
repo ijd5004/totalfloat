@@ -131,14 +131,13 @@ pub fn remember_copy(file: &Path, name: &str, bytes: &[u8]) -> std::io::Result<P
     use sha2::Digest;
     use std::fmt::Write;
     update(file, |folder| {
-        let digest =
-            sha2::Sha256::digest(bytes)
-                .iter()
-                .take(16)
-                .fold(String::new(), |mut digest, byte| {
-                    let _ = write!(digest, "{byte:02x}");
-                    digest
-                });
+        let digest = sha2::Sha256::digest(bytes).iter().take(DIGEST / 2).fold(
+            String::new(),
+            |mut digest, byte| {
+                let _ = write!(digest, "{byte:02x}");
+                digest
+            },
+        );
         let copy = folder.join(KEPT).join(digest).join(name);
         if std::fs::read(&copy).ok().as_deref() != Some(bytes) {
             if let Some(parent) = copy.parent() {
@@ -194,13 +193,27 @@ fn update(
     Ok(location)
 }
 
+/// The length of a copy's folder name: 16 bytes of its SHA-256, in hex.
+const DIGEST: usize = 32;
+
+/// Whether `name` is a folder [`remember_copy`] makes.
+fn is_digest(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        name.len() == DIGEST && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
 /// Deletes the files in `opened/<digest>/` beside the list that `entries`
-/// don't hold, then each digest folder left empty. Nothing else is touched.
+/// don't hold, then each digest folder left empty. Nothing else is touched:
+/// a folder whose name isn't a digest is left as it is.
 fn prune(folder: &Path, entries: &[Entry]) {
     let Ok(digests) = std::fs::read_dir(folder.join(KEPT)) else {
         return;
     };
     for digest in digests.flatten() {
+        if !is_digest(&digest.file_name()) {
+            continue;
+        }
         let Ok(files) = std::fs::read_dir(digest.path()) else {
             continue;
         };
