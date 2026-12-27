@@ -345,11 +345,12 @@ fn a_plain_check_never_fails_on_the_indexes() {
     let mut checked = 0;
     for file in &files {
         let (code, stdout, _) = run(&["check", text(file), "--json"]);
-        let Ok(report) = serde_json::from_str::<Value>(&stdout) else {
+        let report: Value = serde_json::from_str(&stdout).unwrap();
+        if let Some(error) = report.get("error") {
             // A file check refuses fails before any check runs.
-            assert_eq!(code, Some(1), "{file:?}");
+            assert_eq!(code, Some(1), "{file:?}: {error}");
             continue;
-        };
+        }
         for project in report["projects"].as_array().unwrap() {
             for check in project["checks"].as_array().unwrap() {
                 if ["current-execution-index", "total-float-consumption-index"]
