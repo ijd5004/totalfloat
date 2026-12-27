@@ -39,7 +39,7 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 | Grid scroll, plain and grouped two levels deep: average / 95th percentile frame | 16.7 / 16.8 ms | 17 / 33 ms | yes |
 | Gantt scroll with logic lines on: average / 95th percentile frame | 16.7 / 16.7 ms | 17 / 33 ms | yes |
 | Edit preview shown | 0.47 s | under 300 ms | **no** |
-| Edit recorded, view refreshed | 2.67 s | under 1 s | **no** |
+| Edit recorded, view refreshed | 1.78 s | under 1 s | **no** |
 | Branch switched and shown | about 2 s | none set | |
 | Proposal opened, its comparison shown | about 1 s | none set | |
 
@@ -52,8 +52,22 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 The bench's edit lengthens the first activity, which changes the dates and float of all 50,000 activities, so it's the worst case for an edit.
 
 - **A preview** is answered from the view `serve` already holds. It applies the edit and recalculates the activities the edit reaches (`engine::schedule_reusing`), about 170 to 200 ms. Then three parts run side by side: the report of what changed, the comparison with before, and the quality checks on the edited schedule. Of the checks, the critical path test delays one activity and runs the forward pass again, on a thread of its own, since the network finish it reads comes from that pass. Only the delayed activity and what follows it are worked out. While the schedule is recalculated, the edit is also written to a copy of the file on another thread, so an edit the file can't hold is refused as recording it would be. That takes 100 to 130 ms of the other core, nearly all of it comparing every activity; copying the file takes about 15 ms. The copies a preview made are freed on another thread, so freeing them doesn't hold up its answer.
-- **A recorded edit** also writes the edited file with its new results and records the snapshot. The view after it is built from the edit's own calculation where no project links to another, so it isn't calculated again. The edited file is read back and mapped on another thread while the snapshot is stored, so the view after it doesn't read the snapshot from the store. The page then fetches and paints the new view, about 0.9 s.
+- **A recorded edit** also writes the edited file with its new results and records the snapshot. For the edit kinds a preview calculates directly, it calculates the edited schedules too, and writes the edits and the results into the file in one patch. The view after it is built from the edit's own calculation where no project links to another, so it isn't calculated again. The edited file is read back and mapped on another thread while the snapshot is stored, so the view after it doesn't read the snapshot from the store, and its rows are encoded while the answer goes out. The page then fetches and paints the new view once: it skips the live feed's notice of the view it is already fetching.
 
 Each of these shortcuts gives the same answer as the full path, with one exception: where the delayed schedule's forward pass succeeds and a later pass fails, the critical path test gives pass or fail where the whole calculation gave n/a ([CHECKS.md](CHECKS.md)). `crates/engine/tests/reuse.rs`, `crates/cli/tests/serve.rs` and the `corpus_reuse` and `corpus_assess` tests compare them, field by field, with a full calculation. On every corpus file the edit test compares a preview with its checks, field by field, with the same edit written to a file.
 
 **WebAssembly isn't the fix.** Nearly all of an edit's time is server work. A browser running the same calculation would be slower than the native server. Revisit it if a preview's server time comes under about 300 ms and the round trip then dominates ([ARCHITECTURE.md, Local app](ARCHITECTURE.md#local-app)).
+
+## Building from text
+
+`import` of a text schedule, and `new` or `edit` with `--edits`, apply their edits one at a time. A batch keeps each activity's ID by its code and each activity's successors between edits, so an added link doesn't scan the whole project for duplicates and loops.
+
+Measured on 2026-12-26 on the same Intel Core i7-7500U, with a release build, on a synthetic text schedule with WBS groups of 50, one to three links from each activity to earlier ones, and 20 resources. The 20,000-activity schedule has 39,948 links:
+
+| Activities | Before | After |
+|---:|---:|---:|
+| 4,000 | 19.1 s | 0.4 s |
+| 20,000 | 356.6 s | 5.0 s |
+| 100,000 | over 600 s | 214.8 s |
+
+At 100,000 activities the build still grows faster than its size, so something else in it is still slow there.

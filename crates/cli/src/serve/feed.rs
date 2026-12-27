@@ -54,8 +54,10 @@ fn look(store: &Store) -> Result<Look, CliError> {
 pub struct Feed {
     store: Store,
     seen: Look,
-    /// The view last announced: its branch and head.
-    shown: Option<(Option<String>, String)>,
+    /// The number of the view last announced. Every view shown is announced,
+    /// even one at the point the last showed: the server may have shown
+    /// another between two looks, and a page may show that one.
+    shown: u64,
     /// Whether the store changed since the view was last brought up to date.
     /// It starts set, since the store may have moved while the first view
     /// was calculated, and stays set until a refresh succeeds.
@@ -72,7 +74,7 @@ impl Feed {
     ///
     /// What opening the store refuses.
     pub fn new(app: &App) -> Result<Option<Feed>, CliError> {
-        let view = app.current();
+        let (number, view) = app.numbered();
         let Source::Store { path, .. } = view.source() else {
             return Ok(None);
         };
@@ -81,7 +83,7 @@ impl Feed {
         Ok(Some(Feed {
             store,
             seen,
-            shown: view.point(),
+            shown: number,
             stale: true,
             failing: None,
         }))
@@ -111,7 +113,7 @@ impl Feed {
     /// whatever happens to the view. Then, if the store changed since the
     /// view was last brought up to date, the view is calculated again, but
     /// only if the point it shows moved. Last comes `view`, if the view shown
-    /// isn't the one last announced. An unchanged store costs three small
+    /// isn't the one last announced, even at the same point. An unchanged store costs three small
     /// reads and nothing else.
     pub fn tick(&mut self, app: &App, events: &Events) -> (Vec<Value>, Result<(), CliError>) {
         let mut sent = match self.changes() {
@@ -123,13 +125,12 @@ impl Feed {
         if matches!(refreshed, Ok(true)) {
             self.stale = false;
         }
-        let view = app.current();
-        let point = view.point();
-        if point != self.shown {
+        let (number, view) = app.numbered();
+        if number != self.shown {
             let event = view_event(&view);
             publish(events, std::slice::from_ref(&event));
             sent.push(event);
-            self.shown = point;
+            self.shown = number;
         }
         (sent, refreshed.map(|_| ()))
     }

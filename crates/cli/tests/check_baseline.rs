@@ -35,6 +35,11 @@ fn text(path: &Path) -> &str {
 /// the update C finished early, D finished late, A is still in progress,
 /// and E is new.
 fn updates(dir: &Path) -> (PathBuf, PathBuf) {
+    updates_finishing(dir, None)
+}
+
+/// [`updates`], with a required finish when `must_finish` names one.
+fn updates_finishing(dir: &Path, must_finish: Option<&str>) -> (PathBuf, PathBuf) {
     let path = |name: &str| dir.join(name);
     std::fs::write(
         path("build.json"),
@@ -60,7 +65,7 @@ fn updates(dir: &Path) -> (PathBuf, PathBuf) {
     )
     .unwrap();
     let (previous, current) = (path("previous.xer"), path("current.xer"));
-    ok(&[
+    let mut new = vec![
         "new",
         "--code",
         "PLAN",
@@ -68,11 +73,13 @@ fn updates(dir: &Path) -> (PathBuf, PathBuf) {
         "Plant",
         "--data-date",
         "2026-01-05 08:00",
-        "--edits",
-        text(&path("build.json")),
-        "-o",
-        text(&previous),
-    ]);
+    ];
+    if let Some(date) = must_finish {
+        new.extend(["--must-finish", date]);
+    }
+    let edits = path("build.json");
+    new.extend(["--edits", text(&edits), "-o", text(&previous)]);
+    ok(&new);
     ok(&[
         "edit",
         text(&previous),
@@ -216,6 +223,149 @@ fn a_history_point_is_a_baseline_and_a_missing_project_is_refused() {
     let (code, _, stderr) = run(&["check", text(&current), "--baseline-project", "1"]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("missing-argument"), "{stderr}");
+}
+
+/// NDIA PASEG §10.4.5 and §10.4.6 (#255). The baseline, a week earlier,
+/// forecast A, C and D to finish by the update's data date; C and D did.
+/// The project has no required finish, so the total float consumption
+/// index can't answer, with a baseline or without.
+#[test]
+fn the_execution_and_float_consumption_indexes_read_the_previous_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let (previous, current) = updates(dir.path());
+    let args = [
+        "check",
+        text(&current),
+        "--baseline",
+        text(&previous),
+        "--json",
+    ];
+    let report: Value = serde_json::from_str(&ok(&args)).unwrap();
+    let index = check_of(&report, "current-execution-index");
+    assert_eq!(index["outcome"], "fail", "{index}");
+    assert_eq!(index["listed"], serde_json::json!(["A"]));
+    assert_eq!(
+        index["measure"],
+        "0.67 (2 finished of 3 forecast from 2026-01-05 08:00 to 2026-01-12 08:00), limit 0.8; \
+         1 in only one of the file and the baseline, left out"
+    );
+    // No required finish: the float consumption index can't answer.
+    assert_eq!(
+        check_of(&report, "total-float-consumption-index")["measure"],
+        "the project has no required finish date"
+    );
+
+    let plain: Value = serde_json::from_str(&ok(&["check", text(&current), "--json"])).unwrap();
+    for id in ["current-execution-index", "total-float-consumption-index"] {
+        assert_eq!(check_of(&plain, id)["outcome"], "not-applicable", "{id}");
+    }
+
+    // Limits from the config change the outcomes.
+    let config = dir.path().join("indexes.toml");
+    std::fs::write(&config, "current_execution_index = 0.6\n").unwrap();
+    let mut with_config = args.to_vec();
+    with_config.extend(["--config", text(&config)]);
+    let report: Value = serde_json::from_str(&ok(&with_config)).unwrap();
+    assert_eq!(
+        check_of(&report, "current-execution-index")["outcome"],
+        "pass"
+    );
+}
+
+/// The float consumption index passes or fails only with a baseline. With a
+/// required finish the forecast misses, it fails against a baseline, and a
+/// plain check of the same file shows the measure as n/a and exits as it
+/// did before the check was added.
+#[test]
+fn the_float_consumption_index_fails_only_with_a_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let (previous, current) = updates_finishing(dir.path(), Some("2026-01-16 17:00"));
+    let against: Value = serde_json::from_str(&ok(&[
+        "check",
+        text(&current),
+        "--baseline",
+        text(&previous),
+        "--json",
+    ]))
+    .unwrap();
+    let float = check_of(&against, "total-float-consumption-index");
+    assert_eq!(float["outcome"], "fail", "{float}");
+    let measure = float["measure"].as_str().unwrap().to_owned();
+    assert!(
+        measure.contains("days of float to the required finish"),
+        "{measure}"
+    );
+
+    let (code, stdout, stderr) = run(&["check", text(&current), "--json"]);
+    let plain: Value = serde_json::from_str(&stdout).unwrap();
+    let alone = check_of(&plain, "total-float-consumption-index");
+    assert_eq!(alone["outcome"], "not-applicable", "{alone}");
+    assert_eq!(
+        alone["measure"],
+        format!("{measure}; it counts with a baseline")
+    );
+    let others_failed = plain["projects"][0]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["outcome"] == "fail");
+    assert_eq!(code, Some(if others_failed { 3 } else { 0 }), "{stderr}");
+
+    // Limits from the config change the outcome against a baseline.
+    let config = dir.path().join("lenient.toml");
+    std::fs::write(&config, "total_float_consumption_index = -100.0\n").unwrap();
+    let lenient: Value = serde_json::from_str(&ok(&[
+        "check",
+        text(&current),
+        "--baseline",
+        text(&previous),
+        "--config",
+        text(&config),
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(
+        check_of(&lenient, "total-float-consumption-index")["outcome"],
+        "pass"
+    );
+}
+
+/// A plain check, with no baseline, exits as it did before the two indexes
+/// were added: on every XER fixture both are n/a, so neither can count
+/// towards `failed`, which sets the exit code.
+#[test]
+fn a_plain_check_never_fails_on_the_indexes() {
+    let mut files: Vec<PathBuf> = std::fs::read_dir("../../fixtures/xer")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "xer"))
+        .collect();
+    files.sort();
+    assert!(files.len() > 10, "{files:?}");
+    let mut checked = 0;
+    for file in &files {
+        let (code, stdout, _) = run(&["check", text(file), "--json"]);
+        let report: Value = serde_json::from_str(&stdout).unwrap();
+        if let Some(error) = report.get("error") {
+            // A file check refuses fails before any check runs.
+            assert_eq!(code, Some(1), "{file:?}: {error}");
+            continue;
+        }
+        for project in report["projects"].as_array().unwrap() {
+            for check in project["checks"].as_array().unwrap() {
+                if ["current-execution-index", "total-float-consumption-index"]
+                    .contains(&check["id"].as_str().unwrap())
+                {
+                    assert_eq!(check["outcome"], "not-applicable", "{file:?}: {check}");
+                }
+            }
+        }
+        // `failed` counts every failure, the file's own thresholds included.
+        let failed = report["failed"].as_u64().unwrap();
+        assert_eq!(code, Some(if failed > 0 { 3 } else { 0 }), "{file:?}");
+        checked += 1;
+    }
+    assert!(checked > 10, "{checked}");
 }
 
 const TWO_PROJECTS: &str = "../../fixtures/xer/two-projects.xer";
@@ -365,6 +515,6 @@ fn a_project_picked_alone_that_pairs_with_nothing_is_n_a() {
         );
     }
     let checks = report["projects"][0]["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 21);
+    assert_eq!(checks.len(), 23);
     assert!(checks.iter().any(|c| c["outcome"] != "not-applicable"));
 }
