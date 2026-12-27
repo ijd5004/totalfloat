@@ -34,8 +34,9 @@ pub struct Spec<'a> {
 }
 
 /// `totalfloat.new/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Report {
+    #[schemars(extend("const" = "totalfloat.new/1"))]
     schema: &'static str,
     output: String,
     code: String,

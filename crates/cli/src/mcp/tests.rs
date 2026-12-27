@@ -282,6 +282,32 @@ async fn query_compares_with_a_baseline_file() {
 }
 
 #[tokio::test]
+async fn query_gives_drag_when_asked() {
+    // TF-046: the column is calculated over MCP as on the command line.
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let args = json!({"handle": handle, "columns": ["code", "drag_hours"]});
+    let (failed, doc) = call(&client, "query", args).await;
+    assert!(!failed, "{doc}");
+    let rows = doc["rows"].as_array().unwrap();
+    assert!(!rows.is_empty(), "{doc}");
+    // Both activities are unfinished work on the longest path, so each has a
+    // number.
+    for row in rows {
+        assert!(
+            row["drag_hours"].as_f64().is_some_and(|h| h >= 0.0),
+            "{row}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row["drag_hours"].as_f64().is_some_and(|h| h > 0.0)),
+        "{doc}"
+    );
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn variance_compares_two_open_schedules() {
     let client = client().await;
     let (now, was) = (open(&client, LINKED).await, open(&client, LINKED).await);
@@ -355,7 +381,7 @@ async fn check_and_variance_return_documents_when_asked() {
     let checked = crate::check::report(
         LINKED,
         &loaded,
-        None,
+        (None, crate::check::Against::default()),
         (
             &totalfloat_check::Thresholds::default(),
             &crate::check::Own::default(),
@@ -377,6 +403,71 @@ async fn check_and_variance_return_documents_when_asked() {
     assert!(page.starts_with("<!doctype html>"), "{page}");
     let (failed, _) = raw_call(&client, "check", json!({"handle": now, "format": "csv"})).await;
     assert!(failed);
+    client.cancel().await.unwrap();
+}
+
+/// `check` with `baseline` gives what the command gives with `--baseline`,
+/// and a `baseline_project` that isn't in the baseline is refused.
+#[tokio::test]
+async fn check_measures_against_a_baseline() {
+    // The current file is two-projects.xer a week later, measured against
+    // the fixture itself: A1 (SYN1) and B1 (SYN2) were due and haven't
+    // finished.
+    const TWO: &str = "../../fixtures/xer/two-projects.xer";
+    let directory = tempfile::tempdir().unwrap();
+    let later = directory.path().join("later.xer");
+    let mut table = String::new();
+    let text: Vec<String> = std::fs::read_to_string(TWO)
+        .unwrap()
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                name.trim_end().clone_into(&mut table);
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&later, text.join("\n")).unwrap();
+    let later = later.to_str().unwrap();
+    let client = client().await;
+    let now = open(&client, later).await;
+    let loaded = crate::loaded::Loaded::new(crate::location::read(later.as_ref()).unwrap());
+    let against = crate::check::Against {
+        location: Some(TWO),
+        project: None,
+    };
+    let checked = crate::check::report(
+        later,
+        &loaded,
+        (None, against),
+        (
+            &totalfloat_check::Thresholds::default(),
+            &crate::check::Own::default(),
+        ),
+    )
+    .unwrap();
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": TWO})).await;
+    assert!(!failed, "{got}");
+    assert_eq!(got, serde_json::to_value(&checked).unwrap());
+    for (index, code) in [(0, "A1"), (1, "B1")] {
+        let missed = got["projects"][index]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "dcma-11-missed-tasks")
+            .unwrap()
+            .clone();
+        assert_eq!(missed["outcome"], "fail", "{missed}");
+        assert_eq!(missed["listed"], json!([code]), "{missed}");
+    }
+    let args = json!({"handle": now, "baseline": TWO, "baseline_project": 999_999});
+    let (failed, doc) = call(&client, "check", args).await;
+    assert!(failed);
+    assert_eq!(doc["error"]["code"], "no-such-project");
     client.cancel().await.unwrap();
 }
 
@@ -1030,6 +1121,32 @@ async fn a_handle_behind_its_branch_can_t_record() {
 }
 
 #[tokio::test]
+async fn a_handle_records_on_the_branch_it_opened_after_a_switch() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    let handle = open(&client, &store).await;
+    // Someone checks out a what-if made at the same head.
+    for action in ["create", "switch"] {
+        let args = json!({"store": store, "action": action, "name": "what-if"});
+        let (failed, doc) = call(&client, "history_branch", args).await;
+        assert!(!failed, "{doc}");
+    }
+    let args = json!({"handle": handle, "edits": lengthen(), "reason": "For main"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    assert!(doc["file"].as_str().unwrap().ends_with("@main"), "{doc}");
+    let log = |branch: &str| json!({"store": store, "branch": branch});
+    let (failed, doc) = call(&client, "history_log", log("main")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "For main");
+    let (failed, doc) = call(&client, "history_log", log("what-if")).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["changesets"][0]["message"], "As submitted");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_global_change_finds_what_query_finds_and_changes_each() {
     let client = client().await;
     let handle = open(&client, LINKED).await;
@@ -1289,6 +1406,47 @@ async fn risk_matches_the_command() {
     let (failed, doc) = call(&client, "risk", json!({"handle": handle, "inputs": {}})).await;
     assert!(failed, "{doc}");
     assert_eq!(doc["error"]["code"], "risk-refused");
+    client.cancel().await.unwrap();
+}
+
+/// The MCP `risk` tool refuses #302's example with every problem in one
+/// message, as the command does: it calls the same code.
+#[tokio::test]
+async fn risk_lists_every_problem_as_the_command_does() {
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let inputs = json!({
+        "schema": "totalfloat.risk-inputs/1",
+        "estimates": {"A1": {"min": "8d", "max": "4d"}},
+        "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+        "risks": [
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}},
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}}
+        ]
+    });
+    let (failed, doc) = call(&client, "risk", json!({"handle": handle, "inputs": inputs})).await;
+    assert!(failed, "{doc}");
+    assert_eq!(doc["error"]["code"], "risk-refused");
+    let text = doc["error"].to_string();
+    for expected in [
+        "R1: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in {text}");
+    }
+    let loaded = crate::loaded::Loaded::new(crate::location::read(LINKED.as_ref()).unwrap());
+    let file: crate::risk::InputsFile = serde_json::from_value(inputs).unwrap();
+    let run = crate::risk::Run {
+        project: None,
+        iterations: 300,
+        seed: 4,
+        target: None,
+    };
+    let Err(cli) = crate::risk::report(LINKED, &loaded, &file, &run) else {
+        panic!("the command accepted the inputs");
+    };
+    assert_eq!(doc["error"]["message"], cli.message);
     client.cancel().await.unwrap();
 }
 
@@ -1958,4 +2116,102 @@ async fn open_app_gives_the_link_when_no_browser_opens() {
     assert_eq!(page.get("/api/1/summary").0, 200);
     client.cancel().await.unwrap();
     ended.await.unwrap();
+}
+
+/// The refusal's code and hint, from a call that failed.
+fn refusal(failed: bool, doc: &Value) -> (String, String) {
+    assert!(failed, "{doc}");
+    let error = &doc["error"];
+    (
+        error["code"].as_str().unwrap().to_owned(),
+        error["hint"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test]
+async fn history_hints_name_the_tools_own_arguments() {
+    let client = client().await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&client, directory.path()).await;
+    // A brief needs an earlier point than the head.
+    let (failed, doc) = call(&client, "brief", json!({"store": store})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-previous-update");
+    assert!(hint.contains("`previous`"), "{hint}");
+    // A file that shares no project with the store.
+    let other = directory.path().join("other.xer");
+    std::fs::copy(FIXTURE, &other).unwrap();
+    let args = json!({"store": store, "file": other, "reason": "Wrong file"});
+    let (failed, doc) = call(&client, "history_import", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "different-projects");
+    assert!(hint.contains("`force`"), "{hint}");
+    // A rejection needs a reason.
+    let handle = open(&client, &store).await;
+    let args =
+        json!({"handle": handle, "edits": lengthen(), "reason": "Crash it", "propose": true});
+    let (failed, doc) = call(&client, "edit", args).await;
+    assert!(!failed, "{doc}");
+    let (_, doc) = call(&client, "history_proposals", json!({"store": store})).await;
+    let proposal = doc["proposals"][0]["name"].as_str().unwrap().to_owned();
+    let args = json!({"store": store, "proposal": proposal, "decision": "reject"});
+    let (failed, doc) = call(&client, "history_review", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "reason-needed");
+    assert!(hint.contains("`reason`"), "{hint}");
+    // A baseline is edited through a branch made from it.
+    let args = json!({"store": store, "action": "create", "name": "issued"});
+    let (failed, doc) = call(&client, "history_baseline", args).await;
+    assert!(!failed, "{doc}");
+    let baseline = open(&client, &format!("{store}@issued")).await;
+    let args = json!({"handle": baseline, "edits": lengthen(), "reason": "Late"});
+    let (failed, doc) = call(&client, "edit", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "not-a-branch");
+    assert!(hint.contains("history_branch"), "{hint}");
+    assert!(!hint.contains("-o"), "{hint}");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn schedule_hints_name_the_tools_own_arguments() {
+    let client = client().await;
+    let handle = open(&client, FIXTURE).await;
+    let args =
+        json!({"handle": handle, "calendar": "100", "from": "2026-01-09", "to": "2026-01-03"});
+    let (failed, doc) = call(&client, "calendar", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "invalid-range");
+    assert!(hint.contains("`from`"), "{hint}");
+    // An edit that names a link or a WBS node that isn't there.
+    let handle = open(&client, LINKED).await;
+    let edits = json!([{"op": "remove_link", "predecessor": "A2", "successor": "A1"}]);
+    let (failed, doc) = call(&client, "edit", json!({"handle": handle, "edits": edits})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-such-link");
+    assert!(hint.contains("`succs`"), "{hint}");
+    let edits = json!([{"op": "set_wbs", "activity": "A1", "wbs": "NOWHERE"}]);
+    let (failed, doc) = call(&client, "edit", json!({"handle": handle, "edits": edits})).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "no-such-wbs");
+    assert!(hint.contains("`columns`"), "{hint}");
+    // A global change across two projects, and an expression it can't read.
+    let handle = open(&client, "../../fixtures/xer/two-projects.xer").await;
+    let filter = json!({"type": ["task", "resource"]});
+    let args = json!({"handle": handle, "filter": filter, "set": ["suffix=x"]});
+    let (failed, doc) = call(&client, "global_change", args).await;
+    let (code, hint) = refusal(failed, &doc);
+    assert_eq!(code, "needs-project");
+    assert!(hint.contains("project=ID to the filter"), "{hint}");
+    let filter = json!({"project": 1, "type": ["task"]});
+    let args = json!({"handle": handle, "filter": filter, "set": ["constraint_date=colour+1d"]});
+    let (failed, doc) = call(&client, "global_change", args).await;
+    let (code, _) = refusal(failed, &doc);
+    assert_eq!(code, "invalid-expression");
+    let message = doc["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("set constraint_date=colour+1d:"),
+        "{message}"
+    );
+    client.cancel().await.unwrap();
 }

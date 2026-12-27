@@ -54,8 +54,8 @@ struct Session {
 struct StorePoint {
     /// The store file.
     path: PathBuf,
-    /// The point opened (`plant.tfdb@what-if`), or `None` for the checked-out
-    /// branch.
+    /// The point opened (`plant.tfdb@what-if`), or for a bare store the
+    /// branch checked out when it was opened.
     at: Option<String>,
     /// The changeset the handle holds, so an edit can't record against a
     /// branch that moved since.
@@ -425,6 +425,11 @@ struct CheckParams {
     handle: String,
     /// Only this project (`proj_id`). Default is every project in the file.
     project: Option<u64>,
+    /// A baseline for missed tasks and the baseline execution index: the
+    /// path of an earlier XER file, or a history store's point.
+    baseline: Option<String>,
+    /// The baseline's project (`proj_id`), if it has several.
+    baseline_project: Option<u64>,
     /// `markdown` or `html` for the report as a document. Default is JSON.
     format: Option<page::Format>,
 }
@@ -932,19 +937,35 @@ impl Server {
         let mappings = Arc::clone(&self.mappings);
         let (session, projects) = Self::run(move || {
             let path = PathBuf::from(path);
-            let store = match crate::location::locate(&path) {
-                crate::location::Located::Store { path, at } => {
-                    let opened = crate::history::open(&path)?;
-                    let head = crate::history::resolve_point(&opened, &path, at.as_deref())?;
-                    Some(StorePoint {
-                        path,
-                        at,
+            let (store, raw) = match crate::location::locate(&path) {
+                crate::location::Located::Store { path: file, at } => {
+                    let opened = crate::history::open(&file)?;
+                    // A bare store keeps the branch checked out now, so the
+                    // handle records there after a switch to another branch.
+                    let (at, head) = match at {
+                        Some(at) => {
+                            let head = crate::history::resolve_point(&opened, &file, Some(&at))?;
+                            (at, head)
+                        }
+                        None => crate::history::branch_head(&opened, None)?,
+                    };
+                    // The file at that changeset, whatever moves meanwhile.
+                    let changeset = opened
+                        .changeset(&head)
+                        .map_err(crate::history::store_error)?;
+                    let bytes = opened
+                        .blob(&changeset.snapshot)
+                        .map_err(crate::history::store_error)?;
+                    let raw = crate::error::read_xer_bytes(bytes, &file)?;
+                    let point = StorePoint {
+                        path: file,
+                        at: Some(at),
                         head: head.to_string(),
-                    })
+                    };
+                    (Some(point), raw)
                 }
-                crate::location::Located::File(_) => None,
+                crate::location::Located::File(_) => (None, crate::location::read(&path)?),
             };
-            let raw = crate::location::read(&path)?;
             let bytes = raw.source().len();
             let loaded = Self::load(&mappings, raw);
             let projects = loaded
@@ -1612,23 +1633,30 @@ impl Server {
     #[tool(
         description = "Run schedule quality checks: the DCMA 14-point assessment plus open ends, \
         out-of-sequence progress, constraints overriding logic, long lags and SF links. Each check \
-        reports pass, fail or not-applicable, a measure, and up to 50 offenders. JSON unless \
-        format is markdown or html, which return the report itself. Example: \
+        reports pass, fail or not-applicable, a measure, and up to 50 offenders. Give baseline, \
+        the path of an earlier XER or a store point, for missed tasks and the baseline execution \
+        index. JSON unless format is markdown or html, which return the report itself. Example: \
         {\"handle\": \"s1\"}."
     )]
     async fn check(&self, Parameters(params): Parameters<CheckParams>) -> CallToolResult {
         let CheckParams {
             handle,
             project,
+            baseline,
+            baseline_project,
             format,
         } = params;
         let report = self.on_session(&handle, move |session| {
             let file = session.path.display().to_string();
             let thresholds = totalfloat_check::Thresholds::default();
+            let against = check::Against {
+                location: baseline.as_deref(),
+                project: baseline_project,
+            };
             let report = check::report(
                 &file,
                 &session.loaded,
-                project,
+                (project, against),
                 (&thresholds, &check::Own::default()),
             )?;
             Ok(match format {
@@ -2173,7 +2201,8 @@ impl Server {
 
     #[tool(
         description = "Branches for what-ifs: create (at the head or `at` a point), switch, \
-        list or delete. Edits record on the checked-out branch. Example: {\"store\": \
+        list or delete. An open handle records on the branch it was opened at; after a \
+        switch, open the store again to edit the newly checked-out branch. Example: {\"store\": \
         \"/data/plant.tfdb\", \"action\": \"create\", \"name\": \"what-if/steel-late\"}."
     )]
     async fn history_branch(

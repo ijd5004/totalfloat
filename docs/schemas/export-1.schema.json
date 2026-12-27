@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "Note": {
+      "description": "Something that didn't translate exactly.",
+      "properties": {
+        "count": {
+          "description": "How many times, counting all of them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "examples": {
+          "description": "The first few task or link names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "Stable code, such as `summary-logic`.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What happened, in words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "message",
+        "count",
+        "examples"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.export/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.export/1`.",
+  "properties": {
+    "format": {
+      "type": "string"
+    },
+    "notes": {
+      "description": "What didn't translate exactly.",
+      "items": {
+        "$ref": "#/$defs/Note"
+      },
+      "type": "array"
+    },
+    "output": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "totalfloat.export/1",
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "source",
+    "output",
+    "format",
+    "notes"
+  ],
+  "title": "totalfloat.export/1",
+  "type": "object"
+}

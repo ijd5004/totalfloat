@@ -37,6 +37,7 @@ const FIELDS: Fields = {
     { label: "Owner", data_type: "text" },
     { label: "Unused", data_type: "text" },
   ],
+  notebook_topics: [],
 };
 
 /** A server answering explain with one step, and query with A2's details; keeps the queries asked. */

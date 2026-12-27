@@ -776,6 +776,9 @@ pub fn show(file: &str, portfolio: &Portfolio) -> Report {
 }
 
 fn human(report: &Report) -> String {
+    if report.nodes.is_empty() {
+        return format!("{} places no project", report.file);
+    }
     let mut out = String::new();
     let span = |f: &Figures| match (&f.start, &f.finish) {
         (Some(s), Some(e)) => format!("{s} to {e}"),

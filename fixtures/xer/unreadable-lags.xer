@@ -55,7 +55,7 @@ ERMHDR	23.12	2026-01-01	Project	TotalFloat	TotalFloat	TotalFloat	Project Managem
 %T	TASKPRED
 %F	task_pred_id	task_id	pred_task_id	proj_id	pred_proj_id	pred_type	lag_hr_cnt	comments	float_path	aref	arls
 %R	1	2	1	1	1	PR_FS	1				
-%R	2	3	2	1	1	PR_FS	2.64				
+%R	2	3	2	1	1	PR_FS	99999999999999999999.004				
 %R	3	4	3	1	1	PR_FS	1,5				
 %R	4	5	4	1	1	PR_FS	8h				
 %T	TASKRSRC
