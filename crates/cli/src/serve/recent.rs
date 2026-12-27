@@ -1,4 +1,4 @@
-//! The schedules `serve` opened lately, which the start screen lists: a file
+//! The schedules `serve` opened lately, which the Menu lists: a file
 //! in the person's own data folder, holding each location once, latest first.
 //! Nothing here is sent anywhere; a list that can't be read or written is
 //! left as it is, and `serve` carries on.
@@ -45,7 +45,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The kind as the start screen's JSON gives it.
+    /// The kind as `GET /api/1/start` gives it.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::File => "file",

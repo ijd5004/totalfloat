@@ -240,8 +240,8 @@ export class Api {
     return this.get("/api/1/query", { ...params, ...point });
   }
 
-  // ---- The start screen, for `serve` with no location ----
-  /** Whether the start screen is to be shown, and whether the app opens files at all. */
+  // ---- Opening from the page, for `serve` with no location ----
+  /** Whether anything has been opened yet, whether the app opens files at all, and what it opened lately. */
   start(): Promise<StartState> {
     return this.get("/api/1/start");
   }
@@ -249,7 +249,7 @@ export class Api {
   async openSample(): Promise<Summary> {
     return (await this.post<Summary>("/api/1/start/sample", {})).answer;
   }
-  /** Opens a schedule from the start screen's list of those opened lately, as `serve` opens it; answers its summary. */
+  /** Opens a schedule from the list of those opened lately, as `serve` opens it; answers its summary. */
   async openRecent(location: string): Promise<Summary> {
     return (await this.post<Summary>("/api/1/start/recent", { location })).answer;
   }

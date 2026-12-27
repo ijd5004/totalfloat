@@ -12,6 +12,7 @@ export function ToolPopover({
   open,
   onOpen,
   pressed,
+  disabled = false,
   children,
 }: {
   /** What the button shows. */
@@ -24,6 +25,8 @@ export function ToolPopover({
   onOpen: (open: boolean) => void;
   /** Whether what it sets is on, for a button that shows that. */
   pressed?: boolean;
+  /** Whether the button is disabled, as it is while it has nothing to work on. */
+  disabled?: boolean;
   children: ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -58,6 +61,7 @@ export function ToolPopover({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-pressed={pressed}
+        disabled={disabled}
         onClick={() => onOpen(!open)}
       >
         {label}

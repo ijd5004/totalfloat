@@ -23,6 +23,8 @@ export interface ViewTab<Id extends string = string> {
   label: string;
   /** Its key, as the registry binds it, for the tooltip. */
   key?: string | undefined;
+  /** Whether it can't be chosen now, as with no schedule open. */
+  disabled?: boolean | undefined;
 }
 
 /** The finish and float the title block shows, and how waiting edits move them. */
@@ -81,14 +83,15 @@ export function TitleBlock<Id extends string>({
     // Arrows move between the views, as WAI-ARIA tabs do; the view opens as focus moves.
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
-    const at = views.findIndex((v) => v.id === view);
-    const count = views.length;
+    const open = views.filter((v) => !v.disabled);
+    const at = open.findIndex((v) => v.id === view);
+    const count = open.length;
     const to =
       event.key === "Home" ? 0 : event.key === "End" ? count - 1 : (at + (event.key === "ArrowRight" ? 1 : -1) + count) % count;
-    const next = views[to];
+    const next = open[to];
     if (!next) return;
     onView(next.id);
-    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
+    document.getElementById(`view-tab-${next.id}`)?.focus();
   };
   return (
     <header className="title-block">
@@ -106,6 +109,7 @@ export function TitleBlock<Id extends string>({
             aria-selected={tab.id === view}
             aria-controls={tab.id === view ? `view-${tab.id}` : undefined}
             tabIndex={tab.id === view ? 0 : -1}
+            disabled={tab.disabled}
             title={tab.key ? `${tab.label} (${describeKey(tab.key, mac)})` : tab.label}
             onClick={() => onView(tab.id)}
           >

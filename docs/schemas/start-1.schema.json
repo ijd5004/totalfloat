@@ -31,10 +31,10 @@
   },
   "$id": "totalfloat.start/1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`totalfloat.start/1`: whether the page shows the start screen.",
+  "description": "`totalfloat.start/1`: whether anything has been opened from the page, and\nwhat the open menu lists.",
   "properties": {
     "opens_files": {
-      "description": "The app opens schedules from its start screen: `serve` was started\nwith no location, and no history store has been opened from it yet.",
+      "description": "The app opens schedules from its open menu: `serve` was started with\nno location, and no history store has been opened from it yet.",
       "type": "boolean"
     },
     "recent": {
@@ -49,7 +49,7 @@
       "type": "string"
     },
     "showing": {
-      "description": "The start screen is still to be shown: nothing has been opened from\nit yet.",
+      "description": "Nothing has been opened yet: the app shows an empty schedule.",
       "type": "boolean"
     }
   },

@@ -1,8 +1,10 @@
-//! The start screen: `totalfloat serve` with no location starts the app on a
-//! screen that opens an XER or MS Project XML file picked in the page, the
-//! built-in sample, or a schedule `serve` opened lately. A file is shown
-//! read-only, as a file `serve` is given is; a history store's branch takes
-//! changes, and the app follows the store from then on.
+//! Opening from the page: `totalfloat serve` with no location starts the app
+//! on an empty schedule, and its open menu opens an XER or MS Project XML
+//! file picked in the page, the built-in sample, or a schedule `serve` opened
+//! lately. A file is shown read-only, as a file `serve` is given is; a
+//! history store's branch takes changes, and the app follows the store from
+//! then on. A file picked in the page is kept as a copy in the data folder,
+//! so it can be listed and opened again.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,16 +28,36 @@ const SAMPLE_NAME: &str = "Sample: Plant & Yard Upgrade";
 /// authored for TotalFloat's tests (Apache-2.0), read as `import` reads it.
 const SAMPLE: &str = include_str!("../../../../fixtures/msproject/plant.xml");
 
-/// `totalfloat.start/1`: whether the page shows the start screen.
+/// The empty schedule's name, as the app shows it until something is opened.
+const EMPTY_NAME: &str = "No schedule open";
+
+/// The empty schedule the app shows until something is opened: an MS Project
+/// XML file with one calendar and no tasks, so every endpoint answers with
+/// nothing in it.
+const EMPTY: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+    r#"<Project xmlns="http://schemas.microsoft.com/project">"#,
+    "<Name>empty.xml</Name><Title>No schedule open</Title>",
+    "<StartDate>2026-01-05T08:00:00</StartDate><CalendarUID>1</CalendarUID>",
+    "<Calendars><Calendar><UID>1</UID><Name>Standard</Name>",
+    "<IsBaseCalendar>1</IsBaseCalendar></Calendar></Calendars>",
+    "<Tasks></Tasks></Project>",
+);
+
+/// The folder in the data folder that keeps copies of files picked in the
+/// page, beside `recent.json`.
+const KEPT: &str = "opened";
+
+/// `totalfloat.start/1`: whether anything has been opened from the page, and
+/// what the open menu lists.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Start {
     #[schemars(extend("const" = "totalfloat.start/1"))]
     schema: &'static str,
-    /// The start screen is still to be shown: nothing has been opened from
-    /// it yet.
+    /// Nothing has been opened yet: the app shows an empty schedule.
     showing: bool,
-    /// The app opens schedules from its start screen: `serve` was started
-    /// with no location, and no history store has been opened from it yet.
+    /// The app opens schedules from its open menu: `serve` was started with
+    /// no location, and no history store has been opened from it yet.
     opens_files: bool,
     /// The schedules `serve` opened lately, latest first, at most 10. Empty
     /// when the app doesn't open files.
@@ -57,9 +79,9 @@ pub struct Recent {
     found: bool,
 }
 
-/// What a start screen's app holds beyond any other app's.
+/// What an app started with no location holds beyond any other app's.
 pub struct StartState {
-    /// The start screen is still to be shown.
+    /// Nothing has been opened yet.
     showing: AtomicBool,
     /// The list of schedules opened lately, if there's a place for it.
     recent: Option<PathBuf>,
@@ -67,7 +89,7 @@ pub struct StartState {
     following: Mutex<Option<Following>>,
 }
 
-/// A feed following a store opened from the start screen.
+/// A feed following a store opened from the page.
 type Following = (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>);
 
 /// Remembers `location`, which `serve` was given, in the list of schedules
@@ -78,7 +100,7 @@ pub fn remember(location: &Path) {
     }
 }
 
-/// Stops the feed of a store opened from the start screen, if one runs.
+/// Stops the feed of a store opened from the page, if one runs.
 pub fn stop_following(app: &App) {
     let following = app
         .start
@@ -90,12 +112,12 @@ pub fn stop_following(app: &App) {
     }
 }
 
-/// The app for `serve` with no location: the sample is held as its view, so
-/// every endpoint answers, until the start screen opens something.
+/// The app for `serve` with no location: an empty schedule is held as its
+/// view, so every endpoint answers, until something is opened.
 ///
 /// # Errors
 ///
-/// What reading the sample refuses, which would be a bug.
+/// What reading the empty schedule refuses, which would be a bug.
 pub fn app() -> Result<App, CliError> {
     app_with(recent::file())
 }
@@ -106,7 +128,10 @@ pub fn app() -> Result<App, CliError> {
 ///
 /// As [`app`].
 pub fn app_with(recent: Option<PathBuf>) -> Result<App, CliError> {
-    let mut app = App::new(PathBuf::new(), sample()?);
+    let mut app = App::new(
+        PathBuf::new(),
+        View::opened(EMPTY_NAME.to_owned(), from_xml(EMPTY_NAME, EMPTY)?),
+    );
     app.start = Some(StartState {
         showing: AtomicBool::new(true),
         recent,
@@ -137,6 +162,72 @@ fn sample() -> Result<View, CliError> {
         SAMPLE_NAME.to_owned(),
         from_xml(SAMPLE_NAME, SAMPLE)?,
     ))
+}
+
+/// Keeps a copy of a file picked in the page in the data folder beside the
+/// list at `list`, and puts it first in the list, so it can be opened again.
+/// The copy is `opened/<digest>/<name>`, where the digest is the file's
+/// SHA-256, so the same file picked again is kept once. Copies the list no
+/// longer holds are deleted. A copy that can't be written is skipped.
+fn keep(list: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use sha2::Digest;
+    let folder = list.parent().unwrap_or(Path::new(".")).join(KEPT);
+    let digest: String = sha2::Sha256::digest(bytes)
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let copy = folder.join(digest).join(safe_name(name));
+    if std::fs::read(&copy).ok().as_deref() != Some(bytes) {
+        if let Some(parent) = copy.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let partial = copy.with_extension("partial");
+        std::fs::write(&partial, bytes)?;
+        std::fs::rename(&partial, &copy).inspect_err(|_| {
+            let _ = std::fs::remove_file(&partial);
+        })?;
+    }
+    recent::remember(list, &copy)?;
+    let listed: Vec<PathBuf> = recent::read(list)
+        .into_iter()
+        .filter_map(|entry| entry.path.parent().map(Path::to_path_buf))
+        .collect();
+    for kept in std::fs::read_dir(&folder)?.flatten() {
+        let path = std::path::absolute(kept.path()).unwrap_or_else(|_| kept.path());
+        if !listed.contains(&path) {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+    Ok(())
+}
+
+/// A name the page gave, as a file name of its own: the part after any
+/// folder, with characters a file name can't hold replaced.
+fn safe_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let replaced: String = last
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = replaced.trim_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        "schedule".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Whether `path` is a copy [`keep`] made beside the list at `list`.
+fn is_kept(list: &Path, path: &Path) -> bool {
+    let folder = list.parent().unwrap_or(Path::new(".")).join(KEPT);
+    std::path::absolute(folder).is_ok_and(|folder| path.starts_with(folder))
 }
 
 /// An MS Project XML file's text as XER, as `import` writes it.
@@ -173,8 +264,8 @@ fn read(name: &str, bytes: Vec<u8>) -> Result<totalfloat_xer::RawXer, CliError> 
 }
 
 impl App {
-    /// Whether the start screen opens schedules: `serve` had no location,
-    /// and no store has been opened from it, which the app now follows.
+    /// Whether the app opens schedules from the page: `serve` had no
+    /// location, and no store has been opened, which the app now follows.
     fn opens_files(&self) -> bool {
         self.start.as_ref().is_some_and(|start| {
             start
@@ -184,15 +275,14 @@ impl App {
         })
     }
 
-    /// Whether the start screen is still to be shown.
+    /// Whether nothing has been opened yet.
     fn showing_start(&self) -> bool {
         self.start
             .as_ref()
             .is_some_and(|start| start.showing.load(Ordering::SeqCst))
     }
 
-    /// Shows `view`, opened from the start screen, which is then done.
-    /// Other open pages hear a `view` event, so a tab that opened something
+    /// Shows `view`, opened from the page. Other open pages hear a `view` event, so a tab that opened something
     /// earlier fetches what it shows again rather than mixing two schedules.
     fn show_opened(&self, view: View) -> Arc<View> {
         let shown = self.show(view);
@@ -215,7 +305,7 @@ impl App {
     }
 
     /// Refuses to open anything when `serve` was given a location, or once a
-    /// store opened from the start screen is followed.
+    /// store opened from the page is followed.
     fn check_opens_files(&self) -> Result<(), CliError> {
         if self.opens_files() {
             return Ok(());
@@ -290,7 +380,7 @@ struct RecentBody {
 /// branch takes changes, and the app follows the store from then on.
 pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
     blocking(move || {
-        // Opens from the start screen take turns with each other and with
+        // Opens from the page take turns with each other and with
         // writes, so the location and the view change together.
         let _turn = app.writing.blocking_lock();
         app.check_opens_files()?;
@@ -307,10 +397,9 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
             .and_then(|start| start.recent.as_deref())
             .map(recent::read)
             .unwrap_or_default();
-        let Some(location) = locations
+        let Some(entry) = locations
             .into_iter()
             .find(|listed| listed.location == body.location)
-            .map(|listed| PathBuf::from(listed.location))
         else {
             return Err(CliError::new(
                 "not-recent",
@@ -321,12 +410,31 @@ pub async fn recent_post(State(app): State<Arc<App>>, body: axum::body::Bytes) -
                 "`GET /api/1/start` lists them",
             ));
         };
+        let list = app.start.as_ref().and_then(|start| start.recent.as_deref());
+        let location = PathBuf::from(&entry.location);
+        if list.is_some_and(|list| is_kept(list, &entry.path)) {
+            // A copy of a file picked in the page opens as it did then.
+            let bytes = std::fs::read(&entry.path).map_err(|e| {
+                CliError::new(
+                    "file-not-readable",
+                    format!("{} can't be read: {e}", entry.name),
+                    "pick the file again with Open a schedule…",
+                )
+            })?;
+            let raw = read(&entry.name, bytes)?;
+            app.set_location(Path::new(""));
+            let shown = app.show_opened(View::opened(entry.name, raw));
+            if let Some(list) = list {
+                let _ = recent::remember(list, &location);
+            }
+            return Ok(json(&shown.summary().in_portfolio(None)));
+        }
         let view = View::open(&location)?;
         follow(&app, &view)?;
         app.set_location(&location);
         let shown = app.show_opened(view);
-        if let Some(file) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {
-            let _ = recent::remember(file, &location);
+        if let Some(list) = list {
+            let _ = recent::remember(list, &location);
         }
         Ok(json(&shown.summary().in_portfolio(None)))
     })
@@ -348,7 +456,8 @@ pub async fn sample_post(State(app): State<Arc<App>>) -> Response {
 }
 
 /// `POST /api/1/start/open?name=plant.xer`: shows the file in the body,
-/// read-only, and answers its summary. Nothing is written to disk.
+/// read-only, and answers its summary. A copy is kept in the data folder and
+/// listed first among the schedules opened lately.
 pub async fn open(
     State(app): State<Arc<App>>,
     params: Result<Query<Params>, QueryRejection>,
@@ -373,7 +482,10 @@ pub async fn open(
             .to_owned();
         let raw = read(&name, body.to_vec())?;
         app.set_location(Path::new(""));
-        let view = app.show_opened(View::opened(name, raw));
+        let view = app.show_opened(View::opened(name.clone(), raw));
+        if let Some(list) = app.start.as_ref().and_then(|start| start.recent.as_deref()) {
+            let _ = keep(list, &name, &body);
+        }
         Ok(json(&view.summary().in_portfolio(None)))
     })
     .await

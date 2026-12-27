@@ -70,8 +70,8 @@ pub fn checked_name<'a>(kind: &Kind, name: &'a str) -> Result<&'a str, CliError>
 }
 
 /// The folder a view's files of this kind live in: `plant.layouts/` beside
-/// `plant.tfdb` or `plant.xer`. A schedule opened from the start screen has
-/// no folder beside it, so none.
+/// `plant.tfdb` or `plant.xer`. A schedule opened from the page has no
+/// folder beside it, so none.
 pub fn directory(kind: &Kind, view: &View) -> Option<PathBuf> {
     let served: &Path = match view.source() {
         Source::File(file) => file,
@@ -81,8 +81,8 @@ pub fn directory(kind: &Kind, view: &View) -> Option<PathBuf> {
     Some(served.with_extension(kind.folder))
 }
 
-/// [`directory`], refusing a schedule opened from the start screen, which has
-/// nowhere to save to.
+/// [`directory`], refusing a schedule opened from the page, which has nowhere
+/// to save to.
 fn saving_directory(kind: &Kind, view: &View) -> Result<PathBuf, CliError> {
     directory(kind, view).ok_or_else(|| {
         CliError::new(

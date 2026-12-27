@@ -55,7 +55,7 @@ fn resolve(
 pub enum Source {
     /// A plain file, which is read-only.
     File(PathBuf),
-    /// A schedule opened from the start screen: a file picked in the page,
+    /// A schedule opened from the page: a file picked in the page,
     /// or the built-in sample. Read-only, with no folder beside it and no
     /// history.
     Opened {
@@ -205,7 +205,7 @@ impl View {
         }
     }
 
-    /// The view of a schedule opened from the start screen, named `name`:
+    /// The view of a schedule opened from the page, named `name`:
     /// read-only, with no folder or history.
     pub fn opened(name: String, raw: RawXer) -> View {
         let stored = std::sync::Arc::new(raw.clone());

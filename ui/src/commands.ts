@@ -17,6 +17,13 @@ export interface Action {
   run: () => void;
   /** Whether it can run now; the palette leaves out what can't. */
   enabled?: () => boolean;
+  /**
+   * Whether it can run with no schedule open, as opening one, help and
+   * settings can. Every other action waits for a schedule.
+   */
+  anytime?: boolean;
+  /** Where the Menu puts it in its section: lower first, then in the order registered. */
+  rank?: number;
   /** Whether the palette lists it; the action that opens the palette doesn't. */
   inPalette?: boolean;
   /**
@@ -82,6 +89,17 @@ export function describeKey(key: Key, mac: boolean): string {
 /** The actions, by id. */
 export class Registry {
   private readonly actions = new Map<string, Action>();
+  private scheduleOpen: () => boolean = () => true;
+
+  /** Tells the registry how to know whether a schedule is open; until then, one is. */
+  whenOpen(open: () => boolean): void {
+    this.scheduleOpen = open;
+  }
+
+  /** Whether `action` can run now: it is enabled, and a schedule is open unless it runs anytime. */
+  canRun(action: Action): boolean {
+    return (action.anytime === true || this.scheduleOpen()) && (action.enabled?.() ?? true);
+  }
 
   /** Adds `action`; returns what removes it. A second action with the same id or key is a bug. */
   register(action: Action): () => void {
@@ -121,7 +139,7 @@ export class Registry {
     return this.all().filter(
       (action) =>
         (action.inPalette ?? true) &&
-        (action.enabled?.() ?? true) &&
+        this.canRun(action) &&
         words.every((word) => action.name.toLowerCase().includes(word)),
     );
   }
@@ -129,7 +147,7 @@ export class Registry {
   /** Runs the action bound to a key press, if any can run; says whether one did. */
   press(pressed: Pressed): boolean {
     const action = this.forKey(bindingOf(pressed));
-    if (!action || !(action.enabled?.() ?? true)) return false;
+    if (!action || !this.canRun(action)) return false;
     action.run();
     return true;
   }

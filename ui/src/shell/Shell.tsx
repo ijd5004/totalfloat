@@ -39,6 +39,7 @@ import { Icon } from "./icons";
 import { MenuButton } from "./MenuButton";
 import { Toolbar } from "./Toolbar";
 import { ProjectPicker } from "./ProjectPicker";
+import { useOpening } from "./opening";
 import { outlookOf } from "./outlook";
 import { type Proposal, ReviewPanel } from "../review/ReviewPanel";
 import { BranchPicker } from "./BranchPicker";
@@ -591,6 +592,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     } else editing.say("Select an activity in a schedule you can edit to link it.");
   }, [addAsked, editing]);
   const say = useCallback<Say>((text, tone, hint) => editing.say(text, tone, hint), [editing]);
+  // With `serve` started on no file: the open commands, and whether nothing is open yet.
+  const opening = useOpening({ api, registry, load, say, location: shown.summary?.location ?? null });
   // Why leveling was refused, said once for each refusal.
   const levelRefused = shown.levelRefused ?? null;
   useEffect(() => {
@@ -1126,6 +1129,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     const removers = [
       registry.register({
         id: "palette.open",
+        anytime: true,
         name: "Command palette",
         label: "Search commands",
         group: "Help",
@@ -1135,6 +1139,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       }),
       registry.register({
         id: "help.keys",
+        anytime: true,
         name: "Keyboard shortcuts",
         group: "Help",
         keys: ["?"],
@@ -1162,6 +1167,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       }),
       registry.register({
         id: "view.panel",
+        anytime: true,
         name: "Right column of the schedule",
         label: "Right column",
         group: "View",
@@ -1224,6 +1230,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       }),
       registry.register({
         id: "view.units",
+        anytime: true,
         name: "Durations and float in hours (or days)",
         label: "Hours or days",
         group: "View",
@@ -1343,6 +1350,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       ...DATE_STYLES.map(({ style, example }) =>
         registry.register({
           id: `view.dates-${style}`,
+          anytime: true,
           name: `Dates as ${example}`,
           group: "View",
           keys: [],
@@ -1351,6 +1359,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       ),
       registry.register({
         id: "view.date-times",
+        anytime: true,
         name: "Times with dates (or dates alone)",
         label: "Times with dates",
         group: "View",
@@ -1552,15 +1561,17 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
 
   return (
     <div className="shell">
+      {opening.field}
       <TitleBlock
-        summary={shown.summary}
+        summary={opening.nothingOpen ? null : shown.summary}
         connection={connection}
         mac={mac}
         onSearch={() => setOverlay("palette")}
         project={
           <ProjectPicker
-            summary={shown.summary}
-            open={picking}
+            summary={opening.nothingOpen ? null : shown.summary}
+            disabled={opening.nothingOpen}
+            open={picking && !opening.nothingOpen}
             onOpen={setPicking}
             portfolio={
               shown.summary?.portfolio ? (
@@ -1577,7 +1588,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
             }
           />
         }
-        views={VIEWS.map(({ id, label, keys }) => ({ id, label, key: keys[0] }))}
+        views={VIEWS.map(({ id, label, keys }) => ({ id, label, key: keys[0], disabled: opening.nothingOpen && id !== "schedule" }))}
         view={page}
         onView={setPage}
         branch={
@@ -1625,6 +1636,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
           { command: "view.panel", icon: "panel", pressed: panel !== null && page === "schedule" },
         ]}
         onSlot={setToolbar}
+        idle={opening.nothingOpen}
         leveling={leveling}
         onLeveling={(next) => void chooseLeveling(next)}
         onAdd={

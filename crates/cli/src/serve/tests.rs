@@ -2413,8 +2413,8 @@ fn a_background_app_stops_while_a_request_stalls() {
     drop(stalled);
 }
 
-/// The start screen: `serve` with no location (docs/guide/serve.md).
-mod start_screen {
+/// Opening from the page: `serve` with no location (docs/guide/serve.md).
+mod opening {
     use std::sync::Arc;
 
     use axum::body::{Body, to_bytes};
@@ -2424,13 +2424,13 @@ mod start_screen {
 
     use crate::serve::{App, api};
 
-    /// A start screen's app with no list of schedules opened lately, so the
+    /// An app with no location and no list of schedules opened lately, so the
     /// tests leave the person's own list alone.
     fn app() -> Arc<App> {
         Arc::new(super::super::start::app_with(None).unwrap())
     }
 
-    /// A start screen's app whose list of schedules opened lately is `list`.
+    /// An app with no location whose list of schedules opened lately is `list`.
     fn app_listing(list: &std::path::Path) -> Arc<App> {
         Arc::new(super::super::start::app_with(Some(list.to_owned())).unwrap())
     }
@@ -2459,7 +2459,7 @@ mod start_screen {
         start
     }
 
-    /// The start screen shows until a file is opened from it; the file is
+    /// Nothing is open until a file is opened from the page; the file is
     /// shown read-only, under the name the page gave, and every read answers.
     #[tokio::test]
     async fn a_file_picked_in_the_page_is_shown_read_only() {
@@ -2493,6 +2493,105 @@ mod start_screen {
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["error"]["code"], "read-only");
+    }
+
+    /// Until something is opened, the app shows an empty schedule, and every
+    /// read answers with nothing in it.
+    #[tokio::test]
+    async fn the_app_starts_on_an_empty_schedule() {
+        let app = app();
+        let (status, summary) = send(&app, "GET", "/api/1/summary", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "No schedule open");
+        assert_eq!(summary["writable"], false);
+        let (status, rows) = send(&app, "GET", "/api/1/rows", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        assert_eq!(rows["count"], 0);
+        for path in ["/api/1/links", "/api/1/wbs", "/api/1/trend"] {
+            let (status, answer) = send(&app, "GET", path, Vec::new()).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        assert_eq!(start(&app).await["showing"], true);
+    }
+
+    /// A file picked in the page is kept as a copy in the data folder and
+    /// listed first among the schedules opened lately, under its own name;
+    /// it opens again from the list, read-only, as it did. The same file
+    /// picked again is kept once, and a copy the list no longer holds is
+    /// deleted.
+    #[tokio::test]
+    async fn a_file_picked_in_the_page_is_opened_lately() {
+        let directory = tempfile::tempdir().unwrap();
+        let list = directory.path().join("data/recent.json");
+        let app = app_listing(&list);
+        let xml = std::fs::read("../../fixtures/msproject/plant.xml").unwrap();
+        let (status, summary) = send(
+            &app,
+            "POST",
+            "/api/1/start/open?name=plant.xml",
+            xml.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        let recent = start(&app).await["recent"].clone();
+        assert_eq!(recent.as_array().unwrap().len(), 1, "{recent}");
+        assert_eq!(recent[0]["name"], "plant.xml");
+        assert_eq!(recent[0]["kind"], "file");
+        assert_eq!(recent[0]["found"], true);
+        let copy = std::path::PathBuf::from(recent[0]["location"].as_str().unwrap());
+        assert!(
+            copy.starts_with(std::path::absolute(directory.path().join("data/opened")).unwrap())
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), xml);
+        // Another file, then the first again: two entries, the first on top,
+        // and its one copy.
+        let xer = std::fs::read("../../fixtures/xer/leveling.xer").unwrap();
+        let (status, _) = send(&app, "POST", "/api/1/start/open?name=../leveling.xer", xer).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send(&app, "POST", "/api/1/start/open?name=plant.xml", xml).await;
+        assert_eq!(status, StatusCode::OK);
+        let recent = start(&app).await["recent"].clone();
+        let names: Vec<&str> = recent
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["plant.xml", "leveling.xer"]);
+        assert_eq!(recent[0]["location"], copy.display().to_string());
+        // Each copy opens again from the list, read-only, under its name.
+        for (n, name) in [(1, "leveling.xer"), (0, "plant.xml")] {
+            let (status, summary) = send(
+                &app,
+                "POST",
+                "/api/1/start/recent",
+                json_body(&serde_json::json!({"location": recent[n]["location"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{summary}");
+            assert_eq!(summary["location"], name);
+            assert_eq!(summary["writable"], false);
+            assert_eq!(start(&app).await["recent"][0]["name"], name);
+        }
+        // Copies off the list are deleted once ten more files push them off.
+        for n in 0..crate::serve::recent::MOST {
+            let mut text = std::fs::read_to_string("../../fixtures/msproject/plant.xml").unwrap();
+            // Trailing blank lines make each file different.
+            text.push_str(&"\n".repeat(n + 1));
+            let (status, answer) = send(
+                &app,
+                "POST",
+                &format!("/api/1/start/open?name=plan{n}.xml"),
+                text.into_bytes(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert!(!copy.exists());
+        let kept = std::fs::read_dir(directory.path().join("data/opened"))
+            .unwrap()
+            .count();
+        assert_eq!(kept, crate::serve::recent::MOST);
     }
 
     /// An MS Project XML file opens as `import` reads it, and so does the
@@ -2530,7 +2629,7 @@ mod start_screen {
         assert_eq!(start(&app).await["showing"], true);
     }
 
-    /// The start screen lists the schedules `serve` opened lately, latest
+    /// The page lists the schedules `serve` opened lately, latest
     /// first, with each one's kind and whether it's still there. A file from
     /// the list opens read-only, as `serve` opens it, and moves to the top.
     #[tokio::test]
@@ -2628,7 +2727,7 @@ mod start_screen {
     }
 
     /// Only a location on the list opens, and a body that doesn't fit is
-    /// refused; the start screen stays.
+    /// refused; nothing is opened.
     #[tokio::test]
     async fn only_a_location_on_the_list_opens() {
         let directory = tempfile::tempdir().unwrap();
@@ -2657,7 +2756,7 @@ mod start_screen {
         assert_eq!(start(&app).await["showing"], true);
     }
 
-    /// `serve` given a location shows no start screen and opens nothing else.
+    /// `serve` given a location opens nothing else.
     #[tokio::test]
     async fn an_app_serving_a_file_opens_nothing_else() {
         let app = Arc::new(App::new(

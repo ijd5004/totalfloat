@@ -50,6 +50,7 @@ export function Toolbar({
   onAdd,
   leveling = "off",
   onLeveling,
+  idle = false,
 }: {
   registry: Registry;
   mac: boolean;
@@ -67,6 +68,8 @@ export function Toolbar({
   leveling?: Leveling;
   /** Chooses a leveling; until it's given, the picker is hidden. */
   onLeveling?: ((leveling: Leveling) => void) | undefined;
+  /** No schedule is open: what works on one is disabled. */
+  idle?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
   const [levelPicking, setLevelPicking] = useState(false);
@@ -74,7 +77,7 @@ export function Toolbar({
   const levelKey = action("level.resource")?.keys[0];
   const run = (id: string) => {
     const found = action(id);
-    if (found && (!found.enabled || found.enabled())) found.run();
+    if (found && registry.canRun(found)) found.run();
   };
   return (
     <div className="toolbar">
@@ -88,8 +91,9 @@ export function Toolbar({
         }
         name={`Layout: ${layout ?? "none"}`}
         role="menu"
-        open={picking}
+        open={picking && !idle}
         onOpen={setPicking}
+        disabled={idle}
       >
         {LAYOUT_ITEMS.map(({ id, label }) => (
           <button
@@ -107,10 +111,11 @@ export function Toolbar({
         ))}
       </ToolPopover>
       <span className="tool-sep" aria-hidden="true" />
-      <div className="toolbar-grid" ref={onSlot} />
+      <div className="toolbar-grid" ref={onSlot} inert={idle} aria-disabled={idle || undefined} />
       <div className="toolbar-end">
         {onLeveling && (
           <ToolPopover
+            disabled={idle}
             label={
               <>
                 <Icon name="level" size={15} />
@@ -150,6 +155,7 @@ export function Toolbar({
               type="button"
               role="radio"
               aria-checked={zoom === choice.zoom}
+              disabled={idle}
               onClick={() => onZoom(choice.zoom)}
             >
               {choice.label}
@@ -170,6 +176,7 @@ export function Toolbar({
               aria-pressed={pressed}
               aria-keyshortcuts={key ? describeKey(key, false) : undefined}
               title={key ? `${name} (${describeKey(key, mac)})` : name}
+              disabled={!registry.canRun(found)}
               onClick={() => (onToggle ? onToggle() : run(command))}
             >
               <Icon name={icon} />

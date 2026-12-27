@@ -39,8 +39,8 @@ type Params = BTreeMap<String, String>;
 /// What every handler shares: the location served, the view of it shown now,
 /// and a turn for changes, which are made one at a time.
 pub struct App {
-    /// The location served: empty for a start screen's app until a schedule
-    /// on disk is opened from it.
+    /// The location served: empty for `serve` with no location until a
+    /// schedule on disk is opened from the page.
     location: RwLock<PathBuf>,
     /// The portfolio file served, if `serve` was given one.
     portfolio: Option<PathBuf>,
@@ -49,10 +49,10 @@ pub struct App {
     /// Set while a risk analysis runs: each uses every core, so a second
     /// waits its turn rather than splitting them.
     risk_running: Arc<std::sync::atomic::AtomicBool>,
-    /// For `serve` with no location, which opens schedules from its start
-    /// screen. `None` when `serve` was given a location.
+    /// For `serve` with no location, which opens schedules from the page.
+    /// `None` when `serve` was given a location.
     start: Option<start::StartState>,
-    /// The server's events, once it's listening, for a start screen's open
+    /// The server's events, once it's listening, for an open from the page
     /// to tell other pages the schedule shown has changed, and for a store
     /// opened from it to announce changes.
     events: std::sync::OnceLock<totalfloat_server::Events>,
@@ -277,7 +277,7 @@ pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8,
     let url = bound.url();
     match location {
         Some(location) => print_line(&format!("TotalFloat is serving {} at", location.display())),
-        None => print_line("TotalFloat is serving its start screen at"),
+        None => print_line("TotalFloat is serving the app, with no schedule open yet, at"),
     }
     print_line(&format!("  {url}"));
     print_line("The link signs a browser in; treat it as a password. Press Ctrl-C to stop.");

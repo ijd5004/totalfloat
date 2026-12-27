@@ -15,12 +15,15 @@ export function ProjectPicker({
   open,
   onOpen,
   portfolio,
+  disabled = false,
 }: {
   summary: Summary | null;
   open: boolean;
   onOpen: (open: boolean) => void;
   /** The portfolio's projects, when a portfolio is served. */
   portfolio?: ReactNode;
+  /** No schedule is open: the button names none, and opens nothing. */
+  disabled?: boolean;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -53,7 +56,7 @@ export function ProjectPicker({
     if (document.activeElement === document.body) button.current?.focus();
   }, [open]);
 
-  const name = first?.name || first?.short_name || (summary ? "Untitled schedule" : "Loading…");
+  const name = first?.name || first?.short_name || (summary ? "Untitled schedule" : disabled ? "No schedule open" : "Loading…");
   const code = first?.name && first.name !== first.short_name ? first.short_name : null;
   const more = others > 0 ? `and ${others} more ${others === 1 ? "project" : "projects"}` : null;
 
@@ -65,6 +68,7 @@ export function ProjectPicker({
         className="project"
         aria-haspopup="dialog"
         aria-expanded={open}
+        disabled={disabled}
         // The whole name and code, which a narrow window cuts short, then the file.
         title={[[name, code, more].filter(Boolean).join(" "), summary?.location].filter(Boolean).join("\n")}
         onClick={() => onOpen(!open)}

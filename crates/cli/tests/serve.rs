@@ -559,7 +559,7 @@ fn ctrl_c_stops_it_cleanly() {
         Some("Stopped."),
         "{rest:?}"
     );
-    // The file served is remembered for the start screen, by its full path.
+    // The file served is remembered for Opened lately, by its full path.
     let recent: serde_json::Value =
         serde_json::from_slice(&std::fs::read(data.path().join("recent.json")).unwrap()).unwrap();
     let full = std::path::absolute(FIXTURE).unwrap();
@@ -1059,10 +1059,10 @@ fn a_history_change_sees_a_move_made_outside_the_server() {
     assert_ne!(served.head(), stale);
 }
 
-/// A schedule opened from the start screen reaches every open page as a
+/// A schedule opened from the page reaches every open page as a
 /// `view` event, so a tab that opened something earlier fetches it again.
 #[test]
-fn an_open_from_the_start_screen_tells_every_page() {
+fn an_open_from_the_page_tells_every_page() {
     let served = serve_with(&["serve"]);
     let mut feed = served.feed();
     let (status, _, summary) = served.post("/api/1/start/sample", &serde_json::json!({}));
