@@ -4005,6 +4005,56 @@ fn a_refused_calendar_is_named() {
     );
 }
 
+/// A calendar no activity, resource or lag uses is never compiled, so the
+/// engine doesn't refuse it and it isn't named: here calendar 300, a copy
+/// of calendar 100 with an empty week that nothing uses (#305).
+#[test]
+fn a_calendar_nothing_uses_is_not_named() {
+    const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
+    let directory = tempfile::tempdir().unwrap();
+    // Adds calendar 300, "Unused", with an empty week, to `file`.
+    let with_unused = |file: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines: Vec<&str> = text.split(ending).collect();
+        let start = lines.iter().position(|l| *l == "%T\tCALENDAR").unwrap();
+        let header: Vec<&str> = lines[start + 1].split('\t').collect();
+        let column = |name: &str| header.iter().position(|f| *f == name).unwrap();
+        let mut cells: Vec<String> = lines[start + 2].split('\t').map(str::to_owned).collect();
+        cells[column("clndr_id")] = "300".to_owned();
+        cells[column("clndr_name")] = "Unused".to_owned();
+        cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
+        let mut out: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+        out.insert(start + 2, cells.join("\t"));
+        std::fs::write(file, out.join(ending)).unwrap();
+    };
+    // Only the unused calendar is broken: the project calculates.
+    let fine = edited(directory.path(), "rel-fs-positive", &[]);
+    with_unused(&fine);
+    let (code, stdout, stderr) = run(&["schedule", &fine, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        !stdout.contains("Unused") && !stderr.contains("Unused"),
+        "{stdout}{stderr}"
+    );
+    // Calendar 100, which the activities use, is broken too: only it is
+    // named.
+    let broken = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[("CALENDAR", "100", "clndr_data", EMPTY_WEEK)],
+    );
+    with_unused(&broken);
+    let (code, stdout, _) = run(&["schedule", &broken, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        doc["error"]["message"],
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work",
+        "{stdout}"
+    );
+}
+
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
 /// project the file doesn't hold, `--project` when the file has others, and
 /// nothing more when it has none.
