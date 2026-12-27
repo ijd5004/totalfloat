@@ -139,7 +139,9 @@ pub fn switch(path: &Path, name: &str, json: bool) -> Result<u8, CliError> {
         StoreError::WrongKind { actual, .. } => CliError::new(
             "wrong-ref-kind",
             format!("{name} is a {actual}, and only a branch can be checked out"),
-            format!("make a branch from it: `history branch STORE NEW-NAME --at {name}`"),
+            format!(
+                "make a branch from it: `history branch STORE NEW-NAME --at {name}`, or `history_branch` over MCP with `action` create and `at`"
+            ),
         ),
         other => store_error(other),
     })?;

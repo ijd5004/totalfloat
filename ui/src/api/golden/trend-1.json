@@ -33,5 +33,7 @@
     }
   ],
   "schema": "totalfloat.trend/1",
-  "warnings": []
+  "warnings": [
+    "Milestone A2: A2 isn't a milestone at any point; it is a task activity"
+  ]
 }

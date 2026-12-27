@@ -555,7 +555,7 @@ pub fn store_error(error: StoreError) -> CliError {
         }
         StoreError::Damaged(_) => (
             "store-damaged",
-            "`history verify` lists what's wrong; export an earlier point with `history export --at`",
+            "`history verify` lists what's wrong; export an earlier point with `history export --at`, or `history_export` with `at` over MCP",
         ),
         StoreError::WrongKind { .. } => (
             "wrong-ref-kind",
@@ -595,7 +595,7 @@ pub fn branch_head(store: &Store, branch: Option<&str>) -> Result<(String, Chang
             CliError::new(
                 "no-such-ref",
                 "no branch is checked out",
-                "name one with --branch",
+                "name one with --branch, or `branch` over MCP",
             )
         })?,
     };

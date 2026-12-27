@@ -644,8 +644,12 @@ fn plain(
     schedule_with_projects(schedule, &schedule.project.options, schedules).map_err(|e| {
         CliError::new(
             "schedule-refused",
-            format!("project {}: {e}", schedule.project.id.0),
-            "an explanation needs a calculated schedule",
+            format!(
+                "project {}: {}",
+                schedule.project.id.0,
+                crate::schedule::engine_words(schedule, schedules, &e)
+            ),
+            crate::schedule::engine_hint(&e, "an explanation needs a calculated schedule"),
         )
     })
 }

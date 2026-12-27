@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 totalfloat-model.workspace = true
 quick-xml.workspace = true
+schemars.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

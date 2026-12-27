@@ -649,7 +649,7 @@ fn baseline_pairs<'a>(
             _ => Err(CliError::new(
                 "needs-project",
                 "one baseline project can't stand for several projects here",
-                "name this file's project with --project too",
+                "name this file's project with --project too, or `project` over MCP",
             )),
         };
     }
@@ -666,7 +666,7 @@ fn baseline_pairs<'a>(
                     "no project in the baseline {file} pairs with {}",
                     current.project.short_name
                 ),
-                "name one with --baseline-project, and this file's with --project",
+                "name one with --baseline-project, and this file's with --project; over MCP, `baseline_project` and `project`",
             ));
         };
         kept.push(*pair);
@@ -1531,8 +1531,15 @@ fn driving_path<'a>(
     let result = schedule_with_projects(schedule, &schedule.project.options, all).map_err(|e| {
         CliError::new(
             "schedule-refused",
-            format!("project {}: {e}", schedule.project.id.0),
-            "a driving path needs a calculated schedule; listing predecessors works without one",
+            format!(
+                "project {}: {}",
+                schedule.project.id.0,
+                crate::schedule::engine_words(schedule, all, &e)
+            ),
+            crate::schedule::engine_hint(
+                &e,
+                "a driving path needs a calculated schedule; listing predecessors works without one",
+            ),
         )
     })?;
     let mut seen = BTreeSet::from([target.id]);
@@ -1618,7 +1625,7 @@ fn columns(query: &Query) -> Result<Vec<String>, CliError> {
                 "no-such-column",
                 format!("there's no column {name}"),
                 format!(
-                    "columns: {}, {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline also {}",
+                    "columns: {}, {}, udf:FIELD for a user-defined field, and code:TYPE for an activity code type; with --baseline, or `baseline` over MCP, also {}",
                     COLUMNS.join(", "),
                     CALCULATED_COLUMNS.join(", "),
                     BASELINE_COLUMNS.join(", ")
