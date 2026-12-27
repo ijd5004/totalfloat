@@ -308,7 +308,7 @@ fn unmatched_note(unmatched: usize) -> String {
 }
 
 /// Why checks 11 and 14 can't answer without a baseline.
-const NO_BASELINE: &str = "no baseline given";
+const NO_BASELINE: &str = "the file holds no baseline";
 const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
 const UNPAIRED: &str = "no project in the baseline pairs with this one";
 
@@ -687,29 +687,34 @@ impl Facts<'_> {
 
     /// The matched activities whose baseline finish is on or before the data
     /// date, and the measure's note on activities left out.
-    fn due(&self) -> Result<Due<'_>, &'static str> {
+    fn due(&self) -> Result<Due<'_>, String> {
         if self.baseline.is_some_and(|b| b.unpaired) {
-            return Err(UNPAIRED);
+            return Err(UNPAIRED.to_owned());
         }
         let Some((matched, unmatched)) = self.matched(false) else {
-            return Err(NO_BASELINE);
+            return Err(NO_BASELINE.to_owned());
         };
         let Some(data_date) = self.schedule.project.data_date else {
-            return Err("the file has no data date");
+            return Err("the file has no data date".to_owned());
+        };
+        let note = if unmatched == 0 {
+            String::new()
+        } else {
+            format!("; {unmatched} in only one of the file and the baseline, left out")
         };
         let due = matched
             .iter()
             .filter_map(|&(a, finish)| Some((a, finish.filter(|f| *f <= data_date)?)))
             .collect::<Vec<_>>();
         if due.is_empty() {
-            return Err(NONE_DUE);
+            return Err(format!("{NONE_DUE}{note}"));
         }
         let finished = matched
             .iter()
             .map(|&(a, _)| a)
             .filter(|a| is_finished(a))
             .collect();
-        Ok((due, finished, unmatched_note(unmatched)))
+        Ok((due, finished, note))
     }
 
     /// NDIA PASEG §10.4.5: of the activities the baseline, the previous
@@ -847,7 +852,7 @@ impl Facts<'_> {
         let head = ("dcma-11-missed-tasks", "Missed tasks");
         let (due, _, note) = match self.due() {
             Ok(due) => due,
-            Err(why) => return not_applicable(head, why),
+            Err(why) => return not_applicable(head, &why),
         };
         let missed = due.iter().filter(|&&(a, finish)| {
             !is_finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
@@ -869,7 +874,7 @@ impl Facts<'_> {
         let head = ("dcma-14-bei", "Baseline execution index");
         let (due, finished, note) = match self.due() {
             Ok(due) => due,
-            Err(why) => return not_applicable(head, why),
+            Err(why) => return not_applicable(head, &why),
         };
         #[allow(
             clippy::cast_precision_loss,

@@ -532,7 +532,7 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
         return Err(CliError::new(
             "brief-inputs",
             format!("{name} isn't a branch or baseline, so brief can't find the point before it"),
-            "give --previous STORE@POINT",
+            "give --previous STORE@POINT; over MCP, open both points and pass `current` and `previous` handles",
         ));
     }
     let (_, head) = crate::history::branch_head(&history, at.as_deref())?;
@@ -562,7 +562,7 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
                 "{} has no point with an earlier data date than its head",
                 path.display()
             ),
-            "record an earlier update in the store, or give --previous",
+            "record an earlier update in the store, or give --previous; over MCP, open both points and pass `current` and `previous` handles",
         ));
     };
     if points.any(|point| point.is_none_or(|(_, other)| other != changeset)) {
@@ -572,7 +572,7 @@ fn previous_point(store: &Path, path: &Path) -> Result<(String, PathBuf), CliErr
                 "the projects in {} don't share one previous point",
                 path.display()
             ),
-            "give --previous STORE@POINT",
+            "give --previous STORE@POINT; over MCP, open both points and pass `current` and `previous` handles",
         ));
     }
     Ok((
@@ -604,7 +604,7 @@ pub(crate) fn inputs(
             return Err(CliError::new(
                 "brief-inputs",
                 "brief needs the previous update",
-                "give --previous FILE, or a history store as the current update",
+                "give --previous FILE, or `previous` over MCP, or a history store as the current update",
             ));
         }
     };

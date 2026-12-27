@@ -52,6 +52,8 @@ Calendars pair by name and type. The document adds a project calendar that only 
 
 The document edits the base calendar in a chain. Calendars built on it inherit the base's edited exceptions when the file is read. `not_carried` names dependent calendars with changed local overrides or other differences that remain after inheritance.
 
+`not_carried` names each other difference the edits leave out, by its kind and name: a resource, role, assignment, resource curve, expense, step, note, user-defined field, OBS node, project code, cost account, expense category or notebook topic, among others.
+
 In MCP, pass `commands: true` to `diff` for the same report. Pass `project` when a handle has several projects.
 
 ## Measure against a baseline

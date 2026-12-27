@@ -263,7 +263,9 @@ pub fn read_inputs(path: &Path) -> Result<InputsFile, CliError> {
             "give a JSON file of estimates (docs/guide/risk.md)",
         )
     })?;
-    let mut de = serde_json::Deserializer::from_str(&text);
+    // Some Windows tools save UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut de = serde_json::Deserializer::from_str(text);
     let inputs: InputsFile = serde_path_to_error::deserialize(&mut de).map_err(|e| {
         CliError::new(
             "risk-inputs",
@@ -583,11 +585,24 @@ pub fn report(
                 .join("; "),
             "docs/guide/risk.md describes the inputs",
         ),
-        RiskError::Deterministic(_) => refused(
-            e.to_string(),
-            "`schedule` says why a schedule doesn't calculate",
+        RiskError::Deterministic(inner) => refused(
+            format!(
+                "the schedule doesn't calculate: {}",
+                crate::schedule::engine_words(schedule, &loaded.schedules, inner)
+            ),
+            crate::schedule::engine_hint(inner, "`schedule` says why a schedule doesn't calculate"),
         ),
-        RiskError::NoIterations => refused(e.to_string(), "give --iterations of 1 or more"),
+        RiskError::NoIterations => refused(
+            e.to_string(),
+            "give 1 or more as --iterations, or `iterations` over MCP",
+        ),
+        RiskError::NoActivities => refused(
+            format!(
+                "project {} has no activities, so there's no finish to simulate",
+                schedule.project.short_name
+            ),
+            "add activities to the project, then run risk again",
+        ),
         other => refused(
             other.to_string(),
             "the drawn durations didn't calculate; narrow the estimates' ranges",
@@ -915,6 +930,44 @@ fn parse_range(text: &str) -> Result<RangeIn, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A project with no activities is refused for that, through the
+    /// function the MCP tool and the app call too (#276).
+    #[test]
+    fn a_project_with_no_activities_is_refused_for_that() {
+        let raw = crate::new::start(&crate::new::Spec {
+            code: "EMPTY",
+            name: "No activities",
+            data_date: "2026-03-02 08:00",
+            must_finish: None,
+            calendar: None,
+        })
+        .unwrap();
+        let loaded = crate::loaded::Loaded::new(raw);
+        let inputs: InputsFile =
+            serde_json::from_value(serde_json::json!({"default": {"min": -10, "max": 25}}))
+                .unwrap();
+        let run = Run {
+            project: None,
+            iterations: 10,
+            seed: 1,
+            target: None,
+        };
+        let error = report("empty.xer", &loaded, &inputs, &run).unwrap_err();
+        assert_eq!(error.code, "risk-refused");
+        assert!(
+            error.message.contains("EMPTY has no activities"),
+            "{}",
+            error.message
+        );
+        assert!(
+            !error.message.contains("doesn't calculate"),
+            "{}",
+            error.message
+        );
+        assert!(!error.hint.contains("`schedule`"), "{}", error.hint);
+        assert!(error.hint.contains("add activities"), "{}", error.hint);
+    }
 
     #[test]
     fn a_finish_at_midnight_ends_the_day_before() {

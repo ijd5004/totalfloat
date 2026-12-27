@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "FieldCount": {
+      "description": "Cells scrubbed in one field.",
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "field": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "field",
+        "count"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.anonymize/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.anonymize/1`.",
+  "properties": {
+    "external_validation": {
+      "type": "string"
+    },
+    "fields": {
+      "items": {
+        "$ref": "#/$defs/FieldCount"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "retained_metadata": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "minItems": 6,
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.anonymize/1",
+      "type": "string"
+    },
+    "scrubbed_cells": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "seed",
+    "scrubbed_cells",
+    "retained_metadata",
+    "external_validation"
+  ],
+  "title": "totalfloat.anonymize/1",
+  "type": "object"
+}

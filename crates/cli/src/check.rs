@@ -812,8 +812,10 @@ fn baselines(
         loaded.refuse_incomplete(was)?;
         found.push(Some(Baseline::of(was)));
     }
-    // A baseline that pairs with nothing is likely the wrong file.
-    if found.iter().flatten().all(|b| b.unpaired) {
+    // A baseline that pairs with no project in the file is likely the wrong
+    // file. One that pairs with another project than those checked leaves
+    // them n/a.
+    if pairs.is_empty() {
         return Err(CliError::new(
             "needs-project",
             format!("no project in the baseline {location} pairs with this file's"),

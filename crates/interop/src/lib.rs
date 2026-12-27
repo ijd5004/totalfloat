@@ -32,7 +32,7 @@ pub enum ImportError {
 }
 
 /// Something that didn't translate exactly.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Note {
     /// Stable code, such as `summary-logic`.
     pub kind: &'static str,

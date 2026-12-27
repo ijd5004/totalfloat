@@ -433,7 +433,10 @@ fn baseline_checks_are_not_applicable() {
         Outcome::NotApplicable
     );
     assert_eq!(check(&s, "dcma-14-bei").outcome, Outcome::NotApplicable);
-    assert_eq!(check(&s, "dcma-14-bei").measure, "no baseline given");
+    assert_eq!(
+        check(&s, "dcma-14-bei").measure,
+        "the file holds no baseline"
+    );
 }
 
 #[test]

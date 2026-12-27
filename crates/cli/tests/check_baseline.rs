@@ -227,9 +227,8 @@ fn a_history_point_is_a_baseline_and_a_missing_project_is_refused() {
 
 /// NDIA PASEG §10.4.5 and §10.4.6 (#255). The baseline, a week earlier,
 /// forecast A, C and D to finish by the update's data date; C and D did.
-/// The project has no required finish, so float runs to the baseline's
-/// finish, and without a baseline the total float consumption index can't
-/// answer.
+/// The project has no required finish, so the total float consumption
+/// index can't answer, with a baseline or without.
 #[test]
 fn the_execution_and_float_consumption_indexes_read_the_previous_update() {
     let dir = tempfile::tempdir().unwrap();
@@ -366,4 +365,155 @@ fn a_plain_check_never_fails_on_the_indexes() {
         checked += 1;
     }
     assert!(checked > 10, "{checked}");
+}
+
+const TWO_PROJECTS: &str = "../../fixtures/xer/two-projects.xer";
+const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
+
+/// `two-projects.xer` with its data dates a week later, 2026-01-12 08:00.
+/// In the fixture A1 (SYN1) has its early finish on 2026-01-10 and B1 (SYN2)
+/// on 2026-01-06, so both are due by the later data date and neither has
+/// finished.
+fn a_week_later(dir: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(TWO_PROJECTS).unwrap();
+    let mut table = "";
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                table = name.trim_end();
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    let path = dir.join("later.xer");
+    std::fs::write(&path, lines.join("\n")).unwrap();
+    path
+}
+
+fn measured(report: &Value, id: &str) -> (Value, Value) {
+    let check = check_of(report, id);
+    (check["outcome"].clone(), check["listed"].clone())
+}
+
+/// `--baseline-project` names which of the baseline's projects this file's
+/// project is measured against.
+#[test]
+fn baseline_project_picks_the_baseline_s_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let later = a_week_later(dir.path());
+    let against = |baseline_project: &str| -> Value {
+        let (code, stdout, stderr) = run(&[
+            "check",
+            text(&later),
+            "--project",
+            "1",
+            "--baseline",
+            TWO_PROJECTS,
+            "--baseline-project",
+            baseline_project,
+            "--json",
+        ]);
+        assert_eq!(code, Some(3), "{stderr}");
+        serde_json::from_str(&stdout).unwrap()
+    };
+    // SYN1 against its own earlier self: A1 was due and hasn't finished.
+    let own = against("1");
+    assert_eq!(
+        measured(&own, "dcma-11-missed-tasks"),
+        (Value::from("fail"), serde_json::json!(["A1"]))
+    );
+    assert_eq!(
+        check_of(&own, "dcma-14-bei")["measure"],
+        "0.00 (0 finished of 1 due), limit 0.95"
+    );
+    // SYN1 against SYN2: no activity is in both, so nothing is due, and the
+    // measure counts the two left out (A1 here, B1 there).
+    let other = against("2");
+    let missed = check_of(&other, "dcma-11-missed-tasks");
+    assert_eq!(missed["outcome"], "not-applicable");
+    assert_eq!(
+        missed["measure"],
+        "no activity's baseline finish is on or before the data date; 2 in only one of the \
+         file and the baseline, left out"
+    );
+    // Without --project, one baseline project can't stand for both.
+    let (code, _, stderr) = run(&[
+        "check",
+        text(&later),
+        "--baseline",
+        TWO_PROJECTS,
+        "--baseline-project",
+        "1",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("needs-project"), "{stderr}");
+}
+
+/// A baseline that lost rows in mapping is refused, since a lost row would
+/// read as an activity or link taken out, with the rows named.
+#[test]
+fn a_baseline_that_lost_rows_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, current) = updates(dir.path());
+    let (code, stdout, stderr) = run(&["check", text(&current), "--baseline", UNREADABLE_LAGS]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stderr.contains("incomplete-network"), "{stderr}");
+    assert!(stderr.contains("TASKPRED row 3"), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+}
+
+/// A project `--project` picks alone that pairs with nothing in the
+/// baseline gets n/a for checks 11 and 14, when another project in the file
+/// pairs; the other checks still run.
+#[test]
+fn a_project_picked_alone_that_pairs_with_nothing_is_n_a() {
+    let dir = tempfile::tempdir().unwrap();
+    let later = a_week_later(dir.path());
+    let edits = dir.path().join("syn1.json");
+    std::fs::write(
+        &edits,
+        r#"[{"op":"add_activity","code":"A1","name":"Work","wbs":"SYN1","duration":"8h"}]"#,
+    )
+    .unwrap();
+    let baseline = dir.path().join("syn1.xer");
+    ok(&[
+        "new",
+        "--code",
+        "SYN1",
+        "--name",
+        "Synthetic one",
+        "--data-date",
+        "2026-01-05 08:00",
+        "--edits",
+        text(&edits),
+        "-o",
+        text(&baseline),
+    ]);
+    let report: Value = serde_json::from_str(&ok(&[
+        "check",
+        text(&later),
+        "--project",
+        "2",
+        "--baseline",
+        text(&baseline),
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(report["projects"][0]["code"], "SYN2");
+    for id in ["dcma-11-missed-tasks", "dcma-14-bei"] {
+        let check = check_of(&report, id);
+        assert_eq!(check["outcome"], "not-applicable", "{id}");
+        assert_eq!(
+            check["measure"], "no project in the baseline pairs with this one",
+            "{id}"
+        );
+    }
+    let checks = report["projects"][0]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 23);
+    assert!(checks.iter().any(|c| c["outcome"] != "not-applicable"));
 }

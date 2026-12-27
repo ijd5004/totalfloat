@@ -47,7 +47,7 @@ pub fn run(
                 head.branch,
                 was.iter().cloned().collect::<Vec<_>>().join(", ")
             ),
-            "check it's the right file; --force records it anyway",
+            "check it's the right file; --force, or `force` over MCP, records it anyway",
         ));
     }
     let mut warnings = Vec::new();

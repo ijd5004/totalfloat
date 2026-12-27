@@ -16,8 +16,9 @@ use crate::output::{counted, create_new, create_new_text, print_line, refuse_exi
 use crate::schedule;
 
 /// `totalfloat.import/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Report {
+    #[schemars(extend("const" = "totalfloat.import/1"))]
     schema: &'static str,
     source: String,
     output: String,
@@ -146,8 +147,9 @@ pub enum Format {
 }
 
 /// `totalfloat.export/1`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Exported {
+    #[schemars(extend("const" = "totalfloat.export/1"))]
     schema: &'static str,
     source: String,
     output: String,
