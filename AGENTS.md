@@ -37,6 +37,9 @@ Each session works on **one issue**, end to end, unless the human says otherwise
 ## Merge policy
 
 - You may squash-merge your own PR once CI is green and you have reviewed the full diff yourself, **unless** the PR changes any of: a design decision in `docs/ARCHITECTURE.md`, the rules in `CONTRIBUTING.md`, `AGENTS.md`/`CLAUDE.md`, a public file format or CLI/MCP contract that has shipped in a release, licensing, or CI permissions. Those get the `needs-human` label and wait for review.
+- Two parts of that list, made exact:
+  - **An optional addition may merge.** A change to a released format or CLI/MCP contract that only adds an optional field or an optional option may merge under the first rule, provided every existing field, option and exit code stays the same.
+  - **Any other change to `docs/schemas/` waits.** This includes a new schema file, a schema correction, and a field made required, even when the output stays the same. It gets `needs-human`.
 - Never force-push `main`, never rewrite published history, never merge with failing checks.
 
 ## When to stop and hand off
