@@ -112,7 +112,7 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 | `schedule` | Calculates dates, float and the critical path, and keeps the results on the handle. Stops before changing anything if a project can't be calculated |
 | `query` | Finds activities by filter, or follows `preds`, `succs` and `driving_path_to` |
 | `explain` | Walks a date, or total float, back to its origin |
-| `check` | Runs the DCMA 14-point assessment and seven more checks, listing up to 50 offenders each. `format` `markdown` or `html` returns the report as a document instead of JSON |
+| `check` | Runs the DCMA 14-point assessment and nine more checks, listing up to 50 offenders each. `format` `markdown` or `html` returns the report as a document instead of JSON |
 | `report` | Writes a report from a template, `look-ahead`, `critical-path`, or the TOML given in `text`: activities filtered, grouped, sorted and totalled, as Markdown unless `format` is `csv` or `html` |
 | `usage` | A resource's units per week or month, actual and remaining, against its limit. `level` spreads remaining units over the leveled dates |
 | `risk` | Monte Carlo schedule risk from three-point estimates in `inputs`: the finish's P5 to P95, the chance of a `target`, milestones' P50 and P80, the activities most often critical and the durations that move the finish most |
