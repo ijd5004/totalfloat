@@ -47,7 +47,7 @@ Each node is followed by its projects, indented by depth. For each node and proj
 - the critical activities, by each project's own definition of critical, and those with negative total float;
 - budgeted, actual and remaining cost of assignments and expenses.
 
-A node's figures add up every project at or under it. Each project also shows its data date and, if it has a must-finish-by date, how many calendar days its finish is ahead of it (negative is late).
+A node's figures add up every project at or under it. Each project also shows its data date and, if it has a must-finish-by date, how many calendar days its finish is ahead of it (negative is late). A portfolio file with no EPS node says it places no project.
 
 The dates are the results each schedule stores, as the file was last calculated. Run `schedule` on a file first if it's out of date. So in `--json` every project gives `results: "stored"`, and each node's `stored_results` equals its `projects`. The app calculates them instead: see [In the app](#in-the-app).
 

@@ -103,7 +103,7 @@ async function appRegistry(): Promise<Registry> {
     }
     if (url.startsWith("/api/1/rows")) return Promise.resolve(json(sample()));
     if (url.startsWith("/api/1/wbs")) return Promise.resolve(json({ schema: "totalfloat.wbs/1", projects: [] }));
-    if (url.startsWith("/api/1/fields")) return Promise.resolve(json({ schema: "totalfloat.fields/1", activity_codes: [], activity_udfs: [] }));
+    if (url.startsWith("/api/1/fields")) return Promise.resolve(json({ schema: "totalfloat.fields/1", activity_codes: [], activity_udfs: [], notebook_topics: [] }));
     return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
   };
   const registry = new Registry();

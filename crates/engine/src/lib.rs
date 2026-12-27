@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 mod cpm;
+mod drag;
 mod explain;
 mod graph;
 mod level;
@@ -39,11 +40,14 @@ mod provenance;
 mod result;
 mod spread;
 
+pub use drag::{drag, drag_of};
 pub use explain::{
     ExplainError, ExplainStep, Explanation, RENDERED_ENDS, explain, explain_with_projects,
     explain_with_results,
 };
-pub use level::capacity::{activity_leveling_calendar, period_limit, resource_limit};
+pub use level::capacity::{
+    activity_leveling_calendar, period_limit, resource_limit, rounded as hundredths,
+};
 pub use level::{
     CalendarWarning, Held, LevelingReport, Overload, OverloadUse, ResourceLink, ResourceLinkSource,
 };
@@ -122,6 +126,16 @@ pub enum EngineError {
         /// The day.
         day: totalfloat_model::Date,
     },
+}
+
+impl EngineError {
+    /// Whether this refuses a link to another project (TF-030), which
+    /// [`ScheduleOptions::ignore_external_relationships`] clears by leaving
+    /// such links out.
+    #[must_use]
+    pub fn is_external_link(&self) -> bool {
+        matches!(self, Self::Unsupported(why) if cpm::EXTERNAL_REFUSALS.contains(why))
+    }
 }
 
 /// The relationships in a project that its recorded progress has broken, in ID
@@ -364,5 +378,7 @@ pub fn network_finish_reusing(
     cpm::network_finish_reusing(schedule, options, (projects, opened), previous)
 }
 
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod tests;

@@ -24,7 +24,7 @@ Use `STORE@BRANCH` for another branch. The report walks first parents in history
 - Finish movement is in calendar days, with fractions for time of day. A positive value means a later finish.
 - Progress counts activities by stored status. The project’s critical definition determines which activities are critical. Changes in that set are counted by Activity ID.
 - Float summaries cover unfinished activities. A near-critical span such as `10d` uses the project calendar’s conversion. The report gives the threshold in hours, which you can use with `query --float-max` and the unfinished status filters.
-- Repeat `--milestone CODE` for each milestone to track. The report uses its actual date when available and its stored early finish otherwise.
+- Repeat `--milestone CODE` for each milestone to track. The report uses its actual date when available and its stored early finish otherwise. An Activity ID that no point holds as a milestone gets a warning: no point has an activity with that ID, or the activity isn't a milestone.
 - Forecast values are blank when the file has no stored results. The report then prompts you to run `schedule` on that point.
 
 ## Chart the forecast

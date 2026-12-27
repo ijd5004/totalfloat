@@ -4,11 +4,18 @@
 
 ### Added
 
+- `check --baseline` (and `baseline` on the MCP `check` tool) measures DCMA checks 11 and 14, missed tasks and the baseline execution index, against an earlier update, the approved plan or a history point. See [Against a baseline](docs/guide/check.md#against-a-baseline).
+- `query --columns drag_hours` gives each activity's critical path drag: what its remaining work adds to the project's finish, in working hours on its calendar. `explain --field total_float` gives it for an activity on the longest path, as `drag_hours` in JSON. The MCP `query` and `explain` tools give it too ([TF-046](docs/rules/TF-046-critical-path-drag.md)).
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
-
+- A plugin for Codex and Antigravity runs the `totalfloat` you installed: `codex plugin marketplace add ijd5004/totalfloat`, then `codex plugin add totalfloat@totalfloat`, or `agy plugin install https://github.com/ijd5004/totalfloat/tree/main/plugins/totalfloat`. T3 Code passes TotalFloat on to its agents once it's added in **Settings → Tools**, which hasn't been tested yet. See [Using TotalFloat from an agent](docs/agents.md#codex).
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
+- The app's inspector suggests the file's notebook topics in the Notes section's topic box, less the ones the activity already has a note under. `/api/1/fields` lists them as `notebook_topics` ([totalfloat.fields/1](docs/schemas/fields-1.schema.json)).
+
+### Changed
+
+- A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
 
 ### Changed
 
@@ -16,6 +23,13 @@
 
 ### Fixed
 
+- When `edit` refuses a pair of constraints (`constraints-clash`), the hint names the kinds as the CLI spells them, such as `mandatory-start`, and gives the one reason that applies, with what to do. Before, it gave Rust names such as `MandatoryStart` and an either/or with one false half.
+- `export --to tfs` writes one resource, or one role, for each short name, ignoring case, and notes the others. It names the first in their place on assignments and parent lines, and gives an activity's resource or role once, with the units of each assignment. Before, two resources or roles with the same short name, or a resource assigned twice to one activity, gave text that `import` and `edit --apply` refused.
+- `schedule`, `explain`, `query --driving-path-to`, `risk` and `attribute` name a loop through relationships by its activities' Activity IDs, such as `relationships make a loop: A1010 -> A1020 -> A1030 -> A1010`, with a hint to remove or reverse one of them. Before, the message listed internal task IDs, such as `ActivityId(1)`, and the hint suggested scheduling another project.
+- `new --edits`, `edit --edits` and `risk --inputs` read a JSON file saved with a UTF-8 byte-order mark, as Windows PowerShell 5 and some editors save one. Before, they refused it with "expected value at line 1 column 1".
+- When `schedule` refuses a project, the hint names the way on: `--ignore-external` for a link to a project the file doesn't hold, and `--project` when the file has other projects. Before, it always suggested scheduling another project in the file, even in a file with only one.
+- An XER `TASK` row with a negative `target_drtn_hr_cnt` or `remain_drtn_hr_cnt` is left out, and its project is refused with the row and value named ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md) item 8). Before, a negative original duration was read without a word, and a negative remaining duration was refused without naming the activity.
+- `import` refuses an MS Project XML file with a link `Type` other than 0 to 3, a `LinkLag` that isn't a number, or an assignment's `Units` that is `NaN` or negative, and names the element and its text. Before, such a link became finish-to-start with no lag, and such units became none or negative units an hour. `export --to msproject` leaves out negative units an hour with a note, so the file it writes reads back.
 - `explain --level`, and the app's **Why** panel under leveling, give the leveled date that a link to another project read, when that project is leveled with this one, such as `SYN1: A1 leveled finish 2026-01-09 17:00: as project SYN1, leveled with this one, gives it`. Before, the step said the other project's file doesn't record the date.
 - The app's **Drives the finish** tag, and `drives_finish` in `/api/1/rows`, show the longest path TotalFloat calculated for an XER exported without `TASK.driving_path_flag`. Before, no activity of such a file had the tag.
 - The app's **Trend** view ends an achieved milestone's line at the update where it was achieved, with a filled dot, as `trend --html` does. Before, the line ran on across every later update.
