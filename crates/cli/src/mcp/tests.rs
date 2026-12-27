@@ -464,6 +464,13 @@ async fn check_measures_against_a_baseline() {
         assert_eq!(missed["outcome"], "fail", "{missed}");
         assert_eq!(missed["listed"], json!([code]), "{missed}");
     }
+    // The current execution index reads the baseline too: A1 was forecast
+    // to finish in the week and hasn't.
+    let checks = got["projects"][0]["checks"].as_array().unwrap();
+    let of = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap();
+    assert_eq!(of("current-execution-index")["outcome"], "fail");
+    assert_eq!(of("current-execution-index")["listed"], json!(["A1"]));
+    assert!(of("total-float-consumption-index")["measure"].is_string());
     let args = json!({"handle": now, "baseline": TWO, "baseline_project": 999_999});
     let (failed, doc) = call(&client, "check", args).await;
     assert!(failed);
@@ -661,7 +668,7 @@ async fn check_reports_every_check() {
     let (failed, doc) = call(&client, "check", json!({"handle": handle})).await;
     assert!(!failed, "{doc}");
     assert_eq!(doc["schema"], "totalfloat.check/1");
-    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 21);
+    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 23);
     client.cancel().await.unwrap();
 }
 

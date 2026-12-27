@@ -1,12 +1,12 @@
 # Check schedule quality
 
-`check` runs the DCMA 14-point assessment and seven more checks. It exits `3` if any check fails.
+`check` runs the DCMA 14-point assessment and nine more checks. It exits `3` if any check fails.
 
 ```sh
 totalfloat check plant.xer
 ```
 
-Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. One of them, "Work on days its resources don't work", lists activities whose calendar works on a day one of their resources' calendars doesn't, such as a seven-day activity with a five-day crew. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index need a baseline, which an XER export doesn't hold, so they say `n/a` until you give one with `--baseline`.
+Each line gives a result, a measure and how many items are outside the rule, and a failed check lists up to 50 of them. One of them, "Work on days its resources don't work", lists activities whose calendar works on a day one of their resources' calendars doesn't, such as a seven-day activity with a five-day crew. `n/a` means the file can't answer that check. Missed tasks and the baseline execution index need a baseline, which an XER export doesn't hold, so they say `n/a` until you give one with `--baseline`. So does the current execution index. The total float consumption index needs a required finish, and passes or fails only with `--baseline`; without one it gives its measure as `n/a`.
 
 For a report to keep, use `--markdown`:
 
@@ -40,7 +40,14 @@ totalfloat check plant.xer --config my-thresholds.toml
 - **Missed tasks** looks at the activities whose baseline finish is on or before the data date. It counts those that finished after their baseline finish, or haven't finished. It fails over 5% (`missed_tasks_percent`).
 - **Baseline execution index** is the activities finished, early ones included, over the activities whose baseline finish is on or before the data date. It fails under 0.95 (`baseline_execution_index`), and lists the activities due that haven't finished.
 
-Both leave out level of effort, WBS summaries and milestones, and activities in only one of the two files; the measure says how many were left out. In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for both. The MCP `check` tool takes `baseline` and `baseline_project` too.
+Both leave out level of effort, WBS summaries and milestones, and activities in only one of the two files; the measure says how many were left out.
+
+Give the previous update as the baseline for two more:
+
+- **Current execution index** takes the activities the previous update forecast to finish between its data date and this file's, and gives the share that finished. It fails under 0.8 (`current_execution_index`), and lists those that didn't finish. Milestones count here.
+- **Total float consumption index** is (time since the start + float to the finish) / time since the start. Float runs to the required finish, and without one it says `n/a`. Under 1 the project is using float faster than time passes, and with a baseline it fails under 1.0 (`total_float_consumption_index`), a stricter limit than the critical path length index's 0.95. Without a baseline it gives the same measure as `n/a`, so a plain `check` exits as before. The measure gives the float that rate predicts at the finish, and the finish date it gives, such as `0.80, limit 1, in elapsed time; at this rate -6.0 days of float to the required finish, finishing 2026-02-10 08:00`.
+
+In a file with several projects, one that pairs with nothing in the baseline gets `n/a` for missed tasks, the baseline execution index and the current execution index, the three that compare activities. The total float consumption index doesn't compare activities, so it still counts when a baseline is named. The MCP `check` tool takes `baseline` and `baseline_project` too.
 
 ## Your own thresholds
 

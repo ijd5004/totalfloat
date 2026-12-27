@@ -14,10 +14,10 @@ use totalfloat_check::{Check, Outcome, Thresholds, assess, assess_calculated};
 use totalfloat_diff::{Comparison, compare};
 use totalfloat_edit::{
     COMMAND_SCHEMAS_READ, CommandOptions, Commands, ConstraintKind, Edit, EditError,
-    ExpenseAccrual, LinkType, Name, NextIds, ResourceKind, Scope, Span, SpreadPeriod, UdfFor,
-    UdfKind, activities_named, addressed_link, apply, apply_between, calendar_changed,
-    calendars_named, check_loop_across, holds, holds_wbs, resolve, resource_named, suggest,
-    wbs_named,
+    ExpenseAccrual, LinkType, Lookups, Name, NextIds, ResourceKind, Scope, Span, SpreadPeriod,
+    UdfFor, UdfKind, activities_named, addressed_link, apply, apply_between, apply_with,
+    calendar_changed, calendars_named, check_loop_across, holds, holds_wbs, resolve,
+    resource_named, suggest, wbs_named,
 };
 use totalfloat_model::{
     Activity, ActivityId, CalendarId, DateTime, Relationship, RelationshipId, ResourceId, Schedule,
@@ -3377,6 +3377,9 @@ fn apply_each(
 ) -> Vec<String> {
     let refusal = |e: EditError| CliError::new(e.code, e.message, e.hint);
     let mut applied = Vec::with_capacity(kept.len());
+    // Reused from edit to edit, so adding many activities and links doesn't
+    // scan the whole schedule for each one.
+    let mut lookups = Lookups::default();
     for &(at, edit, index, ends) in kept {
         if let Some((original, all)) = skipping
             && needed_refused(&missing(original, edit), all, at, refused).is_some()
@@ -3393,6 +3396,8 @@ fn apply_each(
         };
         let mut borrowed = None;
         let line = if let Some(Ends { projects, edit }) = ends {
+            // These edits go round the lookups, so they're built again.
+            lookups.forget();
             if projects.0 == projects.1 {
                 apply(&mut schedules[projects.0], edit, ids)
             } else {
@@ -3406,7 +3411,7 @@ fn apply_each(
                     edit,
                     Edit::SetProgress { activity, .. } if units_given(schedule, kept, index, activity)
                 );
-                let line = apply(schedule, edit, ids)?;
+                let line = apply_with(schedule, edit, ids, &mut lookups)?;
                 if !units_set {
                     warnings.extend(assignment_warnings(schedule, edit));
                 }

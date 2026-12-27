@@ -57,3 +57,17 @@ The bench's edit lengthens the first activity, which changes the dates and float
 Each of these shortcuts gives the same answer as the full path. `crates/engine/tests/reuse.rs`, `crates/cli/tests/serve.rs` and the `corpus_reuse` and `corpus_assess` tests compare them, field by field, with a full calculation. On every corpus file the edit test compares a preview with its checks, field by field, with the same edit written to a file.
 
 **WebAssembly isn't the fix.** Nearly all of an edit's time is server work. A browser running the same calculation would be slower than the native server. Revisit it if a preview's server time comes under about 300 ms and the round trip then dominates ([ARCHITECTURE.md, Local app](ARCHITECTURE.md#local-app)).
+
+## Building from text
+
+`import` of a text schedule, and `new` or `edit` with `--edits`, apply their edits one at a time. A batch keeps each activity's ID by its code and each activity's successors between edits, so an added link doesn't scan the whole project for duplicates and loops.
+
+Measured on 2026-12-26 on the same Intel Core i7-7500U, with a release build, on a synthetic text schedule with WBS groups of 50, one to three links from each activity to earlier ones, and 20 resources. The 20,000-activity schedule has 39,948 links:
+
+| Activities | Before | After |
+|---:|---:|---:|
+| 4,000 | 19.1 s | 0.4 s |
+| 20,000 | 356.6 s | 5.0 s |
+| 100,000 | over 600 s | 214.8 s |
+
+At 100,000 activities the build still grows faster than its size, so something else in it is still slow there.
