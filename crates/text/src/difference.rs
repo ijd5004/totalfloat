@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use totalfloat_edit::{Edit, Kind, day_length, lag_day_length};
 use totalfloat_model::{
-    Activity as Model, ActivityType, CalendarId, DateTime, Minutes, ResourceType, RoleId, Schedule,
+    Activity as Model, ActivityType, CalendarId, DateTime, Minutes, ResourceType, Schedule,
 };
 
 use crate::compile::{Compiler, details, new_code_type, new_field, new_resource, new_role};
@@ -578,6 +578,7 @@ fn roles(schedule: &Schedule, want: &Index<'_>, c: &mut Compiler<'_>, phases: &m
             .values()
             .find(|r| r.short_name.eq_ignore_ascii_case(code))
     };
+    let role_of = crate::render::role_firsts(schedule);
     for statement in &want.roles {
         let head = &statement.head;
         let Some(role) = named(&head.code.value) else {
@@ -589,9 +590,11 @@ fn roles(schedule: &Schedule, want: &Index<'_>, c: &mut Compiler<'_>, phases: &m
         if role.name != head.name.value {
             unsupported(c, head.name.at, "a role's name");
         }
+        // The parent as the text writes it: the first role with its short name.
         let parent = role
             .parent
-            .and_then(|id| schedule.roles.get(&id))
+            .and_then(|id| role_of.get(&id))
+            .and_then(|id| schedule.roles.get(id))
             .map(|p| p.short_name.as_str());
         let wanted = details(&statement.details)
             .filter_map(|(detail, at)| match detail {
@@ -622,7 +625,7 @@ fn roles(schedule: &Schedule, want: &Index<'_>, c: &mut Compiler<'_>, phases: &m
             (None, None) => true,
             (Some(is), Some((was, _))) => is.eq_ignore_ascii_case(was),
             // Text breaks a loop of parents by leaving one out.
-            (Some(_), None) => in_parent_loop(schedule, role.id),
+            (Some(_), None) => crate::render::in_parent_loop(schedule, &role_of, role.id),
             (None, Some(_)) => false,
         };
         if !same {
@@ -630,20 +633,6 @@ fn roles(schedule: &Schedule, want: &Index<'_>, c: &mut Compiler<'_>, phases: &m
             unsupported(c, at, "a role's parent");
         }
     }
-}
-
-/// Whether following `id`'s parents comes back to it.
-fn in_parent_loop(schedule: &Schedule, id: RoleId) -> bool {
-    let parent = |id: RoleId| schedule.roles.get(&id).and_then(|r| r.parent);
-    let mut at = parent(id);
-    for _ in 0..schedule.roles.len() {
-        match at {
-            Some(p) if p == id => return true,
-            Some(p) => at = parent(p),
-            None => return false,
-        }
-    }
-    false
 }
 
 fn last(path: &str, root: &str) -> String {

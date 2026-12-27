@@ -370,6 +370,23 @@ fn any_distribution() -> impl Strategy<Value = (u8, Vec<u32>, Vec<(u32, u32)>)> 
     )
 }
 
+/// TF-043, item 12: a half hundredth rounds up, also when floating point
+/// sums it a few units in the last place short: 2.2 + 5.805 comes to
+/// 8.004999999999999, and is 8.01, over a limit of 8 (#257). Values that
+/// aren't a half hundredth keep their rounding, however large.
+#[test]
+fn a_half_hundredth_rounds_up_however_it_was_summed() {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(close(rounded(2.2 + 5.805), 8.01));
+    assert!(close(rounded(-(2.2 + 5.805)), -8.01));
+    assert!(!within(2.2, 5.805, Some(8.0)));
+    assert!(within(2.2, 5.804, Some(8.0)));
+    assert!(close(rounded(8.0), 8.0));
+    assert!(close(rounded(8.004), 8.0));
+    assert!(close(rounded(0.0), 0.0));
+    assert!(close(rounded(5e9), 5e9));
+}
+
 proptest! {
     /// TF-043, item 11: the days of an activity's demand sum to its remaining
     /// units, to rounding, by any distribution and on the leveling calendar.

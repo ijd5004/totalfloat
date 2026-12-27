@@ -117,7 +117,7 @@ fn bad_points(message: impl Into<String>) -> CliError {
     CliError::new(
         "attribute-history-points",
         message,
-        "give STORE@FROM and optionally STORE@TO, or run attribute without --by-change",
+        "give STORE@FROM and optionally STORE@TO, or run attribute without --by-change; over MCP, give `store`, `from` and optionally `to`, or leave out `by_change`",
     )
 }
 
@@ -133,7 +133,7 @@ pub(super) fn from_paths(
     } = locate(from)
     else {
         return Err(bad_points(
-            "--by-change needs a starting point in a history store",
+            "--by-change, or `by_change` over MCP, needs a starting point in a history store",
         ));
     };
     let to = if let Some(to) = to {
@@ -175,7 +175,7 @@ pub(crate) fn report(
     let start = store.changeset(&from).map_err(store_error)?;
     if start.state != State::Accepted || line.iter().any(|change| change.state != State::Accepted) {
         return Err(bad_points(
-            "--by-change needs changesets accepted into history",
+            "--by-change, or `by_change` over MCP, needs changesets accepted into history",
         ));
     }
     let mut previous = loaded(&store, path, &start)?;

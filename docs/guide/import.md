@@ -33,6 +33,7 @@ The list is part of the result, so read it. TotalFloat calculates by its own [ru
 - **Assignments.** Their work, units and costs come across. A material resource's work is in its own units, so it's left out, as is any assignment with no work.
 - **Resource limits.** A work resource's Max Units is its limit: 1 is one person, held as 1 unit per hour, and `query --usage` measures against it. An availability table becomes a limit that changes over time, with none outside its periods. Material and cost resources' limits aren't read.
 - **Elapsed and percent lags.** An elapsed lag becomes the same number of working days, and a percent lag becomes no lag.
+- **Values it can't read.** A link's `Type` that isn't 0 to 3, a `LinkLag` that isn't a number, and an assignment's `Units` that isn't a number of zero or more stop the import, with the element and its text in the error. A link with no `Type` is finish-to-start, and one with no `LinkLag` has no lag.
 - **Elapsed durations.** They run on an Elapsed 24-Hour calendar that the import adds.
 - **Repeating calendar exceptions.** Only the first date is kept, so add the rest with `--holiday`.
 - **Alternate work weeks, splits and leveling delays.** These are left out.
@@ -41,6 +42,8 @@ The list is part of the result, so read it. TotalFloat calculates by its own [ru
 With no status date in the file, the data date is the last recorded work, or the project start if there's none.
 
 If the engine can't calculate the result, the file is still written with no dates, and the report says why.
+
+`--json` prints [`totalfloat.import/1`](../schemas/import-1.schema.json), with the list as `notes`.
 
 ## Send a schedule to Microsoft Project
 
@@ -64,12 +67,14 @@ The list of what didn't translate works the same way. The main things are:
 - **Suspend and resume dates.** They're left out, so the work reads as one unbroken span.
 - **Start On and Finish On.** They become Must Start On and Must Finish On.
 - **Links to other projects.** They're left out.
-- **Assignments.** Their work, units and costs come across, apart from a material resource's units. Nonlabor resources become work resources. Costs are written as US dollars, since TotalFloat doesn't record a currency yet.
+- **Assignments.** Their work, units and costs come across, apart from a material resource's units and negative units an hour. Nonlabor resources become work resources. Costs are written as US dollars, since TotalFloat doesn't record a currency yet.
 - **Resource limits.** A limit that holds throughout becomes Max Units, and one that changes over time becomes the resource's availability table. A material resource's limit, or one that is unset for part of the time, is left out. A resource with no limit gets the schema's default of 1.
 - **WBS nodes with no activities.** They're left out, because a summary task's dates come from the tasks under it.
 - **Text over 512 characters.** MS Project XML holds at most 512 characters in a project title, a task, calendar or resource name, and a resource's initials. A longer one keeps its first 511 characters and ends in `…`, and the list names it by its start.
 
 A project that lost tasks or links when its file was read is refused, and so is one with no calendars.
+
+`--json` prints [`totalfloat.export/1`](../schemas/export-1.schema.json), with the list as `notes`.
 
 ## Build a schedule from a spreadsheet
 

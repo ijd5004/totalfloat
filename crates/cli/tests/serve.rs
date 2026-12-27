@@ -787,6 +787,16 @@ fn a_stale_head_gets_branch_moved() {
     let (status, _, refused) = served.post("/api/1/edit", &late);
     assert_eq!(status, 409, "{refused}");
     assert_eq!(refused["error"]["code"], "branch-moved");
+    // The page has no handle to open again; it reloads.
+    let said = format!(
+        "{} {}",
+        refused["error"]["message"], refused["error"]["hint"]
+    );
+    assert!(
+        !said.contains("handle") && !said.contains("open the store"),
+        "{said}"
+    );
+    assert!(said.contains("reload"), "{said}");
     let headless = serde_json::json!({"edits": lengthen("A2", "6d"), "message": "No head"});
     let (status, _, refused) = served.post("/api/1/edit", &headless);
     assert_eq!(status, 400);

@@ -329,6 +329,37 @@ fn constraint_pairs_the_engine_refuses_are_refused_here() {
     refused(&s, constrain("mandatory-start", false), "constraints-clash");
 }
 
+/// A refused pair's hint names the kinds as edits spell them and gives the
+/// one reason that applies, with what to do (issue #284).
+#[test]
+fn a_constraint_clash_s_hint_gives_the_reason_that_applies() {
+    let hint = |s: &Schedule, json: serde_json::Value| {
+        let error = apply(&mut s.clone(), &edit(json), &mut ids()).unwrap_err();
+        assert_eq!(error.code, "constraints-clash");
+        error.hint
+    };
+    let mut s = chain();
+    run(&mut s, constrain("start-on", false)).unwrap();
+    assert_eq!(
+        hint(&s, constrain("finish-on-or-before", true)),
+        "start-on can't take a secondary constraint; change the primary first"
+    );
+    run(&mut s, constrain("start-on-or-after", false)).unwrap();
+    assert_eq!(
+        hint(&s, constrain("mandatory-finish", true)),
+        "mandatory-finish can't be a secondary constraint; set it as the primary instead"
+    );
+    run(&mut s, constrain("finish-on-or-before", true)).unwrap();
+    assert_eq!(
+        hint(&s, constrain("mandatory-finish", true)),
+        "mandatory-finish can't be a secondary constraint; clear the secondary, then set it as the primary"
+    );
+    assert_eq!(
+        hint(&s, constrain("mandatory-start", false)),
+        "mandatory-start can't take a secondary constraint; clear the secondary first"
+    );
+}
+
 #[test]
 fn a_constraint_that_would_do_nothing_is_refused() {
     let mut s = chain();

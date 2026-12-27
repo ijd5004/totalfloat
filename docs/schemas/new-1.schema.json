@@ -1,0 +1,73 @@
+{
+  "$id": "totalfloat.new/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.new/1`.",
+  "properties": {
+    "activities": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "applied": {
+      "description": "What each edit did, in order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "code": {
+      "type": "string"
+    },
+    "data_date": {
+      "type": "string"
+    },
+    "finish": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "must_finish": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "output": {
+      "type": "string"
+    },
+    "relationships": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "totalfloat.new/1",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "output",
+    "code",
+    "name",
+    "data_date",
+    "must_finish",
+    "activities",
+    "relationships",
+    "finish",
+    "applied",
+    "warnings"
+  ],
+  "title": "totalfloat.new/1",
+  "type": "object"
+}

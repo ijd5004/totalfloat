@@ -966,6 +966,190 @@ mod rendering {
         assert!(diff.edits.is_empty(), "{:?}", ops(&diff));
     }
 
+    /// `odd_schedule` with `roles` (id, short name, parent), two resources
+    /// `R1`, and `staff` on A1 (id, resource, role, units).
+    #[allow(clippy::type_complexity, reason = "test rows")]
+    fn shared_names(
+        roles: &[(u64, &str, Option<u64>)],
+        staff: &[(u64, Option<u64>, Option<u64>, Option<f64>)],
+    ) -> Schedule {
+        use totalfloat_model as m;
+        let mut schedule = odd_schedule();
+        for (id, short, parent) in roles {
+            let role = m::RoleId(*id);
+            schedule.roles.insert(
+                role,
+                m::Role {
+                    id: role,
+                    short_name: (*short).to_owned(),
+                    name: format!("Role {id}"),
+                    parent: parent.map(m::RoleId),
+                    rates: Vec::new(),
+                    default_cost_follows_units: true,
+                    source: None,
+                },
+            );
+        }
+        for id in [1, 2] {
+            let resource = m::ResourceId(id);
+            schedule.resources.insert(
+                resource,
+                m::Resource {
+                    id: resource,
+                    short_name: "R1".to_owned(),
+                    name: format!("Resource {id}"),
+                    kind: m::ResourceType::Labor,
+                    calendar: Some(CalendarId(1)),
+                    parent: None,
+                    default_units_per_hour: None,
+                    rates: Vec::new(),
+                    default_cost_follows_units: true,
+                    roles: Vec::new(),
+                    udfs: BTreeMap::new(),
+                    source: None,
+                },
+            );
+        }
+        for (id, resource, role, units) in staff {
+            let assignment = m::AssignmentId(*id);
+            schedule.assignments.insert(
+                assignment,
+                m::Assignment {
+                    id: assignment,
+                    activity: ActivityId(1),
+                    resource: resource.map(m::ResourceId),
+                    role: role.map(m::RoleId),
+                    cost_account: None,
+                    project: ProjectId(1),
+                    curve: None,
+                    typed_spread: None,
+                    amounts: m::Amounts {
+                        budgeted_units: *units,
+                        ..m::Amounts::default()
+                    },
+                    udfs: BTreeMap::new(),
+                    source: None,
+                },
+            );
+        }
+        schedule
+    }
+
+    fn kinds_of(rendered: &crate::Rendered) -> Vec<&'static str> {
+        rendered.left_out.iter().map(|l| l.kind).collect()
+    }
+
+    /// The text matches resources and roles by short name, ignoring case, so
+    /// of two that share one it writes the first, names it in the other's
+    /// place, and notes it. Applying the text unchanged asks for nothing
+    /// (issue #273).
+    #[test]
+    fn resources_and_roles_that_share_a_short_name_are_written_once_and_noted() {
+        // A1 has both resources R1, and roles FOREMAN and foreman with no
+        // resource; CREW's parent is the second foreman.
+        let schedule = shared_names(
+            &[
+                (1, "SUPER", None),
+                (2, "FOREMAN", Some(1)),
+                (3, "foreman", None),
+                (4, "CREW", Some(3)),
+                (5, "É", None),
+                (6, "é", None),
+            ],
+            &[
+                (1, Some(1), None, Some(8.0)),
+                (2, Some(2), None, Some(4.0)),
+                (3, None, Some(2), Some(2.0)),
+                (4, None, Some(3), Some(1.0)),
+            ],
+        );
+        let rendered = render(&schedule);
+        let text = format(&rendered.document);
+        assert_eq!(text.matches("\nresource R1 ").count(), 1, "{text}");
+        assert!(text.contains("\nresource R1 \"Resource 1\""), "{text}");
+        assert_eq!(
+            text.to_lowercase().matches("\nrole foreman ").count(),
+            1,
+            "{text}"
+        );
+        assert!(
+            text.contains("\nrole FOREMAN \"Role 2\"\n  parent SUPER\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\nrole CREW \"Role 4\"\n  parent FOREMAN\n"),
+            "{text}"
+        );
+        assert!(text.contains("\n  resource R1 units 12\n"), "{text}");
+        assert!(text.contains("\n  role FOREMAN units 3\n"), "{text}");
+        // Names that differ in case beyond ASCII are one name too.
+        let accented: Vec<&str> = text
+            .lines()
+            .filter(|l| l.starts_with("role ") && (l.contains('É') || l.contains('é')))
+            .collect();
+        assert_eq!(accented.len(), 1, "{text}");
+        assert!(
+            accented[0].contains("É") && accented[0].ends_with("\"Role 5\""),
+            "{text}"
+        );
+        let kinds = kinds_of(&rendered);
+        for kind in [
+            "resource-short-name-repeated",
+            "role-short-name-repeated",
+            "repeated-resources",
+            "repeated-roles",
+        ] {
+            assert!(kinds.contains(&kind), "{kind} missing: {kinds:?}");
+        }
+        assert!(!kinds.contains(&"role-parent-loops"), "{kinds:?}");
+        let diff = applied(&schedule, &text);
+        assert!(diff.edits.is_empty(), "{:?}", ops(&diff));
+        assert!(diff.problems.is_empty(), "{:?}", diff.problems);
+    }
+
+    /// A role whose parent shares its short name is in a loop of parents as
+    /// the text writes them, so it's written without one and noted; a role
+    /// under a loop keeps its parent; and an assignment with no units is
+    /// noted before it's added to another. Applying the text unchanged asks
+    /// for nothing.
+    #[test]
+    fn a_parent_written_as_the_role_itself_is_a_loop() {
+        let schedule = shared_names(
+            &[
+                (1, "FOREMAN", Some(2)),
+                (2, "foreman", None),
+                (3, "AAA", Some(4)),
+                (4, "LOOP1", Some(5)),
+                (5, "LOOP2", Some(4)),
+            ],
+            &[(1, Some(1), None, Some(8.0)), (2, Some(2), None, None)],
+        );
+        let rendered = render(&schedule);
+        let text = format(&rendered.document);
+        let foreman = "\nrole FOREMAN \"Role 1\"\n";
+        let at = text.find(foreman).unwrap_or_else(|| panic!("{text}"));
+        assert!(
+            !text[at + foreman.len()..].starts_with("  parent"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\nrole AAA \"Role 3\"\n  parent LOOP1\n"),
+            "{text}"
+        );
+        assert!(text.contains("\n  resource R1 units 8\n"), "{text}");
+        let kinds = kinds_of(&rendered);
+        for kind in [
+            "role-parent-loops",
+            "assignment-units",
+            "repeated-resources",
+        ] {
+            assert!(kinds.contains(&kind), "{kind} missing: {kinds:?}");
+        }
+        let diff = applied(&schedule, &text);
+        assert!(diff.edits.is_empty(), "{:?}", ops(&diff));
+        assert!(diff.problems.is_empty(), "{:?}", diff.problems);
+    }
+
     /// The text has no place for the account an assignment's costs are
     /// booked to, so it's noted, and applying the text keeps it.
     #[test]

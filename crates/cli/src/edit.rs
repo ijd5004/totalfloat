@@ -26,7 +26,9 @@ use totalfloat_xer::{PatchError, RawXer, patch_all};
 
 use crate::aside;
 use crate::error::{CliError, Problem, exit, parse_date, read_xer};
-use crate::history::{Asked, Head, Recorded, head_of, read_head, read_snapshot, record_edit};
+use crate::history::{
+    Asked, Head, ReadBack, Recorded, head_of, read_head, read_snapshot, record_edit_reading,
+};
 use crate::loaded::Loaded;
 use crate::location::{Located, locate};
 use crate::output::{create_new_text, permissions_of, print_line, refuse_existing, write_new};
@@ -503,6 +505,8 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             "check the path and that the file is readable",
         )
     })?;
+    // Some Windows tools save UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let not_edits = |error: serde_json::Error| {
         CliError::new(
             "invalid-edit",
@@ -511,12 +515,12 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
         )
     };
     if text.trim_start().starts_with('[') {
-        let edits = serde_json::from_str(&text).map_err(not_edits)?;
+        let edits = serde_json::from_str(text).map_err(not_edits)?;
         return Ok(Commands::new(edits, CommandOptions::default()));
     }
     // The schema is checked first, so a later version isn't misread as a
     // broken one.
-    let schema = serde_json::from_str::<Value>(&text)
+    let schema = serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|doc| doc.get("schema")?.as_str().map(str::to_owned));
     if let Some(schema) = schema
@@ -531,7 +535,7 @@ pub fn read_edits(path: &Path) -> Result<Commands, CliError> {
             ),
         ));
     }
-    serde_json::from_str(&text).map_err(|error| {
+    serde_json::from_str(text).map_err(|error| {
         CliError::new(
             "invalid-edit",
             format!("{} isn't a command document: {error}", path.display()),
@@ -2030,15 +2034,14 @@ fn owner(
         return calendar_owner(schedules, wanted, project);
     }
     let names = activities_named(edit);
-    let holds = |index: usize, s: &Schedule| {
-        names
-            .iter()
-            .all(|code| s.activity_by_code(code).is_some() || added.get(code) == Some(&index))
+    let has = |index: usize, s: &Schedule, code: &str| {
+        s.activity_by_code(code).is_some() || added.get(code) == Some(&index)
     };
+    let in_reach = |s: &Schedule| project.is_none_or(|id| s.project.id.0 == id);
     let found: Vec<usize> = schedules
         .iter()
         .enumerate()
-        .filter(|(index, s)| project.is_none_or(|id| s.project.id.0 == id) && holds(*index, s))
+        .filter(|(index, s)| in_reach(s) && names.iter().all(|code| has(*index, s, code)))
         .map(|(index, _)| index)
         .collect();
     if let Edit::AddCodeValue { code_type, .. } = edit {
@@ -2081,7 +2084,7 @@ fn owner(
             [] => Err(CliError::new(
                 "no-such-wbs",
                 format!("no project holds the WBS node {wanted}"),
-                "`query --columns code,wbs` shows WBS codes",
+                "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
             )),
             _ => Err(CliError::new(
                 "needs-project",
@@ -2107,17 +2110,36 @@ fn owner(
     }
     match found.as_slice() {
         [one] => Ok(*one),
-        [] => Err(CliError::new(
-            "no-such-activity",
-            format!("no project holds {}", names.join(" and ")),
-            "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
-        )),
+        [] => Err(none_holds(&names, |code| {
+            schedules
+                .iter()
+                .enumerate()
+                .any(|(index, s)| in_reach(s) && has(index, s, code))
+        })),
         _ => Err(CliError::new(
             "ambiguous-activity",
             format!("{} projects hold {}", found.len(), names.join(" and ")),
             "name the project: --project, or `project` over MCP",
         )),
     }
+}
+
+/// `no-such-activity` for an edit no one project can take: it names the
+/// activities no project in reach holds, or, if each is held, says no one
+/// project holds them all.
+fn none_holds(names: &[&str], held: impl Fn(&str) -> bool) -> CliError {
+    let mut missing: Vec<&str> = names.iter().copied().filter(|code| !held(code)).collect();
+    missing.dedup();
+    let message = if missing.is_empty() {
+        format!("no one project holds both {}", names.join(" and "))
+    } else {
+        format!("no project holds {}", missing.join(" and "))
+    };
+    CliError::new(
+        "no-such-activity",
+        message,
+        "use Activity IDs from `query`; a link to another project names it PROJECT:CODE",
+    )
 }
 
 /// A link's ends once `PROJECT:CODE` has told them apart.
@@ -2396,14 +2418,14 @@ fn owned(
             return Err(CliError::new(
                 "no-such-activity",
                 format!("that link isn't in project {id}"),
-                "name the project it's in with --project, or leave it out",
+                "name the project it's in with --project, or `project` over MCP, or leave it out",
             ));
         }
         if outside.contains(&true) {
             return Err(CliError::new(
                 "link-leaves-project",
                 format!("that link reaches beyond project {id}"),
-                "leave out --project, so both its projects recalculate",
+                "leave out --project, or `project` over MCP, so both its projects recalculate",
             ));
         }
     }
@@ -4234,17 +4256,20 @@ struct Recording<'a> {
     head: &'a Head,
     loaded: &'a Loaded,
     raw: &'a totalfloat_xer::RawXer,
+    /// Read the recorded file back beside storing it, for `serve`.
+    read_back: bool,
 }
 
 /// Records an edit on its store, unless it was blocked or only looked at,
-/// and says so in the report.
+/// and says so in the report: the recorded file read back, if
+/// `recording` asks for it.
 fn record_on(
     report: &mut Report,
     recording: &Recording<'_>,
     commands: &Commands,
     asked: Asked<'_>,
     write: bool,
-) -> Result<(), CliError> {
+) -> Result<Option<ReadBack>, CliError> {
     if !write {
         report.closing = Some(if report.blocked() {
             "Nothing recorded, because a check newly fails; leave out --check to record anyway"
@@ -4252,7 +4277,7 @@ fn record_on(
         } else {
             "Nothing recorded (dry run)".to_owned()
         });
-        return Ok(());
+        return Ok(None);
     }
     // What each name meant here, so a replay elsewhere finds it.
     let mut stored = commands.clone();
@@ -4262,7 +4287,14 @@ fn record_on(
         serde_json::to_string(&report.skipped).unwrap_or_default(),
         serde_json::to_string(&*report).unwrap_or_default(),
     );
-    report.recorded = record_edit(recording.path, recording.head, recording.raw, parts, asked)?;
+    let (recorded, read_back) = record_edit_reading(
+        recording.path,
+        recording.head,
+        recording.raw,
+        parts,
+        (asked, recording.read_back),
+    )?;
+    report.recorded = recorded;
     report.closing = Some(report.recorded.as_ref().map_or_else(
         || "Nothing changed, so nothing was recorded".to_owned(),
         |r| match &r.proposal {
@@ -4273,7 +4305,7 @@ fn record_on(
             None => format!("Recorded {} on {}", r.short_id, r.branch),
         },
     ));
-    Ok(())
+    Ok(read_back)
 }
 
 /// Edits a store's branch (the one named, or the checked-out one) and
@@ -4296,22 +4328,42 @@ pub fn edit_store(
     held: (Options<'_>, Option<Held<'_>>),
     asked: (Asked<'_>, bool),
 ) -> Result<(Report, totalfloat_xer::RawXer), CliError> {
-    edit_store_calculated(place, edits, held, asked).map(|(report, raw, _)| (report, raw))
+    edit_store_reading(place, edits, held, (asked, false)).map(|(report, raw, _)| (report, raw))
 }
 
-/// [`edit_store`], with what calculating the edited file found when the edit
-/// was recorded on the branch, it moved, and calculating the new head again
-/// would find the same: what `serve` shows next needn't calculate it.
+/// What `serve` shows after an edit recorded on the branch, which moved it,
+/// needn't work out again.
+pub struct Afterwards {
+    /// What calculating the edited file found, where calculating the new
+    /// head again would find the same.
+    pub calculation: Option<Calculation>,
+    /// The recorded file, read and mapped from the bytes stored.
+    pub read: Option<ReadBack>,
+}
+
+/// [`edit_store`], with what `serve` shows next needn't work out again:
+/// what calculating the edited file found, and the recorded file read back.
 ///
 /// # Errors
 ///
 /// As [`edit_store`].
 pub fn edit_store_calculated(
+    place: (&Path, Option<&str>, Option<&str>),
+    edits: &[Edit],
+    held: (Options<'_>, Option<Held<'_>>),
+    asked: (Asked<'_>, bool),
+) -> Result<(Report, totalfloat_xer::RawXer, Afterwards), CliError> {
+    edit_store_reading(place, edits, held, (asked, true))
+}
+
+/// [`edit_store_calculated`], reading the recorded file back only with
+/// `read_back`.
+fn edit_store_reading(
     (path, at, expected): (&Path, Option<&str>, Option<&str>),
     edits: &[Edit],
     (options, shown): (Options<'_>, Option<Held<'_>>),
-    (asked, dry_run): (Asked<'_>, bool),
-) -> Result<(Report, totalfloat_xer::RawXer, Option<Calculation>), CliError> {
+    ((asked, dry_run), read_back): ((Asked<'_>, bool), bool),
+) -> Result<(Report, totalfloat_xer::RawXer, Afterwards), CliError> {
     let head = head_of(path, at)?;
     if let Some(expected) = expected
         && expected != head.id.as_str()
@@ -4351,10 +4403,15 @@ pub fn edit_store_calculated(
         head: &head,
         loaded,
         raw: &raw,
+        read_back,
     };
-    record_on(&mut report, &recording, &commands, asked, write)?;
+    let read = record_on(&mut report, &recording, &commands, asked, write)?;
     let moved = report.recorded().is_some_and(|r| r.proposal.is_none());
-    Ok((report, raw, calculation.filter(|_| moved)))
+    let afterwards = Afterwards {
+        calculation: calculation.filter(|_| moved),
+        read: read.filter(|_| moved),
+    };
+    Ok((report, raw, afterwards))
 }
 
 /// Runs the command. The source file is never changed; on a history store,
@@ -4443,6 +4500,7 @@ pub fn run(
             head,
             loaded: &loaded,
             raw: &raw,
+            read_back: false,
         };
         record_on(&mut report, &recording, &commands, asked, write)?;
     } else if flags.dry_run {

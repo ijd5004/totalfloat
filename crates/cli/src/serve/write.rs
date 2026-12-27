@@ -44,6 +44,9 @@ pub struct EditBody {
     edits: Vec<Edit>,
     /// The changeset the page last saw. If the branch has moved past it, the
     /// edit is refused with `branch-moved`.
+    // Every edit needs it. It's read as optional so a missing one answers
+    // `missing-argument` with a hint, and published as a required string.
+    #[schemars(with = "String")]
     head: Option<String>,
     /// Why.
     message: Option<String>,
@@ -216,7 +219,8 @@ async fn change(
 }
 
 /// [`change`], where `work` may also give what a recorded edit's calculation
-/// found, so the view after it needn't calculate the new head again.
+/// found and its file read back, so the view after it needn't read and
+/// calculate the new head again.
 async fn change_after(
     app: Arc<App>,
     work: impl FnOnce(&View) -> (Result<Response, CliError>, Option<After>) + Send + 'static,
@@ -292,14 +296,19 @@ fn guard_head(seen: Option<&str>, shown: &Shown) -> Result<(), CliError> {
     if seen == live.to_string() {
         return Ok(());
     }
-    Err(CliError::new(
+    Err(moved(shown.branch.as_deref()))
+}
+
+/// `branch-moved`, in the page's words: it has no handle to open again.
+fn moved(branch: Option<&str>) -> CliError {
+    CliError::new(
         "branch-moved",
         format!(
             "{} has moved on since the page saw it",
-            shown.branch.as_deref().unwrap_or("the branch")
+            branch.unwrap_or("the branch")
         ),
         "reload to see what changed, then try again",
-    ))
+    )
 }
 
 /// Refuses a change the CLI makes on the checked-out branch, such as a revert
@@ -361,7 +370,7 @@ pub async fn post_edit(State(app): State<Arc<App>>, body: Bytes) -> Response {
 }
 
 /// The answer to an edit request on `view`, with a recorded edit's
-/// calculation, which the view after it can stand on.
+/// calculation and file read back, which the view after it can stand on.
 fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), CliError> {
     let shown = shown(view, true)?;
     let branch = shown.branch.unwrap_or_default();
@@ -391,21 +400,31 @@ fn edit_answer(view: &View, body: &Bytes) -> Result<(Response, Option<After>), C
         author: None,
         propose: body.propose,
     };
-    let (report, raw, calculation) = as_person(|| {
+    let (report, raw, afterwards) = as_person(|| {
         edit::edit_store_calculated(
             (&shown.store, Some(branch.as_str()), Some(head)),
             &body.edits,
             (options, view.held()),
             (asked, body.dry_run),
         )
+    })
+    .map_err(|e| {
+        if e.code == "branch-moved" {
+            moved(Some(branch.as_str()))
+        } else {
+            e
+        }
     })?;
     // The edited file isn't needed here; it's freed on another thread.
     crate::aside::drop_later(raw);
-    let after = calculation
-        .zip(report.recorded())
-        .map(|(calculation, recorded)| After {
+    let edit::Afterwards { calculation, read } = afterwards;
+    let after = report
+        .recorded()
+        .filter(|_| calculation.is_some() || read.is_some())
+        .map(|recorded| After {
             head: recorded.id.clone(),
             calculation,
+            read,
         });
     let mut response = json(&report);
     // A check that newly fails refuses the batch: nothing is recorded.
