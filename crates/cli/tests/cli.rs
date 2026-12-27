@@ -4123,13 +4123,14 @@ fn a_refused_calendar_is_named() {
 }
 
 /// A calendar no activity, resource or lag uses is never compiled, so the
-/// engine doesn't refuse it and it isn't named: here calendar 300, a copy
+/// engine doesn't refuse it and it isn't named: here calendar 900, a copy
 /// of calendar 100 with an empty week that nothing uses (#305).
 #[test]
 fn a_calendar_nothing_uses_is_not_named() {
     const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
     let directory = tempfile::tempdir().unwrap();
-    // Adds calendar 300, "Unused", with an empty week, to `file`.
+    // Adds calendar 900, "Unused", with an empty week, to `file`. The
+    // fixture has no calendar 900.
     let with_unused = |file: &str| {
         let text = std::fs::read_to_string(file).unwrap();
         let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -4138,7 +4139,7 @@ fn a_calendar_nothing_uses_is_not_named() {
         let header: Vec<&str> = lines[start + 1].split('\t').collect();
         let column = |name: &str| header.iter().position(|f| *f == name).unwrap();
         let mut cells: Vec<String> = lines[start + 2].split('\t').map(str::to_owned).collect();
-        cells[column("clndr_id")] = "300".to_owned();
+        cells[column("clndr_id")] = "900".to_owned();
         cells[column("clndr_name")] = "Unused".to_owned();
         cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
         let mut out: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
