@@ -62,7 +62,7 @@ Each of these shortcuts gives the same answer as the full path. `crates/engine/t
 
 `import` of a text schedule, and `new` or `edit` with `--edits`, apply their edits one at a time. A batch keeps each activity's ID by its code and each activity's successors between edits, so an added link doesn't scan the whole project for duplicates and loops.
 
-Measured on 2026-12-26 on the same machine, with a release build, on a synthetic text schedule with WBS groups of 50, one to three links from each activity to earlier ones, and 20 resources:
+Measured on 2026-12-26 on the same Intel Core i7-7500U, with a release build, on a synthetic text schedule with WBS groups of 50, one to three links from each activity to earlier ones, and 20 resources. The 20,000-activity schedule has 39,948 links:
 
 | Activities | Before | After |
 |---:|---:|---:|
