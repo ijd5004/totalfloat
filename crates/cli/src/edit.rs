@@ -5130,6 +5130,7 @@ mod tests {
             check_calendar_edits(&schedules, &edits, None, &mut BTreeMap::new()).unwrap_err();
         assert_eq!(error.code, "related-calendars");
     }
+
     fn resource(id: u64, short_name: &str) -> Resource {
         Resource {
             id: ResourceId(id),
