@@ -20,6 +20,10 @@
 - A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
 - A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
 
+### Changed
+
+- The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.47 s on the 50,000-activity bench, down from about 0.65 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.
+
 ### Fixed
 
 - `import` of a text schedule, and `new` or `edit` with `--edits`, no longer search the whole project for duplicate links and loops for each link they add. A text schedule of 20,000 activities now builds in about 5 seconds, where it took about 6 minutes. See [Building from text](docs/PERFORMANCE.md#building-from-text).
