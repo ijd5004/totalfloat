@@ -19,7 +19,7 @@
 
 ### Changed
 
-- The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.49 s on the 50,000-activity bench, down from about 0.67 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.
+- The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.47 s on the 50,000-activity bench, down from about 0.65 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.
 
 ### Fixed
 

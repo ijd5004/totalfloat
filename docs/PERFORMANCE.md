@@ -38,7 +38,7 @@ Measured on 2026-12-25 on an Intel Core i7-7500U (2 cores, 4 threads), 16 GB, Li
 | First paint, from navigation to the grid's first paint | 0.31 s | under 3 s | yes |
 | Grid scroll, plain and grouped two levels deep: average / 95th percentile frame | 16.7 / 16.8 ms | 17 / 33 ms | yes |
 | Gantt scroll with logic lines on: average / 95th percentile frame | 16.7 / 16.7 ms | 17 / 33 ms | yes |
-| Edit preview shown | 0.49 s | under 300 ms | **no** |
+| Edit preview shown | 0.47 s | under 300 ms | **no** |
 | Edit recorded, view refreshed | 2.67 s | under 1 s | **no** |
 | Branch switched and shown | about 2 s | none set | |
 | Proposal opened, its comparison shown | about 1 s | none set | |
