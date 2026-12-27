@@ -4,6 +4,7 @@
 
 ### Added
 
+- `check --baseline` (and `baseline` on the MCP `check` tool) measures DCMA checks 11 and 14, missed tasks and the baseline execution index, against an earlier update, the approved plan or a history point. See [Against a baseline](docs/guide/check.md#against-a-baseline).
 - `query --columns drag_hours` gives each activity's critical path drag: what its remaining work adds to the project's finish, in working hours on its calendar. `explain --field total_float` gives it for an activity on the longest path, as `drag_hours` in JSON. The MCP `query` and `explain` tools give it too ([TF-046](docs/rules/TF-046-critical-path-drag.md)).
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
