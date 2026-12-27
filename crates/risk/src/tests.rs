@@ -75,6 +75,25 @@ fn minutes(date: DateTime) -> i64 {
     date.minutes_since(at("2026-01-05 00:00")).get()
 }
 
+/// A project with no activities calculates but has no finish, so there's
+/// nothing to simulate, and the error says so (#276).
+#[test]
+fn a_project_with_no_activities_has_nothing_to_simulate() {
+    let s = parallel(&[]);
+    let inputs = Inputs {
+        default: Some(Range {
+            min_percent: -10.0,
+            max_percent: 25.0,
+            distribution: Distribution::Triangle,
+        }),
+        ..Inputs::default()
+    };
+    assert_eq!(
+        simulate(&s, &[], &inputs, settings(10, 1)),
+        Err(RiskError::NoActivities)
+    );
+}
+
 #[test]
 fn collapsed_estimates_give_the_deterministic_finish_every_time() {
     let s = parallel(&[600, 900]);

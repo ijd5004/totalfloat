@@ -51,21 +51,28 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 
 | Tool | What it does |
 |---|---|
-| `open` | Opens an XER and returns a handle, with each project's activity count, data date and stored finish |
-| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped |
-| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate |
+| `open` | Opens an XER, or a history store (`plant.tfdb`, or `plant.tfdb@NAME` for any branch, baseline or changeset), and returns a handle, with each project's activity count, data date and stored finish |
+| `inspect` | Export version, encoding, projects with status counts and finish, tables, calendars, activity codes, resources and anything that couldn't be mapped, as [`totalfloat.inspect/1`](schemas/inspect-1.schema.json) |
+| `import` | Converts an MS Project XML file to a new XER and reports what didn't translate, as [`totalfloat.import/1`](schemas/import-1.schema.json) |
 | `new` | Starts a new schedule in a new file and returns a handle |
 | `edit` | Changes the schedule, recalculates and reports the impact. `dry_run` looks without keeping it |
-| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range |
+| `global_change` | Makes one change to each activity a filter finds: `filter` takes `query`'s filters other than `any`, and `set` lists the changes, such as `duration+=2d`, `calendar=NAME` or an expression. A duration change skips milestones, level of effort and WBS summaries. The changes then behave as `edit`'s do |
+| `apply_text` | Makes the schedule match [schedule text](guide/text.md): get the text with `export` `format` `tfs`, change it, and apply it. The difference becomes edits that behave as `edit`'s do. Activities and links the text leaves out are refused unless `missing` is `keep` or `delete` |
+| `calendar` | What a calendar works: hours, the week, exception dates, and each day in a range, as [`totalfloat.calendar/1`](schemas/calendar-1.schema.json) |
 | `schedule` | Calculates dates, float and the critical path, and keeps the results on the handle. Stops before changing anything if a project can't be calculated |
 | `query` | Finds activities by filter, or follows `preds`, `succs` and `driving_path_to` |
 | `explain` | Walks a date, or total float, back to its origin |
 | `check` | Runs the DCMA 14-point assessment and seven more checks, listing up to 50 offenders each. `format` `markdown` or `html` returns the report as a document instead of JSON |
+| `report` | Writes a report from a template, `look-ahead`, `critical-path`, or the TOML given in `text`: activities filtered, grouped, sorted and totalled, as Markdown unless `format` is `csv` or `html` |
+| `usage` | A resource's units per week or month, actual and remaining, against its limit. `level` spreads remaining units over the leveled dates |
+| `risk` | Monte Carlo schedule risk from three-point estimates in `inputs`: the finish's P5 to P95, the chance of a `target`, milestones' P50 and P80, the activities most often critical and the durations that move the finish most |
 | `diff` | Compares two handles, usually consecutive updates. `counts` is complete, and each list keeps 100 items. `commands` `true` returns the edits that turn the earlier update into the later one, and the differences they can't carry |
 | `attribute` | Measures what moved the finish and chosen milestones: between two open updates (`from` and `to`), for an edit set on one handle (`handle` and `edits`, with each edit withheld and alone), or for each recorded changeset in a history store (`by_change`). Positive working hours are later. `format` `markdown` or `html` returns a document instead of JSON |
 | `brief` | One digest of an update against the previous one: the finish and why it moved, slipped milestones, critical path and float, work due and not done, newly failing checks, flagged changes, and the next 21 days. Lists keep 5 items unless `top` says otherwise, and counts are complete |
 | `trend` | Reports stored finishes, milestones, progress and float across open handles or a history branch |
 | `variance` | Measures a handle against a baseline handle: the finish and milestone variance, the largest slips and float losses, and critical path changes. `format` `markdown` or `html` returns the report as a document instead of JSON |
+| `portfolio_show` | The EPS of a [portfolio file](guide/portfolio.md) and each project in it, with dates, counts and costs rolled up the tree |
+| `portfolio_capacity` | Each resource's and role's demand across a portfolio's projects by week or month, against what it can supply |
 | `export` | Writes the handle's file to a new path. An existing file is never replaced |
 | `close` | Ends a handle. Results that weren't exported are lost |
 | `open_app` | Opens [the local app](guide/serve.md) in the person's browser on an XER file or a history store, for the person to see the schedule's table and Gantt chart. See [Showing the schedule](#showing-the-schedule) |
@@ -79,6 +86,26 @@ On Windows, tools take Windows paths. In JSON each backslash is doubled, as in `
 Values come from the file until you call `schedule`, then from the calculation. The source file never changes.
 
 A call that fails returns a result marked as an error, holding a `totalfloat.error/1` document with a `code`, a `message` and a `hint` on what to try next. Arguments that don't fit a tool's schema, such as a status that doesn't exist, are also errors, but carry a plain message from the MCP library instead.
+
+## History stores
+
+A [history store](guide/history.md) records each change with who made it, why and when. `edit`, `global_change` and `apply_text` on a handle opened at a branch of a store (`plant.tfdb` or `plant.tfdb@BRANCH`) record their change on that branch, as the agent's, and need a `reason` unless `dry_run`. `propose` records it as a proposal for a person to accept or reject instead. A handle opened at a baseline, proposal or changeset is read-only. Each `history` command is a tool too:
+
+| Tool | What it does |
+|---|---|
+| `history_init` | Starts a history for an XER file, in a store beside it on branch `main`. Needs a `reason` |
+| `history_log` | The changesets, newest first: who (agent or person), when, what and why. `all` includes proposals and rejected ones |
+| `history_show` | One changeset in full: its commands, impact, reviews and who made it |
+| `history_diff` | What changed between two points, with the changesets between them. `limit` caps each kind of difference per project, `0` for every one |
+| `history_branch` | Creates, switches, lists or deletes branches for what-ifs (`action`) |
+| `history_baseline` | Creates, lists or deletes baselines, named points that never move (`action`) |
+| `history_merge` | Merges a branch into the checked-out one by replaying its edits, or moves the branch forward if it hasn't moved since the other started, or refuses with every conflict listed. Needs a `reason` unless `dry_run`, which looks first |
+| `history_revert` | Takes a changeset back out as a new changeset; without `at`, undoes the latest. Needs a `reason` |
+| `history_proposals` | Proposals waiting for review, with who made each and how far each finish would move |
+| `history_review` | Accepts or rejects a proposal (`decision`). Only for a decision the person has made; an agent can't accept its own proposal, and a rejection needs a `reason` |
+| `history_import` | Brings a new P6 export in as the next point on the checked-out branch. Needs a `reason`; `force` takes a file that shares no project |
+| `history_export` | Writes a point in history as a new XER file, byte for byte |
+| `history_verify` | Checks the store against its hashes, and with `replay` that each recorded edit replays to the file recorded |
 
 ## Showing the schedule
 

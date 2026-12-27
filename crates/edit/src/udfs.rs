@@ -289,7 +289,7 @@ fn values_of<'a>(
                 None => refuse(
                     "no-such-wbs",
                     format!("no WBS node has the code {wbs}"),
-                    "`query --columns code,wbs` shows WBS codes",
+                    "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
                 ),
             }
         }

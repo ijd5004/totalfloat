@@ -111,6 +111,17 @@ fn estimates_and_correlation_from_a_file() {
     assert_eq!(report["sensitivity"][0]["code"], "A1");
 }
 
+/// A file saved with a UTF-8 byte-order mark, as some Windows tools save
+/// JSON, reads the same as one without.
+#[test]
+fn an_inputs_file_with_a_byte_order_mark_reads() {
+    let text = r#"{"estimates": {"A1": {"min": "4h", "max": "16h"}}}"#;
+    let (_dir, plain) = inputs(text);
+    let (_dir, marked) = inputs(&format!("\u{feff}{text}"));
+    let args = |path: &str| json(&[FIXTURE, "--inputs", path, "--iterations", "50"]);
+    assert_eq!(args(&plain), args(&marked));
+}
+
 #[test]
 fn every_problem_in_the_inputs_is_named() {
     let (_dir, path) = inputs(
@@ -145,6 +156,41 @@ fn nothing_to_sample_is_refused() {
     let (code, _, stderr) = risk(&[FIXTURE]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("nothing to sample"), "{stderr}");
+}
+
+/// A project with no activities is refused for that: it calculates, so
+/// the message doesn't send the user to `schedule` (#276).
+#[test]
+fn a_project_with_no_activities_is_refused_for_that() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("empty.xer");
+    let file = file.to_str().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args([
+            "new",
+            "--code",
+            "EMPTY",
+            "--name",
+            "No activities",
+            "--data-date",
+            "2026-03-02 08:00",
+            "-o",
+            file,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, _, stderr) = risk(&[file, "--range=-10,25"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("risk-refused"), "{stderr}");
+    assert!(stderr.contains("EMPTY has no activities"), "{stderr}");
+    assert!(!stderr.contains("doesn't calculate"), "{stderr}");
+    assert!(!stderr.contains("`schedule`"), "{stderr}");
+    assert!(stderr.contains("add activities"), "{stderr}");
 }
 
 #[test]

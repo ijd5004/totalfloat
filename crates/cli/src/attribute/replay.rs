@@ -242,8 +242,11 @@ pub(super) fn calculate(schedule: &Schedule, step: &str) -> Result<ScheduleResul
         refused(
             schedule,
             step,
-            &error,
-            "review the project inputs and the edits in this step",
+            &crate::schedule::engine_words(schedule, &[], &error),
+            crate::schedule::engine_hint(
+                &error,
+                "review the project inputs and the edits in this step",
+            ),
         )
     })
 }

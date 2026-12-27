@@ -35,3 +35,5 @@ To share a file for support, `anonymize` replaces identifying text and keeps the
 ```sh
 totalfloat anonymize plant.xer --output plant-anonymous.xer
 ```
+
+With `--json`, `inspect` prints [`totalfloat.inspect/1`](../schemas/inspect-1.schema.json), `calendar` prints [`totalfloat.calendar/1`](../schemas/calendar-1.schema.json), `roundtrip` prints [`totalfloat.roundtrip/1`](../schemas/roundtrip-1.schema.json), and `anonymize` prints [`totalfloat.anonymize/1`](../schemas/anonymize-1.schema.json).
