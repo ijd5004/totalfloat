@@ -426,7 +426,8 @@ struct CheckParams {
     /// Only this project (`proj_id`). Default is every project in the file.
     project: Option<u64>,
     /// A baseline for missed tasks and the baseline execution index: the
-    /// path of an earlier XER file, or a history store's point.
+    /// path of an earlier XER file or an MS Project XML file, or a history
+    /// store's point.
     baseline: Option<String>,
     /// The baseline's project (`proj_id`), if it has several.
     baseline_project: Option<u64>,
@@ -1572,7 +1573,7 @@ impl Server {
         least one whole group, besides the rest. Date filters leave out \
         finished work unless status asks for it. Or follow logic with preds, succs or \
         driving_path_to, which take a task_code or task_id. To compare with a baseline, give \
-        baseline, the path of an earlier XER, and baseline_project if it has several projects: \
+        baseline, the path of an earlier XER or an MS Project XML file, and baseline_project if it has several projects: \
         it adds baseline_start, baseline_finish and finish_variance_hours (negative is late), and \
         counts what was added and deleted. Choose columns, or [\"all\"]. Returns \
         `total` and a page: limit defaults to 50 and is capped at 200, so use offset for more. \
@@ -1634,7 +1635,7 @@ impl Server {
         description = "Run schedule quality checks: the DCMA 14-point assessment plus open ends, \
         out-of-sequence progress, constraints overriding logic, long lags and SF links. Each check \
         reports pass, fail or not-applicable, a measure, and up to 50 offenders. Give baseline, \
-        the path of an earlier XER or a store point, for missed tasks and the baseline execution \
+        the path of an earlier XER, an MS Project XML file or a store point, for missed tasks and the baseline execution \
         index. JSON unless format is markdown or html, which return the report itself. Example: \
         {\"handle\": \"s1\"}."
     )]
