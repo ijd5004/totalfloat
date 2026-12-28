@@ -10,6 +10,7 @@
 - On Windows, right-click `totalfloat.exe` and choose **Properties** → **Details** to see the product name, version, description and license.
 - The MCP tool `open_app` opens the local app in the person's browser on an XER file or a history store. With the Claude Desktop extension, asking Claude to show a schedule now opens its table and Gantt chart, with no second install. A file is shown read-only, and a store's branch can be edited. The app stops when the client disconnects. See [Showing the schedule](docs/agents.md#showing-the-schedule).
 - Each milestone reading in `trend --json`, the MCP `trend` tool and the app's `/api/1/trend` has `achieved`: true when the milestone is completed or has an actual finish, or is a start milestone with an actual start ([totalfloat.trend/1](docs/schemas/trend-1.schema.json)).
+- `query --id N` finds the one activity whose `task_id` is N, in whichever project holds it. It's `id=N` for the app's `/api/1/query` and for the MCP `query` tool. The inspector now asks for an activity's details this way. Before, it asked for every activity whose code or name held the Activity ID.
 - A plugin for Codex and Antigravity runs the `totalfloat` you installed: `codex plugin marketplace add ijd5004/totalfloat`, then `codex plugin add totalfloat@totalfloat`, or `agy plugin install https://github.com/ijd5004/totalfloat/tree/main/plugins/totalfloat`. T3 Code passes TotalFloat on to its agents once it's added in **Settings → Tools**, which hasn't been tested yet. See [Using TotalFloat from an agent](docs/agents.md#codex).
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
 - `totalfloat serve`'s reads of what it shows, such as `/api/1/summary` and `/api/1/rows`, name the view they came from in the `x-totalfloat-view` header. A read that sends that number back as `?view=` is refused with `view-moved` (409) once the server shows another view, so the app's table, links and summary always come from one calculation.
@@ -21,6 +22,10 @@
 
 - A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
 - A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
+
+### Changed
+
+- The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.47 s on the 50,000-activity bench, down from about 0.65 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.
 
 ### Fixed
 
