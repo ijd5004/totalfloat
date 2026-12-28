@@ -4688,6 +4688,8 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
         json!({"op": "assign_resource", "activity": "B1", "resource": "CREW"}),
         json!({"op": "assign_resource", "activity": "B1", "resource": "CREW"}),
         json!({"op": "assign_resource", "activity": "NOPE", "resource": "CREW"}),
+        // The lookups are dropped here, so the next assignment searches.
+        json!({"op": "remove_link", "predecessor": "A3", "successor": "A2"}),
         json!({"op": "assign_resource", "activity": "A2", "resource": "CREW", "units": 8}),
         json!({"op": "add_activity", "code": "B3", "name": "Three", "wbs": "ROOT", "duration": "1d"}),
         json!({"op": "assign_resource", "activity": "B3", "resource": "CREW"}),
@@ -4731,6 +4733,7 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
             "ok",
             "already-assigned",
             "no-such-activity",
+            "ok",
             "ok",
             "ok",
             "ok",

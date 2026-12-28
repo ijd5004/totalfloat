@@ -4671,14 +4671,15 @@ pub fn apply_with(
             )
         }
         // An assignment adds no activity or link, so the lookups stay
-        // current, and it finds its activity through them.
+        // current, and it finds its activity through them when they already
+        // are; it doesn't build them, so it's never slower than a search.
         Edit::AssignResource {
             activity,
             resource,
             units,
         } => {
-            let held = lookups.current(schedule);
-            assign_resource(schedule, ids, (activity, resource), *units, Some(held))
+            let held = lookups.if_current(schedule);
+            assign_resource(schedule, ids, (activity, resource), *units, held)
         }
         _ => {
             lookups.forget();
