@@ -2325,11 +2325,15 @@ fn next_assignment(schedule: &Schedule, ids: &mut NextIds) -> AssignmentId {
     assignment
 }
 
+/// `held`, a batch's lookups, finds the activity by its code without searching
+/// every activity; without it, or when it doesn't hold the code, the
+/// schedule is searched as before.
 fn assign_resource(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     (code, wanted): (&str, &str),
     units: Option<f64>,
+    held: Option<&lookups::Held>,
 ) -> Result<String, EditError> {
     if let Some(units) = units.filter(|u| !u.is_finite() || *u < 0.0) {
         return refuse(
@@ -2338,7 +2342,10 @@ fn assign_resource(
             "give zero or more units",
         );
     }
-    let id = find(schedule, code)?;
+    let id = match held.and_then(|held| held.id_of(schedule, code)) {
+        Some(id) => id,
+        None => find(schedule, code)?,
+    };
     if schedule.activities[&id].status == ActivityStatus::Completed {
         return refuse(
             "no-resources-here",
@@ -4663,6 +4670,17 @@ pub fn apply_with(
                 Some(held),
             )
         }
+        // An assignment adds no activity or link, so the lookups stay
+        // current, and it finds its activity through them when they already
+        // are; it doesn't build them, so it's never slower than a search.
+        Edit::AssignResource {
+            activity,
+            resource,
+            units,
+        } => {
+            let held = lookups.if_current(schedule);
+            assign_resource(schedule, ids, (activity, resource), *units, held)
+        }
         _ => {
             lookups.forget();
             apply(schedule, edit, ids)
@@ -4774,7 +4792,7 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
             activity,
             resource,
             units,
-        } => assign_resource(schedule, ids, (activity, resource), *units),
+        } => assign_resource(schedule, ids, (activity, resource), *units, None),
         Edit::UnassignResource { activity, resource } => {
             unassign_resource(schedule, activity, resource)
         }

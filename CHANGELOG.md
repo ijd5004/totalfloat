@@ -19,6 +19,7 @@
 
 ### Changed
 
+- `import` of a text schedule, and `new` or `edit` with `--edits`, no longer search every activity by its code for each added activity's report line, or for each resource assigned after a run of added activities and links. A text schedule of 100,000 activities now builds in about 19 seconds, where it took about 3.5 minutes, and gives the same file. See [Building from text](docs/PERFORMANCE.md#building-from-text).
 - A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
 - A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
 
