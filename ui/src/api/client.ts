@@ -332,9 +332,9 @@ export class Api {
   /**
    * The XER at a point, and its file name. It's fetched rather than linked
    * to, since a plain link can't send the session header; save it with an
-   * object URL.
+   * object URL. The endpoint takes `at`, and refuses `view`.
    */
-  async exportXer(point: At = {}): Promise<{ name: string; blob: Blob }> {
+  async exportXer(point: Pick<At, "at"> = {}): Promise<{ name: string; blob: Blob }> {
     const response = await this.send(withQuery("/api/1/history/export", { ...point }), {
       headers: this.headers(),
     });

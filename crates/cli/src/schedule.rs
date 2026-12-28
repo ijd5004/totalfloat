@@ -12,7 +12,8 @@ use totalfloat_engine::{
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, DateTime, FloatPathMode,
-    LagCalendar, Leveling, Minutes, ProjectId, RelationshipId, Schedule, StoredResults,
+    LagCalendar, Leveling, Minutes, ProjectId, Relationship, RelationshipId, Schedule,
+    StoredResults,
 };
 use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
 
@@ -1064,8 +1065,15 @@ fn settle(
                 .get(&project.0)
                 .or_else(|| previous.and_then(|kept| kept.get(&project.0)));
             let calculated =
-                schedule_reusing(&schedules[index], &options, (schedules, opened), prior)
-                    .map_err(|e| engine_refused(&schedules[index], schedules, e))?;
+                schedule_reusing(&schedules[index], &options, (schedules, opened), prior).map_err(
+                    |e| {
+                        engine_refused(
+                            &schedules[index],
+                            (options.ignore_external_relationships, schedules),
+                            e,
+                        )
+                    },
+                )?;
             let result = calculated.result();
             if let Some(finish) = result.project.network_finish {
                 moved |= finishes.insert(project, finish) != Some(finish);
@@ -1089,7 +1097,11 @@ fn settle(
 
 /// [`refused`], for the engine's `error` on `schedule`, one of `schedules`.
 /// A loop is named by its activities, with its own hint.
-fn engine_refused(schedule: &Schedule, schedules: &[Schedule], error: EngineError) -> CliError {
+fn engine_refused(
+    schedule: &Schedule,
+    (ignore_external, schedules): (bool, &[Schedule]),
+    error: EngineError,
+) -> CliError {
     let project = schedule.project.id.0;
     if let Some(named) = loop_named(schedule, schedules, &error) {
         return CliError::new(
@@ -1099,7 +1111,7 @@ fn engine_refused(schedule: &Schedule, schedules: &[Schedule], error: EngineErro
         );
     }
     if let (Some(named), Some(hint)) = (
-        calendar_named(schedule, schedules, &error),
+        calendar_named_ignoring(schedule, ignore_external, schedules, &error),
         calendar_hint(&error),
     ) {
         return CliError::new(
@@ -1171,14 +1183,28 @@ fn calendar_hint(error: &EngineError) -> Option<&'static str> {
 /// The calendars the engine compiles for `schedule` that it refuses with
 /// `error`, by name, such as `calendar "Weekdays": the recurring workweek
 /// contains no work`. They're picked as the engine picks them: each
-/// activity's calendar, or for resource-dependent work its resources'; the
-/// project's when lag counts on it; and, when none of those is refused, the
-/// calendars of the activities in other `schedules` it links to, named with
-/// their project. `None` for any other refusal: the engine's error doesn't
-/// say which calendar.
+/// activity's calendar ([`totalfloat_engine::activity_calendar`]); the
+/// project's when lag counts on it and a relationship the engine keeps
+/// needs it; and, when none of those is refused, the calendars of the
+/// activities in other `schedules` it links to, found by project and
+/// activity and named with their project. With the project's own options,
+/// as every caller but `schedule` calculates. `None` for any other refusal:
+/// the engine's error doesn't say which calendar.
 #[must_use]
 pub fn calendar_named(
     schedule: &Schedule,
+    schedules: &[Schedule],
+    error: &EngineError,
+) -> Option<String> {
+    let ignore_external = schedule.project.options.ignore_external_relationships;
+    calendar_named_ignoring(schedule, ignore_external, schedules, error)
+}
+
+/// [`calendar_named`], with relationships to other projects ignored when
+/// `ignore_external` is set, as the engine ignores them.
+fn calendar_named_ignoring(
+    schedule: &Schedule,
+    ignore_external: bool,
     schedules: &[Schedule],
     error: &EngineError,
 ) -> Option<String> {
@@ -1191,29 +1217,15 @@ pub fn calendar_named(
             .filter(|c| WorkCalendar::new(c).err() == Some(*wrong))
             .map(|c| c.name.clone())
     };
-    let works_on = |s: &Schedule, a: &Activity| {
-        let mut on: BTreeSet<CalendarId> = BTreeSet::new();
-        if a.activity_type == ActivityType::ResourceDependent {
-            on.extend(
-                s.assignments
-                    .values()
-                    .filter(|x| x.activity == a.id)
-                    .filter_map(|x| s.resources.get(&x.resource?))
-                    .map(|r| r.calendar.unwrap_or(a.calendar)),
-            );
-        }
-        if on.is_empty() {
-            on.insert(a.calendar);
-        }
-        on
-    };
+    let works_on = |s: &Schedule, a: &Activity| totalfloat_engine::activity_calendar(s, a).ok();
     let mut own: BTreeSet<CalendarId> = schedule
         .activities
         .values()
-        .flat_map(|a| works_on(schedule, a))
+        .filter_map(|a| works_on(schedule, a))
         .collect();
+    let kept = |r: &Relationship| !ignore_external || !schedule.is_external(r);
     if schedule.project.options.lag_calendar == LagCalendar::ProjectDefault
-        && !schedule.relationships.is_empty()
+        && schedule.relationships.values().any(kept)
     {
         own.extend(schedule.project.default_calendar);
     }
@@ -1222,24 +1234,30 @@ pub fn calendar_named(
         .filter_map(|id| broken(schedule, id))
         .map(|name| format!("calendar \"{name}\""))
         .collect();
-    if names.is_empty() {
+    if names.is_empty() && !ignore_external {
         for link in schedule.relationships.values() {
-            for end in [link.predecessor, link.successor] {
-                if schedule.activities.contains_key(&end) {
+            let ends = [
+                (link.predecessor_project, link.predecessor),
+                (link.successor_project, link.successor),
+            ];
+            for (project, end) in ends {
+                if project == schedule.project.id {
                     continue;
                 }
                 let Some((other, a)) = schedules
                     .iter()
+                    .filter(|s| s.project.id == project)
                     .find_map(|s| Some((s, s.activities.get(&end)?)))
                 else {
                     continue;
                 };
-                for id in works_on(other, a) {
-                    if let Some(name) = broken(other, id) {
-                        let label = format!("{}: calendar \"{name}\"", other.project.short_name);
-                        if !names.contains(&label) {
-                            names.push(label);
-                        }
+                let Some(id) = works_on(other, a) else {
+                    continue;
+                };
+                if let Some(name) = broken(other, id) {
+                    let label = format!("{}: calendar \"{name}\"", other.project.short_name);
+                    if !names.contains(&label) {
+                        names.push(label);
                     }
                 }
             }
@@ -1721,7 +1739,7 @@ pub fn run(
 mod tests {
     use totalfloat_model::{
         ActivityStatus, ActivityType, CalendarId, Project, ProjectId, Relationship, RelationshipId,
-        RelationshipType, WbsId,
+        RelationshipType, WbsId, WorkWeek,
     };
 
     use super::*;
@@ -1759,6 +1777,142 @@ mod tests {
                 "{scope:?}"
             );
         }
+    }
+
+    /// `two-projects.xer`'s schedules: SYN1 (A1, M1) and SYN2 (B1), every
+    /// activity on calendar 10, and SYN2's only link from SYN1's A1.
+    fn two_projects() -> Vec<Schedule> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/xer/two-projects.xer");
+        Loaded::new(crate::error::read_xer(&path).unwrap()).schedules
+    }
+
+    /// Calendar `id` of `s` with no working time in its week.
+    fn empty_week(s: &mut Schedule, id: u64) {
+        s.calendars.get_mut(&CalendarId(id)).unwrap().work_week = WorkWeek::default();
+    }
+
+    const EMPTY: EngineError = EngineError::Calendar(CalendarError::EmptyWeek);
+
+    /// The project's calendar counts for lag only on a relationship the
+    /// engine keeps, so with links to other projects ignored it isn't named
+    /// (#316).
+    #[test]
+    fn an_ignored_link_names_no_lag_calendar() {
+        let mut all = two_projects();
+        let syn2 = &mut all[1];
+        let mut lag = syn2.calendars[&CalendarId(10)].clone();
+        lag.id = CalendarId(20);
+        lag.name = "Lag only".to_owned();
+        lag.work_week = WorkWeek::default();
+        syn2.calendars.insert(lag.id, lag);
+        syn2.project.default_calendar = Some(CalendarId(20));
+        syn2.project.options.lag_calendar = LagCalendar::ProjectDefault;
+        empty_week(syn2, 10);
+        let syn2 = &all[1];
+        let words = |ignore| calendar_named_ignoring(syn2, ignore, &all, &EMPTY);
+        assert_eq!(
+            words(true).as_deref(),
+            Some("calendar \"Synthetic workweek\": the recurring workweek contains no work")
+        );
+        assert_eq!(
+            words(false).as_deref(),
+            Some(
+                "calendar \"Synthetic workweek\", calendar \"Lag only\": the recurring \
+                 workweek contains no work"
+            )
+        );
+        // With only the lag calendar broken, nothing the engine compiles is.
+        let mut fine = all.clone();
+        fine[1]
+            .calendars
+            .insert(CalendarId(10), all[0].calendars[&CalendarId(10)].clone());
+        // SYN1's calendar, at the other end of SYN2's only link, is broken,
+        // but with the link ignored the engine doesn't use it.
+        empty_week(&mut fine[0], 10);
+        assert_eq!(calendar_named_ignoring(&fine[1], true, &fine, &EMPTY), None);
+    }
+
+    /// An activity's calendar is the one the engine gives it: for
+    /// resource-dependent work, its resource's (#316).
+    #[test]
+    fn resource_dependent_work_names_its_resource_s_calendar() {
+        let mut all = two_projects();
+        let syn2 = &mut all[1];
+        let mut crew = syn2.calendars[&CalendarId(10)].clone();
+        crew.id = CalendarId(30);
+        crew.name = "Crew".to_owned();
+        crew.work_week = WorkWeek::default();
+        syn2.calendars.insert(crew.id, crew);
+        let resource = totalfloat_model::Resource {
+            id: totalfloat_model::ResourceId(7),
+            short_name: "CREW".to_owned(),
+            name: "Crew".to_owned(),
+            kind: totalfloat_model::ResourceType::Labor,
+            calendar: Some(CalendarId(30)),
+            parent: None,
+            default_units_per_hour: None,
+            default_cost_follows_units: false,
+            rates: Vec::new(),
+            roles: Vec::new(),
+            udfs: BTreeMap::new(),
+            source: None,
+        };
+        syn2.resources.insert(resource.id, resource);
+        let b1 = ActivityId(201);
+        syn2.activities.get_mut(&b1).unwrap().activity_type = ActivityType::ResourceDependent;
+        // B1's own resource is on calendar 10; the crew takes its place, so
+        // B1 has one resource calendar.
+        let own: Vec<_> = syn2
+            .assignments
+            .values()
+            .filter(|a| a.activity == b1)
+            .cloned()
+            .collect();
+        syn2.assignments.retain(|_, a| a.activity != b1);
+        let assignment = totalfloat_model::Assignment {
+            id: totalfloat_model::AssignmentId(1),
+            activity: b1,
+            resource: Some(totalfloat_model::ResourceId(7)),
+            role: None,
+            cost_account: None,
+            project: syn2.project.id,
+            curve: None,
+            typed_spread: None,
+            amounts: totalfloat_model::Amounts::default(),
+            udfs: BTreeMap::new(),
+            source: None,
+        };
+        syn2.assignments.insert(assignment.id, assignment);
+        assert_eq!(
+            calendar_named(&all[1], &all, &EMPTY).as_deref(),
+            Some("calendar \"Crew\": the recurring workweek contains no work")
+        );
+        // With its own resource back, B1 has two resource calendars, which
+        // the engine refuses before it compiles either, so the crew's isn't
+        // named.
+        for assignment in own {
+            all[1].assignments.insert(assignment.id, assignment);
+        }
+        assert_eq!(calendar_named(&all[1], &all, &EMPTY), None);
+    }
+
+    /// The other end of a link is found by its project and activity, so
+    /// another project with the same activity ID isn't named (#316).
+    #[test]
+    fn a_linked_activity_is_found_in_its_own_project() {
+        let mut all = two_projects();
+        let mut decoy = all[0].clone();
+        decoy.project.id = ProjectId(3);
+        decoy.project.short_name = "DECOY".to_owned();
+        decoy.calendars.get_mut(&CalendarId(10)).unwrap().name = "Decoy".to_owned();
+        empty_week(&mut decoy, 10);
+        empty_week(&mut all[0], 10);
+        let list = [decoy, all[0].clone(), all[1].clone()];
+        assert_eq!(
+            calendar_named(&list[2], &list, &EMPTY).as_deref(),
+            Some("SYN1: calendar \"Synthetic workweek\": the recurring workweek contains no work")
+        );
     }
 
     /// Float reads in hundredths of an hour, so every whole minute reads

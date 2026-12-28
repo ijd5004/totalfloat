@@ -128,6 +128,34 @@ describe("Following", () => {
     expect(following.after("c3").waits).toBe(false);
   });
 
+  it("takes a finished load when it shows the branch and head an edit recorded", () => {
+    const following = showing();
+    // The live feed's load for the edit finished before its answer came (#317).
+    const heard = following.heard(view("main", "c2"));
+    following.started(heard.point);
+    expect(following.finished(true, "main", "c2")).toBe(false);
+    expect(following.after("c2", "main")).toEqual({ point: pointOf("main", "c2"), waits: false, shown: true });
+    // Another branch, another head, or no branch named loads again.
+    expect(following.after("c2", "alt").shown).toBe(false);
+    expect(following.after("c3", "main").shown).toBe(false);
+    expect(following.after("c2").shown).toBe(false);
+  });
+
+  it("meets no notice with a load read unpinned, whose rows can be of a later view", () => {
+    const following = showing();
+    const heard = following.heard(view("main", "c2"));
+    following.started(heard.point);
+    // A second notice of c2 is skipped while the load for it is out.
+    expect(following.heard(view("main", "c2")).load).toBe(false);
+    // The view moved under every try, so the load read whatever was shown,
+    // and its summary's c2 doesn't vouch for its rows (#317).
+    expect(following.finished(true, "main", "c2", false)).toBe(true);
+    // With nothing skipped, it still meets no later notice of its point.
+    following.started(null);
+    expect(following.finished(true, "main", "c2", false)).toBe(false);
+    expect(following.heard(view("main", "c2")).load).toBe(true);
+  });
+
   it("starts a load after an edit when the one for its point has finished", () => {
     const following = showing();
     // The page shows main at c1, and the answer names c1: the server may
