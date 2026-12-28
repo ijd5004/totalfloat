@@ -29,6 +29,15 @@ pub enum ImportError {
         /// The text found.
         value: String,
     },
+    /// Two items of one kind share a UID, so what names that UID can't be
+    /// told apart.
+    #[error("{what} share UID {uid}")]
+    SharedUid {
+        /// The items, such as "two tasks".
+        what: &'static str,
+        /// The UID they share.
+        uid: i64,
+    },
 }
 
 /// Something that didn't translate exactly.
