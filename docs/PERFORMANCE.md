@@ -62,7 +62,7 @@ Each of these shortcuts gives the same answer as the full path, with one excepti
 
 `import` of a text schedule, and `new` or `edit` with `--edits`, apply their edits one at a time. A batch keeps each activity's ID by its code and each activity's successors between edits, so an added link doesn't scan the whole project for duplicates and loops.
 
-The edit report and each resource assignment look activities up by code through a map, so neither searches every activity for each added activity or assignment.
+The edit report looks activities up by code through a map, so it doesn't search every activity for each one added. A resource assignment uses the batch's lookups too when they're current, as they are after a run of added activities and links, and otherwise searches as before.
 
 Measured on the same Intel Core i7-7500U, with a release build, "Before" on 2026-12-26 and the rest on 2026-12-28, on a synthetic text schedule with WBS groups of 50, one to three links from each activity to the 400 before it, and every third activity with one of 20 resources. The 20,000-activity schedule has 39,948 links. "Before" is before keeping lookups across a batch (#271), "Then" is with them, and "After" is with the lookups by code too (#309):
 
