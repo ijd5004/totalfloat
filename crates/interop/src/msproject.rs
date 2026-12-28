@@ -1394,11 +1394,12 @@ mod tests {
             "</Calendar><Calendar><UID>1</UID><Name>Night</Name></Calendar></Calendars>",
         );
         assert_eq!(shared(&calendars), ("two calendars", 1));
-        // Distinct UIDs, the project's UID 0 row and the unassigned
-        // resource's UID 0 read as before.
+        // Distinct UIDs, UID 0 rows, a null task with a UID another task
+        // has, and the unassigned resource's UID 0 read as before.
         let fine = plan(
-            "<Task><UID>0</UID><Name>T</Name></Task><Task><UID>1</UID><Name>A</Name></Task>\
-             <Task><UID>2</UID><Name>B</Name></Task>",
+            "<Task><UID>0</UID><Name>T</Name></Task><Task><UID>0</UID><Name>U</Name></Task>\
+             <Task><UID>1</UID><IsNull>1</IsNull></Task>\
+             <Task><UID>1</UID><Name>A</Name></Task><Task><UID>2</UID><Name>B</Name></Task>",
         )
         .replace(
             "</Project>",
