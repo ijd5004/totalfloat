@@ -655,6 +655,29 @@ fn query_matches_an_ms_project_xml_baseline_by_activity_id() {
         .find(|r| r["code"] == "A3")
         .unwrap();
     assert_eq!(a3["baseline_finish"], "2026-01-07 17:00", "{a3}");
+    // The XML's dates are read as it stores them, never calculated: a Finish
+    // a day later than the engine would give is the one shown.
+    let moved = dir.path().join("moved.xml");
+    let xml = std::fs::read_to_string(XML_PLAN).unwrap();
+    let a3_finish = "<Name>Order steel</Name><OutlineLevel>1</OutlineLevel><OutlineNumber>3</OutlineNumber>\
+                     <Start>2026-01-05T08:00:00</Start><Finish>2026-01-07T17:00:00</Finish>";
+    assert!(xml.contains(a3_finish));
+    std::fs::write(
+        &moved,
+        xml.replace(
+            a3_finish,
+            &a3_finish.replace("2026-01-07T17:00:00", "2026-01-08T17:00:00"),
+        ),
+    )
+    .unwrap();
+    let doc = query(text(&moved));
+    let a3 = doc["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "A3")
+        .unwrap();
+    assert_eq!(a3["baseline_finish"], "2026-01-08 17:00", "{a3}");
 }
 
 /// An MS Project XML baseline the reader refuses reports `import-refused`,
@@ -663,7 +686,6 @@ fn query_matches_an_ms_project_xml_baseline_by_activity_id() {
 #[test]
 fn an_ms_project_xml_baseline_the_reader_refuses_is_import_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let (plan, _) = xml_plan_and_update(dir.path());
     let broken = dir.path().join("broken.xml");
     std::fs::write(
         &broken,
@@ -671,7 +693,8 @@ fn an_ms_project_xml_baseline_the_reader_refuses_is_import_refused() {
     )
     .unwrap();
     for command in ["check", "query"] {
-        let (code, stdout, _) = run(&[command, text(&plan), "--baseline", text(&broken), "--json"]);
+        let (code, stdout, _) =
+            run(&[command, TWO_PROJECTS, "--baseline", text(&broken), "--json"]);
         assert_eq!(code, Some(1), "{command}: {stdout}");
         let doc: Value = serde_json::from_str(&stdout).unwrap();
         assert_eq!(
