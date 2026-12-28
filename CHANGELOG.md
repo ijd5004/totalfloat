@@ -15,6 +15,7 @@
 - The app's inspector shows each resource's remaining and budgeted units, and the roles it fills. A role with no resource has its own row, with its units and an ×; a role a resource fills has none, since unassigning a role takes off only an assignment with no resource. The new `/api/1/assignments` gives an activity's assignments with their units ([totalfloat.assignments/1](docs/schemas/assignments-1.schema.json)).
 - `totalfloat serve`'s reads of what it shows, such as `/api/1/summary` and `/api/1/rows`, name the view they came from in the `x-totalfloat-view` header. A read that sends that number back as `?view=` is refused with `view-moved` (409) once the server shows another view, so the app's table, links and summary come from one calculation. If the view moves under three loads in a row, the next reads whatever is shown, and the app loads again for the live feed's next notice.
 - The app's inspector suggests the file's notebook topics in the Notes section's topic box, less the ones the activity already has a note under. `/api/1/fields` lists them as `notebook_topics` ([totalfloat.fields/1](docs/schemas/fields-1.schema.json)).
+- `query --baseline` and `check --baseline`, and `baseline` on the MCP `query` and `check` tools, take an MS Project XML file. It's read as `import` reads it, without calculating: each task's Activity ID is `A` and its `ID`, and its baseline finish is its `ActualFinish`, or else its `Finish`. See [Against a baseline](docs/guide/check.md#against-a-baseline). Before, an XML baseline was refused as not an XER.
 
 ### Changed
 

@@ -154,8 +154,9 @@ pub struct Query {
     /// What drives this activity, nearest first. Runs the engine.
     #[arg(long, value_name = "ACTIVITY", group = "relation")]
     pub driving_path_to: Option<String>,
-    /// Compare with a baseline: another XER of this project, matched by
-    /// Activity ID. Adds the baseline columns.
+    /// Compare with a baseline: another XER of this project, an MS Project
+    /// XML file of it, or a history store's point, matched by Activity ID.
+    /// Adds the baseline columns.
     #[arg(long, value_name = "FILE")]
     pub baseline: Option<String>,
     /// The baseline file's project (`proj_id`), if it has several.
@@ -711,7 +712,7 @@ fn baseline(
     let Some(file) = &query.baseline else {
         return Ok(None);
     };
-    let loaded = Loaded::new(crate::location::read(Path::new(file))?);
+    let loaded = Loaded::new(crate::location::read_baseline(Path::new(file))?);
     let pairs = baseline_pairs(query, file, (&loaded.schedules, all), selected)?;
     let mut activities = BTreeMap::new();
     let mut calendars = Calendars::new();

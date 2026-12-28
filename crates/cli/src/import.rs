@@ -57,6 +57,48 @@ fn read_text(path: &Path) -> Result<String, CliError> {
     String::from_utf8(bytes).map_err(refused)
 }
 
+/// Whether the file at `path` looks like XML: its first character, after a
+/// byte-order mark and white space, is `<`. An XER file starts with `ERMHDR`.
+#[must_use]
+pub fn is_xml(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 256];
+    let Ok(read) = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)) else {
+        return false;
+    };
+    let head = head[..read]
+        .strip_prefix(b"\xEF\xBB\xBF")
+        .unwrap_or(&head[..read]);
+    head.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<')
+}
+
+/// Reads an MS Project XML file as a baseline, uncalculated. Each task's
+/// `Start` and `Finish` stand as its early dates, as the file stores them, so
+/// a baseline finish is a task's `ActualFinish`, or else its `Finish`.
+///
+/// # Errors
+///
+/// `file-not-readable`, or `import-refused` for a file the reader refuses.
+pub fn baseline(path: &Path) -> Result<RawXer, CliError> {
+    let text = read_text(path)?;
+    let mut imported = msproject::read(&text).map_err(refused)?;
+    let schedule = &mut imported.schedule;
+    for activity in schedule.activities.values_mut() {
+        activity.stored.early_start = activity.planned_start;
+        activity.stored.early_finish = activity.planned_finish;
+    }
+    let date = schedule
+        .project
+        .data_date
+        .map(totalfloat_model::DateTime::date)
+        .ok_or_else(|| refused("it has no data date"))?;
+    let options = FreshOptions {
+        seed: seed_of(text.as_bytes()),
+        ..FreshOptions::new(date)
+    };
+    write(schedule, options).map_err(refused)
+}
+
 /// Converts a file's text, and calculates it if the engine can.
 pub fn convert(source: &str, output: &str, text: &str) -> Result<(Report, RawXer), CliError> {
     let imported = msproject::read(text).map_err(refused)?;
