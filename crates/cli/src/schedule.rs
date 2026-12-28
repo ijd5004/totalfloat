@@ -1858,6 +1858,9 @@ mod tests {
         syn2.resources.insert(resource.id, resource);
         let b1 = ActivityId(201);
         syn2.activities.get_mut(&b1).unwrap().activity_type = ActivityType::ResourceDependent;
+        // B1's own resource is on calendar 10; the crew takes its place, so
+        // B1 has one resource calendar.
+        syn2.assignments.retain(|_, a| a.activity != b1);
         let assignment = totalfloat_model::Assignment {
             id: totalfloat_model::AssignmentId(1),
             activity: b1,
