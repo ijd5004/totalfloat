@@ -4356,6 +4356,47 @@ fn query_json_matches_the_published_schema() {
     }
 }
 
+/// Drag is worked out for the projects of the page's rows alone (#311). The
+/// engine refuses project 2 here, so a page of project 1's rows gives drag,
+/// and a page holding project 2's row is refused.
+#[test]
+fn drag_is_worked_out_for_the_page_s_projects() {
+    let directory = tempfile::tempdir().unwrap();
+    // A constraint with no date on B1, project 2's one activity.
+    let file = edited(
+        directory.path(),
+        "two-projects",
+        &[
+            ("TASK", "201", "cstr_type", "CS_MSO"),
+            ("TASK", "201", "cstr_date", ""),
+        ],
+    );
+    let page = |extra: &[&str]| {
+        let mut args = vec!["query", file.as_str(), "--json", "--columns", "code,drag_hours"];
+        args.extend_from_slice(extra);
+        run(&args)
+    };
+    let (code, stdout, stderr) = page(&["--limit", "2"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["total"], 3, "{stdout}");
+    let rows = doc["rows"].as_array().unwrap();
+    let codes: Vec<&str> = rows.iter().map(|r| r["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["A1", "M1"], "{stdout}");
+    for row in rows {
+        assert!(row["drag_hours"].is_number(), "{row}");
+    }
+    // The page with B1 on it needs project 2's drag, which the engine refuses.
+    let (code, stdout, _) = page(&["--offset", "2"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+    assert!(
+        doc["error"]["message"].as_str().unwrap().starts_with("project 2: "),
+        "{stdout}"
+    );
+}
+
 /// A copy of a batch fixture with table cells changed, keyed by the row's first cell.
 fn edited(directory: &std::path::Path, name: &str, cells: &[(&str, &str, &str, &str)]) -> String {
     let batch = format!("../../fixtures/xer/batches/001/{name}.xer");
