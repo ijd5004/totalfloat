@@ -4664,7 +4664,8 @@ fn a_new_role_can_have_a_limit() {
 
 /// A batch applied with lookups kept from edit to edit gives the same lines,
 /// refusals and schedule as each edit applied alone (#271): adding
-/// activities and links, their refusals, and edits that drop the lookups.
+/// activities and links, their refusals, edits that drop the lookups, and
+/// resources assigned through them (#309).
 #[test]
 fn a_batch_with_lookups_matches_each_edit_alone() {
     let batch = [
@@ -4684,8 +4685,15 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
         json!({"op": "add_link", "predecessor": "A1", "successor": "A3"}),
         json!({"op": "add_activity", "code": "A2", "name": "Back", "wbs": "ROOT", "duration": "1d"}),
         json!({"op": "add_link", "predecessor": "A3", "successor": "A2"}),
+        json!({"op": "assign_resource", "activity": "B1", "resource": "CREW"}),
+        json!({"op": "assign_resource", "activity": "B1", "resource": "CREW"}),
+        json!({"op": "assign_resource", "activity": "NOPE", "resource": "CREW"}),
+        json!({"op": "assign_resource", "activity": "A2", "resource": "CREW", "units": 8}),
+        json!({"op": "add_activity", "code": "B3", "name": "Three", "wbs": "ROOT", "duration": "1d"}),
+        json!({"op": "assign_resource", "activity": "B3", "resource": "CREW"}),
+        json!({"op": "add_link", "predecessor": "B3", "successor": "B2"}),
     ];
-    let (mut alone, mut kept) = (chain(), chain());
+    let (mut alone, mut kept) = (with_crew(), with_crew());
     // A default calendar, so the added activities are added.
     alone.project.default_calendar = Some(CalendarId(1));
     kept.project.default_calendar = Some(CalendarId(1));
@@ -4716,6 +4724,13 @@ fn a_batch_with_lookups_matches_each_edit_alone() {
             "no-such-activity",
             "ok",
             "ok",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "already-assigned",
+            "no-such-activity",
             "ok",
             "ok",
             "ok",
