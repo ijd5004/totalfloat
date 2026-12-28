@@ -4426,8 +4426,9 @@ fn drag_is_worked_out_for_the_page_s_projects() {
     for row in rows {
         assert!(row["drag_hours"].is_number(), "{row}");
     }
-    // The page with B1 on it needs project 2's drag, which the engine refuses.
-    let (code, stdout, _) = page(&["--offset", "2"]);
+    // The page of B1 alone needs project 2's drag, which the engine refuses;
+    // a slice that ignored the offset would hold A1 and pass.
+    let (code, stdout, _) = page(&["--offset", "2", "--limit", "1"]);
     assert_eq!(code, Some(1), "{stdout}");
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
