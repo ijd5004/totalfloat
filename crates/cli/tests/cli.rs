@@ -3758,7 +3758,7 @@ const UNREADABLE_LAGS: &str = "../../fixtures/xer/unreadable-lags.xer";
 
 /// The refusal TF-012 item 7 gives for the fixture's three unreadable lags.
 const UNREADABLE_LAGS_REFUSAL: &str = "project 1 lost 0 tasks and 3 relationships in mapping, so it isn't the network its stored results came from:
-  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes
+  TASKPRED row 2: relationship 2 from A2 to A3 was left out: lag_hr_cnt is `99999999999999999999.004` hours, which is too large
   TASKPRED row 3: relationship 3 from A3 to A4 was left out: lag_hr_cnt is `1,5`, which isn't a number of hours
   TASKPRED row 4: relationship 4 from A4 to A5 was left out: lag_hr_cnt is `8h`, which isn't a number of hours";
 
@@ -3814,6 +3814,123 @@ fn an_edit_keeps_the_refusal_and_its_rows() {
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["error"]["code"], "incomplete-network", "{stdout}");
     assert_eq!(doc["error"]["message"], UNREADABLE_LAGS_REFUSAL);
+}
+
+const SUB_MINUTE_LAGS: &str = "../../fixtures/xer/sub-minute-lags.xer";
+
+/// TF-012 item 4: lags of 2.64, 2.475 and -2.475 hours are read as 158, 149
+/// and -149 minutes, with a warning for each naming the relationship, the
+/// value as written and the minutes used, and the project is calculated.
+#[test]
+fn a_lag_that_is_a_fraction_of_a_minute_is_read_as_the_nearest_minute() {
+    let (code, stdout, _) = run(&["schedule", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let read_as = |row: u32, from: &str, to: &str, lag: &str, minutes: i32| {
+        format!(
+            "TASKPRED row {row}: relationship {row} from {from} to {to}: lag_hr_cnt is `{lag}` hours, which isn't a whole number of minutes, so it's read as {minutes} minutes"
+        )
+    };
+    assert_eq!(
+        doc["rounded_lags"],
+        serde_json::json!([
+            read_as(2, "A2", "A3", "2.64", 158),
+            read_as(3, "A3", "A4", "2.475", 149),
+            read_as(4, "A4", "A5", "-2.475", -149),
+        ])
+    );
+    assert_eq!(doc["rounded_lags_total"], 3);
+    // Each lag counts on its predecessor's calendar: A2 and A3 work 08:00 to
+    // midnight every day, A4 08:00 to 17:00 on weekdays with lunch at 12:00.
+    let early_start = |code: &str| {
+        let activity = doc["projects"][0]["changes"]["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["code"] == code)
+            .unwrap();
+        let field = activity["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == "early_start")
+            .unwrap();
+        field["to"].as_str().unwrap().to_owned()
+    };
+    // A2 finishes 2026-01-13 17:00; 158 minutes later.
+    assert_eq!(early_start("A3"), "2026-01-13 19:38");
+    // A3 finishes 2026-01-14 11:38; 149 minutes later.
+    assert_eq!(early_start("A4"), "2026-01-14 14:07");
+    // A4 finishes 2026-01-15 14:07; 149 working minutes earlier.
+    assert_eq!(early_start("A5"), "2026-01-15 10:38");
+    let (_, human, _) = run(&["schedule", SUB_MINUTE_LAGS]);
+    assert!(
+        human.contains(&format!("warning: {}", read_as(2, "A2", "A3", "2.64", 158))),
+        "{human}"
+    );
+}
+
+/// TF-012 item 4: `check`, `query` and `export` warn on stderr about each
+/// lag read as the nearest minute, and leave their reports unchanged.
+#[test]
+fn check_query_and_export_warn_about_a_rounded_lag() {
+    let warnings = [
+        "warning: TASKPRED row 2: relationship 2 from A2 to A3: lag_hr_cnt is `2.64` hours, which isn't a whole number of minutes, so it's read as 158 minutes",
+        "warning: TASKPRED row 3: relationship 3 from A3 to A4: lag_hr_cnt is `2.475` hours, which isn't a whole number of minutes, so it's read as 149 minutes",
+        "warning: TASKPRED row 4: relationship 4 from A4 to A5: lag_hr_cnt is `-2.475` hours, which isn't a whole number of minutes, so it's read as -149 minutes",
+    ];
+    let warned = |what: &str, stderr: &str| {
+        for warning in warnings {
+            assert!(stderr.contains(warning), "{what}: {stderr}");
+        }
+    };
+    // check: the warning, and a JSON report that still parses.
+    let (code, stdout, stderr) = run(&["check", SUB_MINUTE_LAGS, "--json"]);
+    assert!(matches!(code, Some(0 | 3)), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("check", &stderr);
+    // query
+    let (code, stdout, stderr) = run(&["query", SUB_MINUTE_LAGS, "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    serde_json::from_str::<serde_json::Value>(&stdout).unwrap();
+    warned("query", &stderr);
+    // export: the file written uses the minutes the lag is read as.
+    let dir = tempfile::tempdir().unwrap();
+    let xml = dir.path().join("out.xml");
+    let (code, stdout, stderr) = run(&[
+        "export",
+        SUB_MINUTE_LAGS,
+        "--to",
+        "msproject",
+        "-o",
+        xml.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("Wrote"), "{stdout}");
+    warned("export", &stderr);
+    // A file with whole-minute lags gives no such warning.
+    let (_, _, stderr) = run(&["query", FIXTURE, "--json"]);
+    assert!(!stderr.contains("lag_hr_cnt"), "{stderr}");
+}
+
+/// TF-012 items 4 and 6: a file written from one with rounded lags keeps
+/// each lag as written, since no edit changed it.
+#[test]
+fn a_rounded_lag_keeps_its_spelling_in_a_written_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.xer");
+    let (code, stdout, _) = run(&[
+        "schedule",
+        SUB_MINUTE_LAGS,
+        "-o",
+        out.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let written = std::fs::read_to_string(&out).unwrap();
+    for lag in ["\tPR_FS\t2.64\t", "\tPR_FS\t2.475\t", "\tPR_FS\t-2.475\t"] {
+        assert!(written.contains(lag), "{lag:?} in {written}");
+    }
 }
 
 /// The refusal names each value however many other warnings the file has:
@@ -3971,6 +4088,91 @@ fn a_loop_is_named_by_its_activity_ids() {
     }
 }
 
+/// A calendar the engine refuses is named, with what to do about it: here a
+/// week with no working time and three working exceptions (TF-013 item 9,
+/// issue #305).
+#[test]
+fn a_refused_calendar_is_named() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[(
+            "CALENDAR",
+            "100",
+            "clndr_data",
+            "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))(0||Exceptions()((0||0(d|46034)((0||0(s|08:00|f|17:00)())))(0||1(d|46036)((0||0(s|08:00|f|17:00)())))(0||2(d|46038)((0||0(s|08:00|f|17:00)())))))))",
+        )],
+    );
+    let named =
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work";
+    let hint =
+        "give the calendar working time in its week; working exceptions alone don't make one";
+    let (code, stdout, _) = run(&["schedule", &file, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+    assert_eq!(doc["error"]["message"], named, "{stdout}");
+    assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    let (code, stdout, stderr) = run(&["explain", &file, "A2"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert_eq!(
+        stderr,
+        format!("error[schedule-refused]: {named}\n  hint: {hint}\n")
+    );
+}
+
+/// A calendar no activity, resource or lag uses is never compiled, so the
+/// engine doesn't refuse it and it isn't named: here calendar 900, a copy
+/// of calendar 100 with an empty week that nothing uses (#305).
+#[test]
+fn a_calendar_nothing_uses_is_not_named() {
+    const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
+    let directory = tempfile::tempdir().unwrap();
+    // Adds calendar 900, "Unused", with an empty week, to `file`. The
+    // fixture has no calendar 900.
+    let with_unused = |file: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines: Vec<&str> = text.split(ending).collect();
+        let start = lines.iter().position(|l| *l == "%T\tCALENDAR").unwrap();
+        let header: Vec<&str> = lines[start + 1].split('\t').collect();
+        let column = |name: &str| header.iter().position(|f| *f == name).unwrap();
+        let mut cells: Vec<String> = lines[start + 2].split('\t').map(str::to_owned).collect();
+        cells[column("clndr_id")] = "900".to_owned();
+        cells[column("clndr_name")] = "Unused".to_owned();
+        cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
+        let mut out: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+        out.insert(start + 2, cells.join("\t"));
+        std::fs::write(file, out.join(ending)).unwrap();
+    };
+    // Only the unused calendar is broken: the project calculates.
+    let fine = edited(directory.path(), "rel-fs-positive", &[]);
+    with_unused(&fine);
+    let (code, stdout, stderr) = run(&["schedule", &fine, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        !stdout.contains("Unused") && !stderr.contains("Unused"),
+        "{stdout}{stderr}"
+    );
+    // Calendar 100, which the activities use, is broken too: only it is
+    // named.
+    let broken = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[("CALENDAR", "100", "clndr_data", EMPTY_WEEK)],
+    );
+    with_unused(&broken);
+    let (code, stdout, _) = run(&["schedule", &broken, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        doc["error"]["message"],
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work",
+        "{stdout}"
+    );
+}
+
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
 /// project the file doesn't hold, `--project` when the file has others, and
 /// nothing more when it has none.
@@ -4100,7 +4302,21 @@ fn query_json_matches_the_published_schema() {
     );
 
     let row = &schema["properties"]["rows"]["items"]["properties"];
-    assert_eq!(keys(&doc["rows"][0]), keys(row));
+    // `all` leaves out drag_hours, which is calculated only when named (TF-046).
+    let mut every = keys(row);
+    every.retain(|key| key != "drag_hours");
+    assert_eq!(keys(&doc["rows"][0]), every);
+    // Drag is calculated, so it needs a file the engine can schedule: this
+    // one links to a project it doesn't hold, and is refused.
+    let (code, stdout, _) = run(&["query", FIXTURE, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("schedule-refused"), "{stdout}");
+    let (code, stdout, stderr) = run(&["query", FS_LINK, "--json", "--columns", "drag_hours"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let named: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    for drag in named["rows"].as_array().unwrap() {
+        assert!(drag["drag_hours"].is_number(), "{drag}");
+    }
     for row in doc["rows"].as_array().unwrap() {
         assert!(row["id"].is_u64());
         assert!(row["code"].is_string());
@@ -4422,7 +4638,7 @@ fn check_writes_a_page() {
     let (_, stdout, _) = run(&["check", USAGE, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let checks = doc["projects"][0]["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 21);
+    assert_eq!(checks.len(), 23);
     for check in checks {
         let name = check["name"].as_str().unwrap();
         let row = match check["outcome"].as_str().unwrap() {
@@ -4450,7 +4666,7 @@ fn check_json_lists_every_check() {
     let (_, stdout, _) = run(&["check", LINKED, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["schema"], "totalfloat.check/1");
-    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 21);
+    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 23);
 }
 
 #[test]
@@ -6990,4 +7206,29 @@ fn attribute_edit_set_resolves_relationship_subjects() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["subject"]["link_type"], "FS");
     assert_eq!(rows[0]["finish_hours"], 0.0);
+}
+
+/// A link changed through `PROJECT:CODE` ends in the middle of a batch is
+/// seen by the links added after it: the link of the new type is a
+/// duplicate, and one of the old type isn't.
+#[test]
+fn a_batch_sees_a_link_changed_through_qualified_ends() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("edits.json");
+    let batch = |last: &str| {
+        format!(
+            r#"[
+              {{"op": "add_activity", "code": "A9", "name": "New", "wbs": "rel-fs-positive", "duration": "1d"}},
+              {{"op": "change_link", "predecessor": "rel-fs-positive:A1", "successor": "rel-fs-positive:A2", "new_type": "SS"}},
+              {{"op": "add_link", "predecessor": "A1", "successor": "A2", "link_type": "{last}"}}
+            ]"#
+        )
+    };
+    std::fs::write(&path, batch("SS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("duplicate-link"), "{stderr}");
+    std::fs::write(&path, batch("FS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stderr}");
 }

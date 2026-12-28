@@ -126,7 +126,7 @@ The inspector's **Resources**, **Codes and fields** and **Notes** sections edit 
 
 - **Resources.** **Assign** adds a resource or a role, chosen in the list, by its ID or name, with units if you give them. Up to 100 of the file's resources and roles are suggested as you type. Each resource shows the roles it fills, and the box beside it holds its remaining units, with its budgeted units after it. To set the remaining units, type a number and press Enter. A resource on the activity more than once shows its units summed, with no box. Each role with no resource has its own row, with its units. The × beside a resource or such a role unassigns it, and **Keep** takes that back while it waits. A role a resource fills goes with the resource, so it has no ×.
 - **Codes and fields.** Each activity code type and user-defined field in the file has a box. Type a value and press Enter, or leave it empty to clear it; a code type's values are suggested as you type. A value of the wrong kind, such as text in a number field, is refused under its box, with what it takes.
-- **Notes.** Each note shows under its notebook topic. **Edit** changes its text and **Delete** removes it. An edited note is saved as plain text, a paragraph a line, so lists, links and other formatting in it are lost. **Add note** adds one under a topic you type, which must be a notebook topic the file has. An activity has one note per topic, so a topic that already has a note is refused here: edit that note instead.
+- **Notes.** Each note shows under its notebook topic. **Edit** changes its text and **Delete** removes it. An edited note is saved as plain text, a paragraph a line, so lists, links and other formatting in it are lost. **Add note** adds one under a topic you type, which must be a notebook topic the file has for activities. The topic box suggests those topics, less the ones the activity already has a note under. An activity has one note per topic, so a topic that already has a note is refused here: edit that note instead.
 
 ## Why a date is what it is
 
@@ -313,13 +313,15 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/query?code=Phase%3DDESIGN&columns=id,code:Phase` | `query`'s report (`totalfloat.query/1`, [schema](../schemas/query-1.schema.json)), with `query`'s filters and columns as parameters: lists such as `status` and `columns` with commas between their items (`\,` for a comma within one, such as a user field's label, and `\\` for a backslash), and `critical` and `constrained` as `true`. `any` is the groups of [`--any`](query.md#any-of-several-groups) as a JSON array of objects with text values, as a named filter keeps them: `any=[{"critical":"true"},{"float_max":"8"}]`, URL-encoded. Every match unless `limit` is given. A baseline file can't be given |
 | `POST /api/1/risk` | a schedule risk analysis of what's shown, as `risk --json` gives it (`totalfloat.risk-analysis/1`, [schema](../schemas/risk-analysis-1.schema.json)). The body takes `inputs` (`totalfloat.risk-inputs/1`, [schema](../schemas/risk-inputs-1.schema.json)), and `project`, `iterations` (1,000 by default, at most 10,000), `seed` and `target`. It changes nothing. One analysis runs at a time; another meanwhile is refused with `risk-busy` |
 | `GET /api/1/assignments?id=TASK_ID` | One activity's assignments, by its `task_id`: each one's resource and role by short name, and its budgeted and remaining units (`totalfloat.assignments/1`, [schema](../schemas/assignments-1.schema.json)). The inspector's Resources section reads it |
-| `GET /api/1/fields` | Every activity code type with all its values in sequence, and every activity user-defined field with its type (`totalfloat.fields/1`, [schema](../schemas/fields-1.schema.json)), however many there are; the summary's `inspect` lists at most 100 of each. The grid's filter builder and Group menu read it |
+| `GET /api/1/fields` | Every activity code type with all its values in sequence, every activity user-defined field with its type, and every notebook topic for notes on activities (`totalfloat.fields/1`, [schema](../schemas/fields-1.schema.json)), however many there are; the summary's `inspect` lists at most 100 code types and 100 fields. The grid's filter builder and Group menu and the inspector read it |
 | `GET /api/1/trend?milestone=M1,M2` | `trend`'s report on the branch shown, as `trend --json` gives it (`totalfloat.trend/1`, [schema](../schemas/trend-1.schema.json)), with `from`, `to` and `near_critical` as the command has them and `milestone` taking Activity IDs separated by commas. A plain file or a fixed point is one point |
 | `GET /api/1/usage?resource=CODE&by=week` | A resource's units per week or month against its limit (`totalfloat.usage/1`, [schema](../schemas/usage-1.schema.json)), as `query --usage` gives them; with `level`, over the leveled dates |
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
+It doesn't change what the server shows.
+Without `at`, the answers of `summary`, `rows`, `links`, `wbs`, `fields`, `explain`, `check`, `assignments`, `query` and `usage` carry an `x-totalfloat-view` header that numbers the view they came from, and each new view shown gets a new number.
+Send the number back to these reads as `?view=N` to read from that view only: once the server shows another, the read is refused with `view-moved` (409), and the reads start again from the summary. The app reads this way. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 
@@ -363,7 +365,7 @@ the token as `?session=TOKEN`. Each event's data is a `totalfloat.event/1` docum
 | `changeset` | a changeset was recorded: its log entry, and the branch it's on or proposed for |
 | `proposal` | a proposal was made (`new`) or accepted or rejected (`decided`), with the changeset |
 | `branch` | a branch was `created`, `moved` or `deleted`, with where it points now and before |
-| `view` | the schedule shown is now another point, already calculated: fetch what you show again |
+| `view` | the server shows a new view, already calculated, usually of another point: fetch what you show again unless you show that point |
 
 The schedule is calculated again only when the point served moved; a look at an unchanged store
 reads three small things and nothing more. A page that falls too far behind gets `resync`

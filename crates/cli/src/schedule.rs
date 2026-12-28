@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
+use totalfloat_calendar::{CalendarError, WorkCalendar};
 use totalfloat_engine::{
     ActivityResult, Calculated, DateField, DateProvenance, EngineError, ScheduleResult,
     schedule_open_together, schedule_reusing,
 };
 use totalfloat_model::{
-    Activity, ActivityId, ActivityStatus, ActivityType, DateTime, FloatPathMode, Leveling, Minutes,
-    ProjectId, RelationshipId, Schedule, StoredResults,
+    Activity, ActivityId, ActivityStatus, ActivityType, CalendarId, DateTime, FloatPathMode,
+    LagCalendar, Leveling, Minutes, ProjectId, RelationshipId, Schedule, StoredResults,
 };
 use totalfloat_xer::{RawXer, mapping::Diagnostics, patch_all};
 
@@ -66,7 +67,25 @@ pub struct Report {
     leveling: Option<&'static str>,
     /// `PROJECT` rows that couldn't be mapped, which nothing here calculated.
     skipped_projects: usize,
+    /// Relationships whose lag the file holds as a fraction of a minute, each
+    /// read as the nearest whole minute (TF-012 item 4): the first 20, one
+    /// line each with the row, the relationship, the lag as written and the
+    /// minutes used. Absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rounded_lags: Vec<String>,
+    /// Lags read as the nearest minute, listed or not. Absent when there are
+    /// none.
+    #[serde(skip_serializing_if = "is_zero")]
+    rounded_lags_total: usize,
     projects: Vec<ScheduledProject>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+const fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Report {
@@ -1079,6 +1098,16 @@ fn engine_refused(schedule: &Schedule, schedules: &[Schedule], error: EngineErro
             LOOP_HINT,
         );
     }
+    if let (Some(named), Some(hint)) = (
+        calendar_named(schedule, schedules, &error),
+        calendar_hint(&error),
+    ) {
+        return CliError::new(
+            "schedule-refused",
+            format!("project {project}: {named}"),
+            hint,
+        );
+    }
     let external = error.is_external_link();
     refused(project, error, (schedules.len(), external))
 }
@@ -1122,15 +1151,114 @@ pub fn engine_hint<'a>(error: &EngineError, otherwise: &'a str) -> &'a str {
     if matches!(error, EngineError::Cycle(_)) {
         LOOP_HINT
     } else {
-        otherwise
+        calendar_hint(error).unwrap_or(otherwise)
     }
 }
 
+/// What to do about a calendar the engine refused (TF-013 item 9).
+fn calendar_hint(error: &EngineError) -> Option<&'static str> {
+    match error {
+        EngineError::Calendar(CalendarError::EmptyWeek) => Some(
+            "give the calendar working time in its week; working exceptions alone don't make one",
+        ),
+        EngineError::Calendar(CalendarError::InvalidIntervals) => {
+            Some("correct the calendar's shifts, so each ends after it starts and none overlap")
+        }
+        _ => None,
+    }
+}
+
+/// The calendars the engine compiles for `schedule` that it refuses with
+/// `error`, by name, such as `calendar "Weekdays": the recurring workweek
+/// contains no work`. They're picked as the engine picks them: each
+/// activity's calendar, or for resource-dependent work its resources'; the
+/// project's when lag counts on it; and, when none of those is refused, the
+/// calendars of the activities in other `schedules` it links to, named with
+/// their project. `None` for any other refusal: the engine's error doesn't
+/// say which calendar.
+#[must_use]
+pub fn calendar_named(
+    schedule: &Schedule,
+    schedules: &[Schedule],
+    error: &EngineError,
+) -> Option<String> {
+    let EngineError::Calendar(wrong) = error else {
+        return None;
+    };
+    let broken = |s: &Schedule, id: CalendarId| {
+        s.calendars
+            .get(&id)
+            .filter(|c| WorkCalendar::new(c).err() == Some(*wrong))
+            .map(|c| c.name.clone())
+    };
+    let works_on = |s: &Schedule, a: &Activity| {
+        let mut on: BTreeSet<CalendarId> = BTreeSet::new();
+        if a.activity_type == ActivityType::ResourceDependent {
+            on.extend(
+                s.assignments
+                    .values()
+                    .filter(|x| x.activity == a.id)
+                    .filter_map(|x| s.resources.get(&x.resource?))
+                    .map(|r| r.calendar.unwrap_or(a.calendar)),
+            );
+        }
+        if on.is_empty() {
+            on.insert(a.calendar);
+        }
+        on
+    };
+    let mut own: BTreeSet<CalendarId> = schedule
+        .activities
+        .values()
+        .flat_map(|a| works_on(schedule, a))
+        .collect();
+    if schedule.project.options.lag_calendar == LagCalendar::ProjectDefault
+        && !schedule.relationships.is_empty()
+    {
+        own.extend(schedule.project.default_calendar);
+    }
+    let mut names: Vec<String> = own
+        .into_iter()
+        .filter_map(|id| broken(schedule, id))
+        .map(|name| format!("calendar \"{name}\""))
+        .collect();
+    if names.is_empty() {
+        for link in schedule.relationships.values() {
+            for end in [link.predecessor, link.successor] {
+                if schedule.activities.contains_key(&end) {
+                    continue;
+                }
+                let Some((other, a)) = schedules
+                    .iter()
+                    .find_map(|s| Some((s, s.activities.get(&end)?)))
+                else {
+                    continue;
+                };
+                for id in works_on(other, a) {
+                    if let Some(name) = broken(other, id) {
+                        let label = format!("{}: calendar \"{name}\"", other.project.short_name);
+                        if !names.contains(&label) {
+                            names.push(label);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if names.is_empty() {
+        return None;
+    }
+    Some(format!("{}: {wrong}", names.join(", ")))
+}
+
 /// The engine's `error` on `schedule`, in words: a loop by its activities'
-/// Activity IDs ([`loop_named`]), anything else as the engine says it.
+/// Activity IDs ([`loop_named`]), a calendar by its name
+/// ([`calendar_named`]), anything else as the engine says it.
 #[must_use]
 pub fn engine_words(schedule: &Schedule, schedules: &[Schedule], error: &EngineError) -> String {
-    loop_named(schedule, schedules, error).unwrap_or_else(|| error.to_string())
+    loop_named(schedule, schedules, error)
+        .or_else(|| calendar_named(schedule, schedules, error))
+        .unwrap_or_else(|| error.to_string())
 }
 
 fn differences(lines: &mut Vec<String>, changes: &Changes) {
@@ -1200,6 +1328,15 @@ fn human(report: &Report) -> String {
         if let (Some(leveling), Some(leveled)) = (report.leveling, leveled) {
             leveled::human(&mut lines, leveling, leveled);
         }
+    }
+    for lag in &report.rounded_lags {
+        lines.push(format!("warning: {lag}"));
+    }
+    if report.rounded_lags_total > report.rounded_lags.len() {
+        lines.push(format!(
+            "warning: and {} more lags read as the nearest minute",
+            report.rounded_lags_total - report.rounded_lags.len()
+        ));
     }
     if report.skipped_projects > 0 {
         lines.push(format!(
@@ -1299,6 +1436,8 @@ pub fn logged(
             ScheduledProject { report, leveled }
         })
         .collect();
+    let (rounded_lags, rounded_lags_total) =
+        crate::loaded::rounded_lags(&loaded.raw, &loaded.diagnostics);
     let report = Report {
         schema: "totalfloat.schedule/1",
         file: file.to_owned(),
@@ -1306,6 +1445,8 @@ pub fn logged(
         ignore_external,
         leveling: leveled::name(overrides.leveling),
         skipped_projects: run.skipped,
+        rounded_lags,
+        rounded_lags_total,
         projects,
     };
     Ok((report, scheduled, text))
@@ -1362,6 +1503,42 @@ pub fn fresh_reusing(
         projects: run.reports,
         schedules: run.edited,
         raw,
+        driving: run.driving,
+        critical: run.critical,
+        longest: run.longest,
+        kept: run.kept,
+    })
+}
+
+/// [`fresh_reusing`] for schedules that stand for the file mapped, as
+/// [`unwritten_from`] takes them: a recorded edit's edited schedules. The
+/// edits and the results go into the file in one patch. `base` is what the
+/// file maps to, and `edited` the edited schedules, from which a project the
+/// calculation doesn't reach is written as it is.
+///
+/// # Errors
+///
+/// As [`fresh`].
+pub fn fresh_from(
+    file: Parts<'_>,
+    (base, edited): (&[Schedule], &[Schedule]),
+    reach: (Option<u64>, Option<DateTime>),
+    previous: Option<&Kept>,
+) -> Result<Fresh, CliError> {
+    let mut run = calculate_with(file, reach, &Overrides::default(), previous)?;
+    let calculated = run.edited.len();
+    let unreached: Vec<Schedule> = edited
+        .iter()
+        .filter(|s| !run.edited.iter().any(|c| c.project.id == s.project.id))
+        .cloned()
+        .collect();
+    run.edited.extend(unreached);
+    let raw = patch_all(file.0, base, &run.edited);
+    run.edited.truncate(calculated);
+    Ok(Fresh {
+        projects: run.reports,
+        schedules: run.edited,
+        raw: raw.map_err(|(id, e)| refused(id.0, e, (base.len(), false)))?,
         driving: run.driving,
         critical: run.critical,
         longest: run.longest,
