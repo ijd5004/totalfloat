@@ -37,6 +37,10 @@ const PERCENT: [i64; 4] = [19, 20, 51, 52];
 /// A calendar for elapsed work, which runs every hour of every day.
 const ELAPSED_CALENDAR: u64 = 2_000_000_000;
 
+fn shared(what: &'static str, uid: i64) -> ImportError {
+    ImportError::SharedUid { what, uid }
+}
+
 fn bad(what: &'static str, value: &str) -> ImportError {
     ImportError::BadValue {
         what,
@@ -305,6 +309,9 @@ fn calendars(
             let uid = calendar
                 .whole("UID", "a calendar's UID")?
                 .ok_or_else(|| bad("a calendar's UID", ""))?;
+            if locals.contains_key(&uid) {
+                return Err(shared("two calendars", uid));
+            }
             locals.insert(uid, read_calendar(calendar, notes)?);
         }
     }
@@ -592,6 +599,7 @@ fn tasks(
     let Some(list) = root.child("Tasks") else {
         return Ok(table);
     };
+    let mut seen = BTreeSet::new();
     for task in list.all("Task") {
         let uid = task
             .whole("UID", "a task's UID")?
@@ -599,6 +607,10 @@ fn tasks(
         // Project's own summary row isn't a task.
         if uid == 0 || task.yes_no("IsNull", "a task's IsNull")? {
             continue;
+        }
+        // Links name tasks by UID, so two with one UID can't be told apart.
+        if !seen.insert(uid) {
+            return Err(shared("two tasks", uid));
         }
         let name = one_line(task.text_of("Name").unwrap_or("Unnamed task"));
         if !task.yes_no_or("Active", "a task's Active", true)? {
@@ -957,11 +969,18 @@ fn resources(
         .or(schedule.project.data_date)
         .and_then(|d| d.date().at(m::TimeOfDay::MIDNIGHT));
     let mut next_rate = 1;
+    let mut seen = BTreeSet::new();
     if let Some(list) = root.child("Resources") {
         for resource in list.all("Resource") {
             // Read here so an unreadable one is refused; `read_resource` and
-            // `limits_of` read them again.
-            resource.whole("UID", "a resource's UID")?;
+            // `limits_of` read them again. Assignments name resources by UID,
+            // so two with one UID can't be told apart.
+            if let Some(uid) = resource.whole("UID", "a resource's UID")?
+                && uid > 0
+                && !seen.insert(uid)
+            {
+                return Err(shared("two resources", uid));
+            }
             resource.whole("Type", "a resource's Type")?;
             resource.whole("CalendarUID", "a resource's CalendarUID")?;
             if resource.number("UID").is_some_and(|uid| uid > 0)
@@ -1354,6 +1373,53 @@ mod tests {
         let imported = read(&text).unwrap();
         assert!(imported.schedule.assignments.is_empty());
         assert_eq!(note(&imported, "summary-assignment").examples, ["Phase"]);
+    }
+
+    #[test]
+    fn two_tasks_resources_or_calendars_with_one_uid_are_refused() {
+        let shared = |text: &str| match read(text) {
+            Err(ImportError::SharedUid { what, uid }) => (what, uid),
+            other => panic!("{other:?}"),
+        };
+        let tasks = plan(
+            "<Task><UID>1</UID><Name>A</Name><Duration>PT8H0M0S</Duration></Task>\
+             <Task><UID>1</UID><Name>B</Name><Duration>PT16H0M0S</Duration></Task>",
+        );
+        assert_eq!(shared(&tasks), ("two tasks", 1));
+        assert_eq!(
+            read(&tasks).unwrap_err().to_string(),
+            "two tasks share UID 1"
+        );
+        // An inactive task still has its UID, which links can name.
+        let inactive = plan(
+            "<Task><UID>1</UID><Name>A</Name></Task>\
+             <Task><UID>1</UID><Name>B</Name><Active>0</Active></Task>",
+        );
+        assert_eq!(shared(&inactive), ("two tasks", 1));
+        let resources = plan("<Task><UID>1</UID><Name>A</Name></Task>").replace(
+            "</Project>",
+            "<Resources><Resource><UID>4</UID><Name>Crane</Name></Resource>\
+             <Resource><UID>4</UID><Name>Hoist</Name></Resource></Resources></Project>",
+        );
+        assert_eq!(shared(&resources), ("two resources", 4));
+        let calendars = plan("<Task><UID>1</UID><Name>A</Name></Task>").replace(
+            "</Calendar></Calendars>",
+            "</Calendar><Calendar><UID>1</UID><Name>Night</Name></Calendar></Calendars>",
+        );
+        assert_eq!(shared(&calendars), ("two calendars", 1));
+        // Distinct UIDs, UID 0 rows, a null task with a UID another task
+        // has, and the unassigned resource's UID 0 read as before.
+        let fine = plan(
+            "<Task><UID>0</UID><Name>T</Name></Task><Task><UID>0</UID><Name>U</Name></Task>\
+             <Task><UID>1</UID><IsNull>1</IsNull></Task>\
+             <Task><UID>1</UID><Name>A</Name></Task><Task><UID>2</UID><Name>B</Name></Task>",
+        )
+        .replace(
+            "</Project>",
+            "<Resources><Resource><UID>0</UID></Resource><Resource><UID>0</UID></Resource>\
+             <Resource><UID>1</UID><Name>Crane</Name></Resource></Resources></Project>",
+        );
+        assert_eq!(read(&fine).unwrap().schedule.activities.len(), 2);
     }
 
     #[test]

@@ -1872,7 +1872,11 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
     let earning = names.iter().any(|n| earned::COLUMNS.contains(&n.as_str()));
     let baseline = baseline(query, (schedules, &selected), earning)?;
     let drags = if names.iter().any(|n| n == "drag_hours") {
-        drags(schedules, &found, loaded)?
+        // Only the projects of the page's rows: a project with no row shown
+        // needs no drag, and its refusal would fail the page for nothing.
+        let start = query.offset.min(found.len());
+        let end = start.saturating_add(query.limit).min(found.len());
+        drags(schedules, &found[start..end], loaded)?
     } else {
         Drags::new()
     };
@@ -1902,7 +1906,8 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
 type Drags = BTreeMap<(ProjectId, ActivityId), Option<Minutes>>;
 
 /// The drag of every activity in the projects `found` comes from
-/// (docs/rules/TF-046-critical-path-drag.md).
+/// (docs/rules/TF-046-critical-path-drag.md). `report` passes the page's
+/// rows alone.
 fn drags(all: &[Schedule], found: &[Found<'_>], loaded: &Loaded) -> Result<Drags, CliError> {
     let mut projects: BTreeMap<ProjectId, &Schedule> = BTreeMap::new();
     for f in found {

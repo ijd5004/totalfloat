@@ -342,6 +342,20 @@ fn review_fixes_on_inputs() {
         stderr.contains("A2: an estimate field is empty"),
         "{stderr}"
     );
+    // A1 has values in both fields, so the missing field is the problem (#315).
+    assert!(
+        !stderr.contains("no activity has values in the named fields"),
+        "{stderr}"
+    );
+    // A missing minimum or maximum field is the problem too.
+    let (_i, path) = inputs(r#"{"udfs": {"min": "Optimistic", "max": "Nope"}}"#);
+    let (code, _, stderr) = risk(&[later.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("udf Nope"), "{stderr}");
+    assert!(
+        !stderr.contains("no activity has values in the named fields"),
+        "{stderr}"
+    );
     // Fields that exist but hold nothing say so.
     let (_i, path) = inputs(r#"{"udfs": {"min": "Likely", "max": "Likely"}}"#);
     let (code, _, stderr) = risk(&[file, "--inputs", &path]);
@@ -480,4 +494,50 @@ fn risk_events_are_ranked() {
         "{stderr}"
     );
     assert!(!stderr.contains("A1: correlated"), "{stderr}");
+}
+
+/// With problems in the inputs and a calendar the engine refuses, the list
+/// names the calendar and says what to fix, as `schedule` does (#316).
+#[test]
+fn a_refused_calendar_in_the_list_says_what_to_fix() {
+    const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
+    let dir = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(FIXTURE).unwrap();
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut table = "";
+    let mut header: Vec<String> = Vec::new();
+    let lines: Vec<String> = text
+        .split(ending)
+        .map(|line| {
+            let cells: Vec<&str> = line.split('\t').collect();
+            match cells[0] {
+                "%T" => table = cells[1],
+                "%F" => header = cells.iter().map(|c| (*c).to_owned()).collect(),
+                "%R" if table == "CALENDAR" => {
+                    let column = |name: &str| header.iter().position(|f| f == name).unwrap();
+                    if cells[column("clndr_id")] == "100" {
+                        let mut cells: Vec<String> =
+                            cells.iter().map(|c| (*c).to_owned()).collect();
+                        cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
+                        return cells.join("\t");
+                    }
+                }
+                _ => {}
+            }
+            line.to_owned()
+        })
+        .collect();
+    let file = dir.path().join("broken.xer");
+    std::fs::write(&file, lines.join(ending)).unwrap();
+    let (_i, path) = inputs(r#"{"estimates": {"NOPE": {"min": "4h", "max": "16h"}}}"#);
+    let (code, _, stderr) = risk(&[file.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("NOPE: no such activity"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "the schedule doesn't calculate: calendar \"Synthetic weekdays\": the recurring \
+             workweek contains no work; give the calendar working time in its week"
+        ),
+        "{stderr}"
+    );
 }
