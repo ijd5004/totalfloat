@@ -321,14 +321,15 @@ fn resolve(schedule: &Schedule, file: &InputsFile) -> (Inputs, Vec<String>) {
         }),
         ..Inputs::default()
     };
-    if let Some(udfs) = &file.udfs {
+    // Whether every field `udfs` names is in the file.
+    let fields_found = file.udfs.as_ref().map(|udfs| {
         udf_estimates(
             schedule,
             (udfs, &file.estimates),
             &mut inputs,
             &mut problems,
-        );
-    }
+        )
+    });
     for (code, e) in &file.estimates {
         let Some(a) = by_code.get(code.as_str()) else {
             problems.push(format!("{code}: no such activity"));
@@ -381,15 +382,16 @@ fn resolve(schedule: &Schedule, file: &InputsFile) -> (Inputs, Vec<String>) {
     }
     inputs.risks = risk_events(schedule, &by_code, &file.risks, &mut problems);
     if inputs.estimates.is_empty() && inputs.default.is_none() && inputs.risks.is_empty() {
-        if file.udfs.is_some() {
-            problems.push(
+        match fields_found {
+            Some(true) => problems.push(
                 "nothing to sample: no activity has values in the named fields; give estimates, a default range or risks"
                     .to_owned(),
-            );
-        } else {
-            problems.push(
+            ),
+            // A field that isn't there is already a problem.
+            Some(false) => {}
+            None => problems.push(
                 "nothing to sample: give estimates, udfs, a default range or risks".to_owned(),
-            );
+            ),
         }
     }
     (inputs, problems)
@@ -486,13 +488,13 @@ fn risk_events(
 /// Estimates from activity number fields, in days of each activity's calendar.
 /// An activity with neither field set has none; with one but not the other,
 /// it's a problem. An activity with an estimate in the file takes that one,
-/// so its fields aren't read.
+/// so its fields aren't read. Whether every field named is in the file.
 fn udf_estimates(
     schedule: &Schedule,
     (udfs, given): (&UdfsIn, &BTreeMap<String, EstimateIn>),
     inputs: &mut Inputs,
     problems: &mut Vec<String>,
-) {
+) -> bool {
     let field = |name: &str, problems: &mut Vec<String>| match totalfloat_edit::udf_named(
         schedule,
         name,
@@ -507,10 +509,10 @@ fn udf_estimates(
     let min = field(&udfs.min, problems);
     let max = field(&udfs.max, problems);
     let likely = udfs.likely.as_deref().map(|name| field(name, problems));
-    let (Some(min), Some(max)) = (min, max) else {
-        return;
-    };
     let unresolved = matches!(likely, Some(None));
+    let (Some(min), Some(max)) = (min, max) else {
+        return false;
+    };
     for a in schedule
         .activities
         .values()
@@ -557,6 +559,7 @@ fn udf_estimates(
             _ => problems.push(format!("{}: an estimate field is empty", a.code)),
         }
     }
+    !unresolved
 }
 
 fn text(date: DateTime) -> String {
@@ -593,10 +596,15 @@ pub fn report(
                     })
                     .map(|p| invalid_words(schedule, p)),
             ),
-            Err(RiskError::Deterministic(inner)) => problems.push(format!(
-                "the schedule doesn't calculate: {}",
-                crate::schedule::engine_words(schedule, &loaded.schedules, &inner)
-            )),
+            Err(RiskError::Deterministic(inner)) => {
+                let words = crate::schedule::engine_words(schedule, &loaded.schedules, &inner);
+                // With what to do, for a loop or a calendar, as the problems
+                // above say it.
+                problems.push(match crate::schedule::engine_hint(&inner, "") {
+                    "" => format!("the schedule doesn't calculate: {words}"),
+                    hint => format!("the schedule doesn't calculate: {words}; {hint}"),
+                });
+            }
             _ => {}
         }
         return Err(refused_inputs(&problems));
