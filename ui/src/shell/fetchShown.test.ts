@@ -54,6 +54,7 @@ describe("fetchShown", () => {
     const { api, asked } = server(["7"]);
     const shown = await fetchShown(api);
     expect(shown).not.toBeInstanceOf(ApiError);
+    expect(shown instanceof ApiError ? null : shown.unpinned).toBe(false);
     expect(asked[0]).toBe("/api/1/summary");
     expect(asked.slice(1).sort()).toEqual(["/api/1/fields?view=7", "/api/1/links?view=7", "/api/1/rows?view=7", "/api/1/wbs?view=7"]);
   });
@@ -100,5 +101,7 @@ describe("fetchShown", () => {
     expect(shown).not.toBeInstanceOf(ApiError);
     expect(summaries()).toBe(4);
     expect(asked.slice(-4).sort()).toEqual(["/api/1/fields", "/api/1/links", "/api/1/rows", "/api/1/wbs"]);
+    // It says so, so the live feed's notices aren't skipped for it (#317).
+    expect(shown instanceof ApiError ? null : shown.unpinned).toBe(true);
   });
 });

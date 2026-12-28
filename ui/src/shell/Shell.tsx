@@ -66,6 +66,11 @@ interface Shown {
   fields: Fields | null;
   /** Why the leveling asked for was refused, when it was: the rows are then the plain ones. */
   levelRefused?: ApiError | null;
+  /**
+   * Read without naming the summary's view, after the view moved under
+   * every try: the rest can be of a later view than the summary.
+   */
+  unpinned?: boolean;
 }
 
 const NOTHING: Shown = { summary: null, rows: null, links: null, order: null, names: null, refs: null, fields: null };
@@ -174,7 +179,8 @@ export async function fetchShown(api: Api, level: Leveling = "off"): Promise<Sho
  * Everything the shell shows, all from the one view the summary came from:
  * the live feed's notice of its point is then skipped (`follow.ts`). Unless
  * `pinned` is false, each read names that view, and is refused with
- * `view-moved` if the server shows another by then.
+ * `view-moved` if the server shows another by then. Read unpinned, it says
+ * so, and no notice is skipped for it.
  */
 async function fetchView(api: Api, level: Leveling, pinned: boolean): Promise<Shown> {
   const { summary, view } = await api.summaryShown();
@@ -190,7 +196,17 @@ async function fetchView(api: Api, level: Leveling, pinned: boolean): Promise<Sh
   // Without them the grid still shows, with no filtering or grouping by codes and fields.
   const fields = optional(api.fields(of));
   const [{ rows, refused }, links, tree, found] = await Promise.all([rowsLeveled(api, level, of), api.links(of), wbs, fields]);
-  return { summary, rows, links, order: orderOf(tree), names: namesOf(tree), refs: refsOf(tree), fields: found, levelRefused: refused };
+  return {
+    summary,
+    rows,
+    links,
+    order: orderOf(tree),
+    names: namesOf(tree),
+    refs: refsOf(tree),
+    fields: found,
+    levelRefused: refused,
+    unpinned: view !== null && !pinned,
+  };
 }
 
 /** The WBS's order, or null for code order if the tree is missing or malformed. */
@@ -585,7 +601,8 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       const failed = result instanceof ApiError;
       const summary = failed ? null : result.summary;
       // A notice skipped for this load that it didn't show is loaded now.
-      if (following.current.finished(!failed, summary?.branch ?? null, summary?.head ?? null)) return load();
+      const pinned = failed || !result.unpinned;
+      if (following.current.finished(!failed, summary?.branch ?? null, summary?.head ?? null, pinned)) return load();
       if (result instanceof ApiError) {
         setFailed(result);
         return null;
@@ -618,14 +635,15 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
   /** Loads, and resolves with what ends up shown. */
   const loadShown = useCallback((point: string | null = null) => settled(load(point)), [load, settled]);
   /**
-   * Shows the server's view after a change, whose answer named its `head`:
-   * a load still out for that point, as the live feed's can be, is waited
-   * for, and none is started for it again.
+   * Shows the server's view after a change, whose answer named its `head`
+   * and maybe the `branch` it recorded on: a load still out for that point,
+   * as the live feed's can be, is waited for, and one that finished showing
+   * it is taken, so none is started for it again.
    */
   const loadAfter = useCallback(
-    (head?: string | null): Promise<Shown | null> => {
-      const { point, waits } = following.current.after(head);
-      return waits ? settled(inflight.current) : loadShown(point);
+    (head?: string | null, branch?: string | null): Promise<Shown | null> => {
+      const { point, waits, shown } = following.current.after(head, branch ?? null);
+      return waits || shown ? settled(inflight.current) : loadShown(point);
     },
     [loadShown, settled],
   );
@@ -814,7 +832,10 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
     setPathRows(shown.rows);
     if (path) setPath(null);
   }
-  useEffect(() => editing.reloadWith((head) => loadAfter(head).then((loaded) => loaded && editable(loaded))), [editing, loadAfter]);
+  useEffect(
+    () => editing.reloadWith((head, branch) => loadAfter(head, branch).then((loaded) => loaded && editable(loaded))),
+    [editing, loadAfter],
+  );
   useEffect(() => editing.show(editable(shown)), [editing, shown]);
   const edit = useSyncExternalStore(editing.subscribe, editing.state);
   // The first edit waiting opens the Changes panel when the right column is
