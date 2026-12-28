@@ -154,6 +154,56 @@ fn the_latest_incomplete_observation_supersedes_an_older_reading() {
 }
 
 #[test]
+fn a_superseded_snapshot_has_no_say_in_the_milestone_warning() {
+    // History: a commit holds M1 as a milestone, then a newer commit at the
+    // same data date deletes it. The report keeps only the newer one.
+    let codes = ["M1".to_owned()];
+    let sample = |with_m1: bool| {
+        let mut project = Project::new(ProjectId(1), "Plant");
+        project.data_date = Some("2026-02-01 08:00".parse().unwrap());
+        project.stored.scheduled_finish = Some("2026-04-01 17:00".parse().unwrap());
+        let mut schedule = Schedule::new(project.clone());
+        if with_m1 {
+            let mut m1 = totalfloat_model::Activity::new(
+                totalfloat_model::ActivityId(1),
+                ProjectId(1),
+                totalfloat_model::WbsId(1),
+                totalfloat_model::CalendarId(1),
+                "M1",
+                "Handover",
+            );
+            m1.activity_type = ActivityType::FinishMilestone;
+            schedule.activities.insert(m1.id, m1);
+        }
+        Sample {
+            project,
+            reading: Some(Reading::new(
+                "commit",
+                None,
+                &schedule,
+                Options {
+                    milestones: &codes,
+                    near_critical: None,
+                },
+            )),
+        }
+    };
+    let mut series = Series::default();
+    for with_m1 in [true, false] {
+        series.push(Snapshot {
+            samples: vec![sample(with_m1)],
+            ..Snapshot::default()
+        });
+    }
+    let report = series.finish(true);
+    assert_eq!(report.projects[0].points.len(), 1);
+    assert_eq!(
+        report.warnings,
+        ["Milestone M1: no point has an activity M1"]
+    );
+}
+
+#[test]
 fn the_published_schema_matches_the_report() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/schemas");
     let path = root.join("trend-1.schema.json");

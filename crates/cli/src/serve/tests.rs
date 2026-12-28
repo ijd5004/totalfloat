@@ -109,6 +109,31 @@ fn published() -> Vec<(&'static str, String)> {
             "assignments-1",
             generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
+        (
+            "inspect-1",
+            generated::<crate::inspect::Report>("totalfloat.inspect/1"),
+        ),
+        (
+            "calendar-1",
+            generated::<crate::calendar::Report>("totalfloat.calendar/1"),
+        ),
+        (
+            "export-1",
+            generated::<crate::import::Exported>("totalfloat.export/1"),
+        ),
+        (
+            "import-1",
+            generated::<crate::import::Report>("totalfloat.import/1"),
+        ),
+        ("new-1", generated::<crate::new::Report>("totalfloat.new/1")),
+        (
+            "roundtrip-1",
+            generated::<crate::roundtrip::Report>("totalfloat.roundtrip/1"),
+        ),
+        (
+            "anonymize-1",
+            generated::<crate::anonymize::Report>("totalfloat.anonymize/1"),
+        ),
     ]
 }
 
@@ -405,6 +430,27 @@ fn many_fields(directory: &Path) -> PathBuf {
     raw.write(&mut bytes).unwrap();
     std::fs::write(&file, bytes).unwrap();
     file
+}
+
+/// `GET /api/1/fields` lists the notebook topics a note on an activity can
+/// go under, in sequence, each name once, and leaves out those for other
+/// things.
+#[tokio::test]
+async fn fields_lists_the_activity_notebook_topics() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(root().join("fixtures/xer/notebooks.xer")).unwrap();
+    let scope = "%R\t3\t2\tN\tY\tY\tN\tScope\r\n";
+    assert!(text.contains(scope));
+    // A topic first in sequence, and a name another topic has in other case.
+    let more = "%R\t4\t-1\tN\tN\tN\tY\tAccess\r\n%R\t5\t9\tN\tN\tN\tY\tRISKS\r\n";
+    let file = directory.path().join("topics.xer");
+    std::fs::write(&file, text.replace(scope, &format!("{scope}{more}"))).unwrap();
+    let (status, fields) = against_mcp::call(&file, "GET", "/api/1/fields", None).await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{fields}");
+    assert_eq!(
+        fields["notebook_topics"],
+        serde_json::json!(["Access", "Basis of schedule", "Risks"])
+    );
 }
 
 /// `GET /api/1/assignments` gives each of an activity's assignments, with
@@ -812,6 +858,60 @@ mod against_mcp {
         let (status, refused) = call_app(&app, "POST", "/api/1/edit", Some(edit)).await;
         assert!(!status.is_success(), "{refused}");
         assert_eq!(refused["error"]["code"], "read-only");
+    }
+
+    /// Each read of what's shown names its view's number, and a read that
+    /// asks for a view no longer shown is refused, so a page's reads all come
+    /// from one view. A read of another point has no number.
+    #[tokio::test]
+    async fn reads_of_what_s_shown_come_from_the_view_they_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let app = Arc::new(App::new(store.clone(), View::open(&store).unwrap()));
+        let read = |path: String| {
+            let app = Arc::clone(&app);
+            async move {
+                let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+                let response = api(app).oneshot(request).await.unwrap();
+                let number = response
+                    .headers()
+                    .get(crate::serve::VIEW_HEADER)
+                    .map(|v| v.to_str().unwrap().to_owned());
+                let status = response.status();
+                let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (
+                    status,
+                    number,
+                    serde_json::from_slice::<Value>(&bytes).unwrap(),
+                )
+            }
+        };
+        let (status, first, summary) = read("/api/1/summary".to_owned()).await;
+        assert!(status.is_success(), "{summary}");
+        let first = first.unwrap();
+        let (status, number, rows) = read(format!("/api/1/rows?view={first}")).await;
+        assert!(status.is_success(), "{rows}");
+        assert_eq!(number.as_deref(), Some(first.as_str()));
+        let edit = json!({
+            "edits": [{"op": "set_duration", "activity": "A2", "original": "16h"}],
+            "head": summary["head"],
+            "message": "Longer",
+        });
+        let (status, answer) = call_app(&app, "POST", "/api/1/edit", Some(edit)).await;
+        assert!(status.is_success(), "{answer}");
+        let (status, number, refused) = read(format!("/api/1/rows?view={first}")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["error"]["code"], "view-moved");
+        assert_eq!(number, None);
+        let (_, now, _) = read("/api/1/summary".to_owned()).await;
+        let now = now.unwrap();
+        assert_ne!(now, first);
+        let (status, _, links) = read(format!("/api/1/links?view={now}")).await;
+        assert!(status.is_success(), "{links}");
+        let head = summary["head"].as_str().unwrap();
+        let (status, number, old) = read(format!("/api/1/summary?at={head}&view={first}")).await;
+        assert!(status.is_success(), "{old}");
+        assert_eq!(number, None);
     }
 
     #[tokio::test]
@@ -1281,6 +1381,12 @@ mod against_mcp {
                 "udf:Synthetic task number": 1.25
             }])
         );
+        // One activity by its task_id, in the second project.
+        let (status, one) = call(&file, "GET", "/api/1/query?id=201&columns=id", None).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert_eq!(one["rows"], json!([{"id": 201}]), "{one}");
+        let (_, none) = call(&file, "GET", "/api/1/query?id=999&columns=id", None).await;
+        assert_eq!(none["total"], 0, "{none}");
         let (_, paged) = call(
             &file,
             "GET",
@@ -1292,6 +1398,7 @@ mod against_mcp {
         for (path, code) in [
             ("/api/1/query?baseline=other.xer", "unknown-argument"),
             ("/api/1/query?critical=yes", "bad-query"),
+            ("/api/1/query?id=A1", "bad-query"),
             ("/api/1/query?status=late", "bad-query"),
             ("/api/1/query?columns=code:Phase", "no-such-code-type"),
             ("/api/1/query?code=Phase%3DX", "no-such-code"),
@@ -1614,6 +1721,32 @@ mod feed {
             Vec::<serde_json::Value>::new()
         );
         assert!(Arc::ptr_eq(&now, &app.current()));
+    }
+
+    /// The server showing another view and coming back between two looks is
+    /// announced, though the point is the one last announced: a page may
+    /// have loaded the view in between.
+    #[test]
+    fn a_view_shown_again_at_the_same_point_is_announced() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let app = App::new(store.clone(), View::open(&store).unwrap());
+        let events = Events::default();
+        let mut feed = Feed::new(&app).unwrap().unwrap();
+        assert_eq!(
+            tick(&mut feed, &app, &events),
+            Vec::<serde_json::Value>::new()
+        );
+        let (_, head) = app.current().point().unwrap();
+        app.show(View::open(&store).unwrap());
+        app.show(View::open(&store).unwrap());
+        let sent = tick(&mut feed, &app, &events);
+        assert_eq!(kinds(&sent), ["view"], "{sent:?}");
+        assert_eq!(sent[0]["head"], head.as_str());
+        assert_eq!(
+            tick(&mut feed, &app, &events),
+            Vec::<serde_json::Value>::new()
+        );
     }
 
     #[test]

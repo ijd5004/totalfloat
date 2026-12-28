@@ -423,6 +423,10 @@ pub struct Fields {
     activity_codes: Vec<FieldCodes>,
     /// The activity user-defined fields, by label.
     activity_udfs: Vec<Udf>,
+    /// The notebook topics a note on an activity can go under, by name, in
+    /// their sequence, each name once. XER: `MEMOTYPE.memo_type` of the rows
+    /// with `task_flag` set.
+    notebook_topics: Vec<String>,
 }
 
 /// An activity code type and every value it has.
@@ -447,7 +451,26 @@ pub fn fields(schedules: &[m::Schedule]) -> Fields {
             })
             .collect(),
         activity_udfs: activity_udfs(schedules),
+        notebook_topics: activity_topics(schedules),
     }
+}
+
+/// The names of the notebook topics for activities, in sequence. Topics
+/// belong to the whole database, so a name every project holds is listed
+/// once, as is a name two topics share, in any case.
+fn activity_topics(schedules: &[m::Schedule]) -> Vec<String> {
+    let mut topics: Vec<_> = schedules
+        .iter()
+        .flat_map(|s| s.notebook_topics.values())
+        .filter(|t| t.for_activities)
+        .collect();
+    topics.sort_by_key(|t| (t.sequence, t.id));
+    let mut seen = std::collections::BTreeSet::new();
+    topics
+        .into_iter()
+        .filter(|t| seen.insert(t.name.to_lowercase()))
+        .map(|t| t.name.clone())
+        .collect()
 }
 
 /// Project code types, which every project holds, with their values.

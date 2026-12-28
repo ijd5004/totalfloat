@@ -13,6 +13,7 @@
 
 mod commands;
 mod expenses;
+mod lookups;
 mod names;
 mod notes;
 mod obs;
@@ -40,6 +41,7 @@ use totalfloat_model::{
 
 pub use commands::{COMMAND_SCHEMA, COMMAND_SCHEMAS_READ, CommandOptions, Commands};
 pub use expenses::{category_named, cost_account_named, cost_account_path, item_key, rest_of};
+pub use lookups::Lookups;
 pub use names::{Name, holds, suggest};
 pub use obs::obs_named;
 pub use project_codes::DEFAULT_PROJECT_CODE_LENGTH;
@@ -872,6 +874,25 @@ pub enum ConstraintKind {
     MandatoryFinish,
 }
 
+impl ConstraintKind {
+    /// The kind as edits, the CLI and the text format spell it, such as
+    /// `mandatory-start`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::StartOn => "start-on",
+            Self::StartOnOrAfter => "start-on-or-after",
+            Self::StartOnOrBefore => "start-on-or-before",
+            Self::FinishOn => "finish-on",
+            Self::FinishOnOrAfter => "finish-on-or-after",
+            Self::FinishOnOrBefore => "finish-on-or-before",
+            Self::AsLateAsPossible => "as-late-as-possible",
+            Self::MandatoryStart => "mandatory-start",
+            Self::MandatoryFinish => "mandatory-finish",
+        }
+    }
+}
+
 impl From<ConstraintType> for ConstraintKind {
     fn from(kind: ConstraintType) -> Self {
         match kind {
@@ -1445,13 +1466,33 @@ fn set_constraint(
             "constrain the work still to come",
         );
     }
+    // The hint gives the one reason that applies (TF-016 item 7) and what
+    // to do, for the edit at hand: a secondary, or a primary over one.
+    let has_secondary = a.secondary_constraint.is_some();
     let clash = |primary: ConstraintType, second: ConstraintType| {
+        let (primary, second) = (ConstraintKind::from(primary), ConstraintKind::from(second));
+        let hint = if secondary && !ConstraintType::from(second).can_be_secondary() {
+            let then = if has_secondary {
+                "clear the secondary, then set it as the primary"
+            } else {
+                "set it as the primary instead"
+            };
+            format!("{} can't be a secondary constraint; {then}", second.name())
+        } else if secondary {
+            format!(
+                "{} can't take a secondary constraint; change the primary first",
+                primary.name()
+            )
+        } else {
+            format!(
+                "{} can't take a secondary constraint; clear the secondary first",
+                primary.name()
+            )
+        };
         refuse(
             "constraints-clash",
             format!("{code} can't hold those two constraints together"),
-            format!(
-                "{primary:?} can't take a secondary constraint, or {second:?} can't be one; clear the other first"
-            ),
+            hint,
         )
     };
     let constraint = Some(Constraint { kind, date });
@@ -2071,20 +2112,29 @@ pub fn role_named(schedule: &Schedule, wanted: &str) -> Option<RoleId> {
 }
 
 /// The one item a name means: by short name, or else by name, ignoring case.
+/// A short name several items share means none of them, and names aren't
+/// tried.
 fn one_named<'a, T: 'a>(
     items: &(impl Iterator<Item = &'a T> + Clone),
     wanted: &str,
     names: fn(&T) -> (&str, &str),
 ) -> Option<&'a T> {
     let lower = wanted.to_lowercase();
+    // The first match, and whether there's another.
     let by = |part: fn((&'a str, &'a str)) -> &'a str| {
         let mut found = items
             .clone()
             .filter(|item| part(names(item)).to_lowercase() == lower);
-        let first = found.next()?;
-        found.next().is_none().then_some(first)
+        (found.next(), found.next().is_some())
     };
-    by(|(short, _)| short).or_else(|| by(|(_, name)| name))
+    match by(|(short, _)| short) {
+        (Some(one), false) => Some(one),
+        (Some(_), true) => None,
+        (None, _) => match by(|(_, name)| name) {
+            (Some(one), false) => Some(one),
+            _ => None,
+        },
+    }
 }
 
 fn no_role(wanted: &str) -> EditError {
@@ -3799,7 +3849,7 @@ pub(crate) fn find_wbs(schedule: &Schedule, wanted: &str) -> Result<WbsId, EditE
             _ => refuse(
                 "no-such-wbs",
                 format!("no WBS node has the code {wanted}"),
-                "`query --columns code,wbs` shows WBS codes",
+                "`query --columns code,wbs`, or `query` with `columns` over MCP, shows WBS codes",
             ),
         },
         _ => {
@@ -3830,6 +3880,7 @@ fn add_activity(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     new: &New<'_>,
+    held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
     let New { code, name, .. } = *new;
     if code.trim().is_empty()
@@ -3846,7 +3897,11 @@ fn add_activity(
             ),
         );
     }
-    if schedule.activity_by_code(code).is_some() {
+    let taken = match held.as_deref() {
+        Some(held) => held.id_of(schedule, code).is_some(),
+        None => schedule.activity_by_code(code).is_some(),
+    };
+    if taken {
         return refuse(
             "duplicate-activity",
             format!("{code} is already in this project"),
@@ -3917,6 +3972,9 @@ fn add_activity(
     activity.original_duration = duration;
     activity.remaining_duration = duration;
     schedule.activities.insert(id, activity);
+    if let Some(held) = held {
+        held.added_activity(schedule, code, id);
+    }
     Ok(format!(
         "{code} added, {} long, with no links yet",
         hours(duration)
@@ -4031,11 +4089,15 @@ fn add_link(
     schedule: &mut Schedule,
     ids: &mut NextIds,
     (from, to): (&str, &str),
-    kind: Option<LinkType>,
-    lag: Option<Span>,
+    (kind, lag): (Option<LinkType>, Option<Span>),
+    held: Option<&mut lookups::Held>,
 ) -> Result<String, EditError> {
-    let predecessor = find(schedule, from)?;
-    let successor = find(schedule, to)?;
+    let find_in = |code: &str| match held.as_deref().and_then(|held| held.id_of(schedule, code)) {
+        Some(id) => Ok(id),
+        None => find(schedule, code),
+    };
+    let predecessor = find_in(from)?;
+    let successor = find_in(to)?;
     if predecessor == successor {
         return refuse(
             "self-link",
@@ -4044,14 +4106,21 @@ fn add_link(
         );
     }
     let kind: RelationshipType = kind.unwrap_or(LinkType::FS).into();
-    let repeat = schedule
-        .relationships
-        .values()
-        .any(|r| r.predecessor == predecessor && r.successor == successor && r.kind == kind);
+    let repeat = match held.as_deref() {
+        Some(held) => held.linked(predecessor, successor, kind),
+        None => schedule
+            .relationships
+            .values()
+            .any(|r| r.predecessor == predecessor && r.successor == successor && r.kind == kind),
+    };
     if repeat {
         return repeat_refusal(from, to, kind);
     }
-    if let Some(path) = route(schedule.relationships.values(), successor, predecessor) {
+    let path = match held.as_deref() {
+        Some(held) => held.route(successor, predecessor),
+        None => route(schedule.relationships.values(), successor, predecessor),
+    };
+    if let Some(path) = path {
         let codes: Vec<&str> = path
             .iter()
             .filter_map(|id| schedule.activities.get(id))
@@ -4086,6 +4155,9 @@ fn add_link(
             source: None,
         },
     );
+    if let Some(held) = held {
+        held.added_link(schedule, (predecessor, successor), kind);
+    }
     Ok(format!(
         "{from} to {to} {} added, lag {}",
         link_label(kind),
@@ -4111,7 +4183,7 @@ fn link_between(
         [] => refuse(
             "no-such-link",
             format!("{from} doesn't lead to {to} by such a link"),
-            format!("`query --succs {from}` lists its links"),
+            format!("`query --succs {from}`, or `query` with `succs` over MCP, lists its links"),
         ),
         _ => refuse(
             "ambiguous-link",
@@ -4290,6 +4362,11 @@ pub fn check_loop_across(
     let Some(schedule) = schedules.get(index) else {
         return Ok(());
     };
+    // With one project, `apply` looks for the same loop through the same
+    // links, so only a link to itself is answered here, as before.
+    if schedules.len() == 1 && predecessor != successor {
+        return Ok(());
+    }
     // An end that isn't there is for `apply` to refuse.
     let (Some(before), Some(after)) = (
         schedule.activity_by_code(predecessor),
@@ -4530,6 +4607,67 @@ pub fn apply(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
         }
     }
     Ok(line)
+}
+
+/// [`apply`], reusing `lookups` across a batch of edits to one schedule or
+/// several, so a batch that adds many activities and links doesn't scan the
+/// whole schedule for each one. The result is the same as [`apply`]'s, as
+/// long as a project changed without `apply_with` between edits is followed
+/// by [`Lookups::forget`].
+///
+/// # Errors
+///
+/// As [`apply`].
+pub fn apply_with(
+    schedule: &mut Schedule,
+    edit: &Edit,
+    ids: &mut NextIds,
+    lookups: &mut Lookups,
+) -> Result<String, EditError> {
+    match edit {
+        Edit::AddActivity {
+            code,
+            name,
+            wbs,
+            activity_type,
+            calendar,
+            duration,
+        } => {
+            let held = lookups.current(schedule);
+            add_activity(
+                schedule,
+                ids,
+                &New {
+                    code,
+                    name,
+                    wbs,
+                    kind: activity_type.map_or(ActivityType::TaskDependent, Into::into),
+                    calendar: calendar.as_deref(),
+                    duration: *duration,
+                },
+                Some(held),
+            )
+        }
+        Edit::AddLink {
+            predecessor,
+            successor,
+            link_type,
+            lag,
+        } => {
+            let held = lookups.current(schedule);
+            add_link(
+                schedule,
+                ids,
+                (predecessor, successor),
+                (*link_type, *lag),
+                Some(held),
+            )
+        }
+        _ => {
+            lookups.forget();
+            apply(schedule, edit, ids)
+        }
+    }
 }
 
 /// True where a new progress percent splits an activity's units: it's
@@ -4946,6 +5084,7 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
                 calendar: calendar.as_deref(),
                 duration: *duration,
             },
+            None,
         ),
         Edit::DeleteActivity { activity } => delete_activity(schedule, activity),
         Edit::AddLink {
@@ -4953,7 +5092,13 @@ fn apply_one(schedule: &mut Schedule, edit: &Edit, ids: &mut NextIds) -> Result<
             successor,
             link_type,
             lag,
-        } => add_link(schedule, ids, (predecessor, successor), *link_type, *lag),
+        } => add_link(
+            schedule,
+            ids,
+            (predecessor, successor),
+            (*link_type, *lag),
+            None,
+        ),
         Edit::RemoveLink {
             predecessor,
             successor,

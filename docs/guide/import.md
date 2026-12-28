@@ -43,6 +43,8 @@ With no status date in the file, the data date is the last recorded work, or the
 
 If the engine can't calculate the result, the file is still written with no dates, and the report says why.
 
+`--json` prints [`totalfloat.import/1`](../schemas/import-1.schema.json), with the list as `notes`.
+
 ## Send a schedule to Microsoft Project
 
 `export` writes a project as MS Project XML. To use it in Project, open it with **File > Open**.
@@ -71,6 +73,8 @@ The list of what didn't translate works the same way. The main things are:
 - **Text over 512 characters.** MS Project XML holds at most 512 characters in a project title, a task, calendar or resource name, and a resource's initials. A longer one keeps its first 511 characters and ends in `…`, and the list names it by its start.
 
 A project that lost tasks or links when its file was read is refused, and so is one with no calendars.
+
+`--json` prints [`totalfloat.export/1`](../schemas/export-1.schema.json), with the list as `notes`.
 
 ## Build a schedule from a spreadsheet
 

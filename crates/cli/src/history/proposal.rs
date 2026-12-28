@@ -280,7 +280,7 @@ pub fn reject(path: &Path, at: &str, asked: Asked<'_>, json: bool) -> Result<u8,
         return Err(CliError::new(
             "reason-needed",
             "a rejection needs a reason",
-            "give one with -m, so whoever proposed it knows why",
+            "give one with -m, or `reason` over MCP, so whoever proposed it knows why",
         ));
     }
     let mut store = open(path)?;

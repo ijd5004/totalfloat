@@ -1083,3 +1083,53 @@ fn a_credit_and_an_item_with_spaces_at_its_ends_build_and_write_back() {
     assert_ne!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("duplicate-expense"), "{stdout}{stderr}");
 }
+
+/// Two roles, or two resources, with one short name, and a resource assigned
+/// twice to one activity: the export writes each name once, and the text
+/// imports and applies back with nothing to change (issue #273).
+#[test]
+fn an_export_with_short_names_shared_reads_back() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = std::fs::read_to_string("../../fixtures/xer/roles.xer").unwrap();
+    let ending = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<String> = source.split(ending).map(str::to_owned).collect();
+    // A copy of a row with new leading cells, added after it.
+    let mut copy = |prefix: &str, cells: &[(usize, &str)]| {
+        let at = lines.iter().position(|l| l.starts_with(prefix)).unwrap();
+        let mut row: Vec<String> = lines[at].split('\t').map(str::to_owned).collect();
+        for (index, value) in cells {
+            (*value).clone_into(&mut row[*index]);
+        }
+        lines.insert(at + 1, row.join("\t"));
+    };
+    // ROLES: role_id, parent_role_id, seq_num, role_name, role_short_name.
+    copy("%R\t2\t1\t", &[(1, "3"), (2, ""), (4, "Yard foreman")]);
+    // RSRC: rsrc_id, parent_rsrc_id, ..., guid; the copy keeps short name R1.
+    copy(
+        "%R\t501\t500\t",
+        &[(1, "502"), (2, ""), (8, "zzzTYN1huX+ePf3PHFPTdg")],
+    );
+    // TASKRSRC: taskrsrc_id, task_id, proj_id, cost_qty_link_flag, role_id.
+    copy("%R\t801\t101\t", &[(1, "803"), (5, "")]);
+    let file = directory.path().join("shared.xer");
+    std::fs::write(&file, lines.join(ending)).unwrap();
+    let file = file.to_str().unwrap();
+    let text = directory.path().join("shared.tfs");
+    let text = text.to_str().unwrap();
+    let (code, stdout, stderr) = run(&["export", file, "--to", "tfs", "-o", text]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let written = std::fs::read_to_string(text).unwrap();
+    assert_eq!(written.matches("\nresource R1 ").count(), 1, "{written}");
+    assert_eq!(written.matches("\nrole FOREMAN ").count(), 1, "{written}");
+    assert_eq!(written.matches("\n  resource R1 ").count(), 1, "{written}");
+    let back = directory.path().join("back.xer");
+    let (code, stdout, stderr) = run(&["import", text, "-o", back.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let (code, stdout, stderr) = run(&["edit", file, "--apply", text, "--dry-run"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("nothing to change"), "{stdout}");
+}

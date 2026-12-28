@@ -2330,10 +2330,7 @@
     },
     "head": {
       "description": "The changeset the page last saw. If the branch has moved past it, the\nedit is refused with `branch-moved`.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "message": {
       "description": "Why.",
@@ -2363,7 +2360,8 @@
     }
   },
   "required": [
-    "edits"
+    "edits",
+    "head"
   ],
   "title": "totalfloat.edit-request/1",
   "type": "object"
