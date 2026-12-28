@@ -656,3 +656,27 @@ fn query_matches_an_ms_project_xml_baseline_by_activity_id() {
         .unwrap();
     assert_eq!(a3["baseline_finish"], "2026-01-07 17:00", "{a3}");
 }
+
+/// An MS Project XML baseline the reader refuses reports `import-refused`,
+/// as `import` does, and exits 1, as any XML baseline did before XML was
+/// accepted (#313).
+#[test]
+fn an_ms_project_xml_baseline_the_reader_refuses_is_import_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, _) = xml_plan_and_update(dir.path());
+    let broken = dir.path().join("broken.xml");
+    std::fs::write(
+        &broken,
+        "<Project><Tasks><Task><UID>x</UID><Name>A</Name></Task></Tasks></Project>",
+    )
+    .unwrap();
+    for command in ["check", "query"] {
+        let (code, stdout, _) = run(&[command, text(&plan), "--baseline", text(&broken), "--json"]);
+        assert_eq!(code, Some(1), "{command}: {stdout}");
+        let doc: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(
+            doc["error"]["code"], "import-refused",
+            "{command}: {stdout}"
+        );
+    }
+}
