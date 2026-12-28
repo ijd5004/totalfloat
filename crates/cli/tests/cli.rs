@@ -4372,7 +4372,13 @@ fn drag_is_worked_out_for_the_page_s_projects() {
         ],
     );
     let page = |extra: &[&str]| {
-        let mut args = vec!["query", file.as_str(), "--json", "--columns", "code,drag_hours"];
+        let mut args = vec![
+            "query",
+            file.as_str(),
+            "--json",
+            "--columns",
+            "code,drag_hours",
+        ];
         args.extend_from_slice(extra);
         run(&args)
     };
@@ -4392,7 +4398,10 @@ fn drag_is_worked_out_for_the_page_s_projects() {
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
     assert!(
-        doc["error"]["message"].as_str().unwrap().starts_with("project 2: "),
+        doc["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("project 2: "),
         "{stdout}"
     );
 }
