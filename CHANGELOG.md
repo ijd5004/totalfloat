@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- `query --columns drag_hours` works out drag only for the projects of the rows on the page that `--limit` and `--offset` give. Before, it worked out drag for every matching activity's project, so a project the engine refuses failed a page that held none of its rows.
 - `risk --inputs` with a `udfs` field that isn't in the file reports that field only, and no longer adds "no activity has values in the named fields". With other problems, a calendar the engine refuses is listed with what to fix.
 - A calendar the engine refuses is named as the engine picks it: each activity's calendar as the engine gives it, the project's lag calendar only for a relationship the engine keeps (so not with `--ignore-external` and only links to other projects), and another project's activity by its project and activity.
 - The app takes a finished load that shows the branch and head an edit recorded, where it loaded again, and meets no live feed notice with a load read after the view moved under three tries.
