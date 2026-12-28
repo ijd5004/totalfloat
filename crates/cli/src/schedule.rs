@@ -1827,6 +1827,9 @@ mod tests {
         fine[1]
             .calendars
             .insert(CalendarId(10), all[0].calendars[&CalendarId(10)].clone());
+        // SYN1's calendar, at the other end of SYN2's only link, is broken,
+        // but with the link ignored the engine doesn't use it.
+        empty_week(&mut fine[0], 10);
         assert_eq!(calendar_named_ignoring(&fine[1], true, &fine, &EMPTY), None);
     }
 
@@ -1860,6 +1863,12 @@ mod tests {
         syn2.activities.get_mut(&b1).unwrap().activity_type = ActivityType::ResourceDependent;
         // B1's own resource is on calendar 10; the crew takes its place, so
         // B1 has one resource calendar.
+        let own: Vec<_> = syn2
+            .assignments
+            .values()
+            .filter(|a| a.activity == b1)
+            .cloned()
+            .collect();
         syn2.assignments.retain(|_, a| a.activity != b1);
         let assignment = totalfloat_model::Assignment {
             id: totalfloat_model::AssignmentId(1),
@@ -1879,6 +1888,13 @@ mod tests {
             calendar_named(&all[1], &all, &EMPTY).as_deref(),
             Some("calendar \"Crew\": the recurring workweek contains no work")
         );
+        // With its own resource back, B1 has two resource calendars, which
+        // the engine refuses before it compiles either, so the crew's isn't
+        // named.
+        for assignment in own {
+            all[1].assignments.insert(assignment.id, assignment);
+        }
+        assert_eq!(calendar_named(&all[1], &all, &EMPTY), None);
     }
 
     /// The other end of a link is found by its project and activity, so

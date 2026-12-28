@@ -508,9 +508,11 @@ export class Editing {
     try {
       const { answer, head } = await this.api.edit(this.request(pending));
       const recorded = answer.recorded;
-      // Keep the typed values showing until the fresh rows are. A proposal
-      // leaves its branch where it was, so it names none.
-      await this.reload(head, recorded && !recorded.proposal ? recorded.branch : null);
+      // Keep the typed values showing until the fresh rows are. The branch
+      // is named only when the server shows the recorded change: a proposal
+      // leaves its branch where it was, and a branch switched meanwhile
+      // pairs another branch's head with it.
+      await this.reload(head, recorded && !recorded.proposal && recorded.id === head ? recorded.branch : null);
       // In the units shown, as the undo names it later, by the fresh rows,
       // which hold any activity the edits added.
       const what = answer.applied.map((line) => appliedText(line, this.page.rows, null)).join("; ") || "edits";
