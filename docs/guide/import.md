@@ -24,6 +24,8 @@ Wrote plan.xer
 
 Tasks, links, lag, constraints, calendars, resources, assignments and progress come across. Summary tasks become WBS nodes.
 
+Links and assignments name tasks, resources and calendars by UID. A file in which two tasks, two resources or two calendars share a UID is refused, and the error names the UID, such as `two tasks share UID 1`.
+
 The list is part of the result, so read it. TotalFloat calculates by its own [rules](../rules/README.md), so the dates can differ from Project's. The main things it reports:
 
 - **Logic and assignments on summary tasks.** Summary tasks become WBS nodes, which hold no logic or assignments, so those links and assignments are left out. Link and assign the work under the summary instead.

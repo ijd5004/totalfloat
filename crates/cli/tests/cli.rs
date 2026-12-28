@@ -2444,6 +2444,40 @@ fn import_human() {
     insta::assert_snapshot!(stdout);
 }
 
+/// Two tasks with one UID are refused, naming it, and nothing is written
+/// (#310). Before, the second silently replaced the first.
+#[test]
+fn an_import_refuses_two_tasks_with_one_uid() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("dup.xml");
+    std::fs::write(
+        &file,
+        "<Project><Title>T</Title><StartDate>2026-03-02T08:00:00</StartDate>\
+         <CalendarUID>1</CalendarUID><Calendars><Calendar><UID>1</UID><Name>S</Name>\
+         </Calendar></Calendars><Tasks>\
+         <Task><UID>1</UID><Name>A</Name><Duration>PT8H0M0S</Duration></Task>\
+         <Task><UID>1</UID><Name>B</Name><Duration>PT16H0M0S</Duration></Task>\
+         </Tasks></Project>",
+    )
+    .unwrap();
+    let output = directory.path().join("out.xer");
+    let (code, stdout, _) = run(&[
+        "import",
+        file.to_str().unwrap(),
+        "-o",
+        output.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "import-refused", "{doc}");
+    assert_eq!(
+        doc["error"]["message"], "can't import that file: two tasks share UID 1",
+        "{doc}"
+    );
+    assert!(!output.exists());
+}
+
 #[test]
 fn an_import_refuses_what_it_can_t_read() {
     let directory = tempfile::tempdir().unwrap();
