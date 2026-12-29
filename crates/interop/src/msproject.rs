@@ -1157,7 +1157,8 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     project.data_date = Some(date);
     project.planned_start = optional_date(&root, "StartDate")?.or(Some(date));
     // The currency its costs are in (TF-003, item 7).
-    let named = root.text_of("CurrencyCode").map(str::trim).filter(|code| !code.is_empty());
+    // Trimmed, and `None` when empty.
+    let named = root.text_of("CurrencyCode");
     project.currency = named.and_then(m::CurrencyCode::parse);
     if !root.yes_no_or("ScheduleFromStart", "the project's ScheduleFromStart", true)? {
         notes.add(
@@ -1890,8 +1891,14 @@ mod tests {
     #[test]
     fn with_no_currency_usd_is_written_with_a_note() {
         for (code, read_as) in [
-            (None, "the file names no currency, so its costs are taken as US dollars"),
-            (Some(""), "the file names no currency, so its costs are taken as US dollars"),
+            (
+                None,
+                "the file names no currency, so its costs are taken as US dollars",
+            ),
+            (
+                Some(""),
+                "the file names no currency, so its costs are taken as US dollars",
+            ),
             (
                 Some("EURO"),
                 "the file's currency code isn't three letters, so its costs are taken as US dollars",
