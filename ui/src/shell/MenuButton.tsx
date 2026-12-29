@@ -78,8 +78,10 @@ export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean
     };
     let lone = false;
     // Not from a field being typed in, nor from under a dialog: taking focus
-    // there would end the typing or leave the dialog stranded.
-    const busy = () => typingIn(document.activeElement) || document.querySelector('[role="dialog"]') !== null;
+    // there would end the typing or leave the dialog stranded. A non-modal
+    // dialog, such as the open box, leaves the app behind it working.
+    const busy = () =>
+      typingIn(document.activeElement) || document.querySelector('[role="dialog"]:not([aria-modal="false"])') !== null;
     const down = (event: globalThis.KeyboardEvent) => {
       lone = event.key === "Alt" && !event.repeat;
     };

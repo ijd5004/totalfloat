@@ -76,7 +76,7 @@ function serving(opensFiles: boolean, recent: StartState["recent"] = [], crews =
     if (url.startsWith("/api/1/fields")) return Promise.resolve(json(NO_FIELDS));
     return Promise.resolve(json({ count: 0, id: [], predecessor: [], successor: [], type: [], lag_hours: [], driving: [] }));
   };
-  return { api: new Api(null, fetcher), asked, state };
+  return { api: new Api(null, fetcher), asked, state, fetcher };
 }
 
 async function settle() {
@@ -297,7 +297,11 @@ describe("the open box on an empty start", () => {
 
   it("says why a file from the box wasn't opened, and stays", async () => {
     await shown(true);
-    fireEvent.change(screen.getByLabelText("Schedule file"), { target: { files: [new File(["just text"], "refused.xer")] } });
+    const field = screen.getByLabelText<HTMLInputElement>("Schedule file");
+    field.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(within(box() as HTMLElement).getByRole("button", { name: "Choose a file…" }));
+    expect(box()).toBeTruthy();
+    fireEvent.change(field, { target: { files: [new File(["just text"], "refused.xer")] } });
     await settle();
     expect(screen.getByText(/it isn't an XER file or an MS Project XML file/)).toBeTruthy();
     expect(box()).toBeTruthy();
@@ -351,6 +355,55 @@ describe("the open box on an empty start", () => {
     fireEvent.click(screen.getByRole("button", { name: "Right column" }));
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     expect(box()).toBeTruthy();
+  });
+
+  it("leaves the Menu's keys working while it shows", async () => {
+    await shown(true);
+    expect(box()).toBeTruthy();
+    fireEvent.keyDown(window, { key: "M", code: "KeyM", altKey: true, shiftKey: true });
+    expect(screen.getByRole("menu", { name: "Menu" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "M", code: "KeyM", altKey: true, shiftKey: true });
+    expect(screen.queryByRole("menu", { name: "Menu" })).toBeNull();
+    // Alt pressed and let go on its own.
+    fireEvent.keyDown(window, { key: "Alt", code: "AltLeft", altKey: true });
+    fireEvent.keyUp(window, { key: "Alt", code: "AltLeft" });
+    expect(screen.getByRole("menu", { name: "Menu" })).toBeTruthy();
+    expect(box()).toBeTruthy();
+  });
+
+  it("picks no second file while one is opening", async () => {
+    const server = serving(true);
+    let finish = () => {};
+    // The open waits until `finish` is called.
+    const fetcher: typeof fetch = (input, init) => {
+      if (String(input).startsWith("/api/1/start/open")) {
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        }).then(() => server.fetcher(input, init));
+      }
+      return server.fetcher(input, init);
+    };
+    render(<Shell api={new Api(null, fetcher)} registry={new Registry()} follow={false} />);
+    await settle();
+    const field = screen.getByLabelText<HTMLInputElement>("Schedule file");
+    let clicks = 0;
+    field.addEventListener("click", (event) => {
+      clicks += 1;
+      event.preventDefault();
+    });
+    const choose = () => fireEvent.click(within(box() as HTMLElement).getByRole("button", { name: "Choose a file…" }));
+    choose();
+    fireEvent.change(field, { target: { files: [new File(["ERMHDR\t23.12"], "plan.xer")] } });
+    await settle();
+    expect(screen.getByText("Opening plan.xer…")).toBeTruthy();
+    // The open is under way: neither the box nor the Menu starts another pick.
+    choose();
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open a schedule…" }));
+    expect(clicks).toBe(1);
+    finish();
+    await settle();
+    expect(screen.getByText("Opened plan.xer.")).toBeTruthy();
   });
 
   it("goes once a schedule opens from the Menu", async () => {

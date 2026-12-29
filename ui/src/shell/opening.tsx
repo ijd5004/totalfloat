@@ -5,7 +5,7 @@
 // over the empty app offering to open a file; it blocks nothing, and once
 // closed it stays closed for the browser tab's session.
 
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type Api, type StartState, failure } from "../api";
 import type { Registry } from "../commands";
@@ -29,13 +29,23 @@ function boxClosed(): boolean {
 /**
  * The box offering to open a schedule, floating over the empty app. It is a
  * non-modal dialog: the app behind it works as it does without it. It takes
- * focus only when nothing else has it, and Esc in it closes it alone.
+ * focus only when nothing else has it, and Esc in it closes it alone. When
+ * it goes while it has focus, because a schedule opened here or in another
+ * page, the grid takes the focus.
  */
-function OpenBox({ node, onOpen, onClose }: { node: RefObject<HTMLDivElement | null>; onOpen: () => void; onClose: () => void }) {
+function OpenBox({ onOpen, onClose }: { onOpen: () => void; onClose: () => void }) {
+  const node = useRef<HTMLDivElement>(null);
   const open = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const active = document.activeElement;
     if (active === null || active === document.body) open.current?.focus();
+  }, []);
+  useLayoutEffect(() => {
+    const shown = node.current;
+    // Runs before the box leaves the page, so the focus it holds can still be seen.
+    return () => {
+      if (shown?.contains(document.activeElement)) document.querySelector<HTMLElement>(".grid-body")?.focus();
+    };
   }, []);
   return (
     <div
@@ -100,7 +110,6 @@ export function useOpening({
   const [start, setStart] = useState<StartState | null>(null);
   const [closed, setClosed] = useState(boxClosed);
   const picker = useRef<HTMLInputElement>(null);
-  const boxNode = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const empty = start?.showing === true;
   const gated = start === null || empty;
@@ -129,8 +138,6 @@ export function useOpening({
       try {
         await open();
         await load();
-        // Opened from the box: the box goes, and the grid has the focus it had.
-        if (boxNode.current?.contains(document.activeElement)) document.querySelector<HTMLElement>(".grid-body")?.focus();
         ask();
         say(`Opened ${what}.`, "done");
       } catch (error) {
@@ -142,6 +149,11 @@ export function useOpening({
     },
     [load, ask, say],
   );
+
+  // Picks a file to open, unless an open is under way: a second pick then would be dropped unsaid.
+  const pick = useCallback(() => {
+    if (!busy.current) picker.current?.click();
+  }, []);
 
   const opensFiles = start?.opens_files === true;
   const recent = start?.recent;
@@ -156,7 +168,7 @@ export function useOpening({
         keys: [],
         anytime: true,
         rank: -2,
-        run: () => picker.current?.click(),
+        run: pick,
       }),
       registry.register({
         id: "file.sample",
@@ -184,7 +196,7 @@ export function useOpening({
     return () => {
       for (const remove of removers) remove();
     };
-  }, [registry, api, opensFiles, recent, opening]);
+  }, [registry, api, opensFiles, recent, opening, pick]);
 
   const field = opensFiles ? (
     <input
@@ -213,6 +225,6 @@ export function useOpening({
     setClosed(true);
   }, []);
   const box =
-    empty && opensFiles && !closed ? <OpenBox node={boxNode} onOpen={() => picker.current?.click()} onClose={close} /> : null;
+    empty && opensFiles && !closed ? <OpenBox onOpen={pick} onClose={close} /> : null;
   return { empty, gated, field, box };
 }
