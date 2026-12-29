@@ -1129,13 +1129,13 @@ kbd {
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--accent);
-  color: var(--bg);
+  color: var(--accent-ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .open-box button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
