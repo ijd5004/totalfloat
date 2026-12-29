@@ -262,11 +262,9 @@ fn as_written(schedule: &mut m::Schedule) {
 fn owned(schedule: &m::Schedule) -> m::Schedule {
     let mut owned = schedule.clone();
     // The header names a currency, US dollars when the schedule names none
-    // (docs/rules/TF-003-msproject-xml-assignments.md, item 7).
-    owned.project.currency = owned
-        .project
-        .currency
-        .or_else(|| m::CurrencyCode::parse("USD"));
+    // (docs/rules/TF-003-msproject-xml-assignments.md, item 7). The rest of
+    // the writer takes the currency from here.
+    owned.project.currency = Some(owned.project.currency.unwrap_or(m::CurrencyCode::USD));
     if owned.obs.is_empty() {
         let node = m::Obs {
             id: m::ObsId(1),
@@ -417,7 +415,7 @@ pub fn write(schedule: &m::Schedule, options: FreshOptions) -> Result<RawXer, Fr
                 .project
                 .currency
                 .as_ref()
-                .map_or("USD", m::CurrencyCode::as_str),
+                .map_or("", m::CurrencyCode::as_str),
         ],
         options.encoding,
         LineEnding::CrLf,

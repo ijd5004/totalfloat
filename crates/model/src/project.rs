@@ -55,6 +55,10 @@ pub struct Project {
 pub struct CurrencyCode([u8; 3]);
 
 impl CurrencyCode {
+    /// US dollars, the currency a file TotalFloat writes names when the
+    /// schedule names none (docs/rules/TF-003-msproject-xml-assignments.md, item 7).
+    pub const USD: Self = Self(*b"USD");
+
     /// `text` as a currency code: three ASCII letters, in either case, with
     /// spaces around them ignored. `None` for anything else.
     #[must_use]

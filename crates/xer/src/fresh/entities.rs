@@ -5,11 +5,12 @@ use std::fmt::Write as _;
 use super::{Cells, FreshError, Writer, enums, fields, flag, hours, m, patch, scalar, text};
 
 /// The file's one currency, the schedule's, which the header names
-/// (docs/rules/TF-003-msproject-xml-assignments.md, item 7). US dollars keep
-/// their symbol and name; another currency is shown by its code.
+/// (docs/rules/TF-003-msproject-xml-assignments.md, item 7): `owned` has
+/// given it one. US dollars keep their symbol and name; another currency is
+/// shown by its code.
 fn currency_cells(code: Option<m::CurrencyCode>) -> Cells {
-    let code = code.as_ref().map_or("USD", m::CurrencyCode::as_str);
-    let (symbol, name) = if code == "USD" {
+    let code = code.as_ref().map_or("", m::CurrencyCode::as_str);
+    let (symbol, name) = if code == m::CurrencyCode::USD.as_str() {
         ("$", "US Dollar")
     } else {
         (code, code)

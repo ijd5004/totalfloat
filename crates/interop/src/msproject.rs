@@ -1157,9 +1157,8 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     project.data_date = Some(date);
     project.planned_start = optional_date(&root, "StartDate")?.or(Some(date));
     // The currency its costs are in (TF-003, item 7).
-    project.currency = root
-        .text_of("CurrencyCode")
-        .and_then(m::CurrencyCode::parse);
+    let named = root.text_of("CurrencyCode").map(str::trim).filter(|code| !code.is_empty());
+    project.currency = named.and_then(m::CurrencyCode::parse);
     if !root.yes_no_or("ScheduleFromStart", "the project's ScheduleFromStart", true)? {
         notes.add(
             "schedule-from-finish",
@@ -1217,11 +1216,12 @@ pub fn read(text: &str) -> Result<Imported, ImportError> {
     // Costs with no currency are taken as US dollars, as the file TotalFloat
     // writes needs one (TF-003, item 7).
     if schedule.project.currency.is_none() && crate::msproject_write::priced(&schedule) {
-        notes.add(
-            "currency",
-            "the file names no currency, so its costs are taken as US dollars",
-            title,
-        );
+        let message = if named.is_some() {
+            "the file's currency code isn't three letters, so its costs are taken as US dollars"
+        } else {
+            "the file names no currency, so its costs are taken as US dollars"
+        };
+        notes.add("currency", message, title);
     }
     Ok(Imported {
         schedule,
@@ -1889,7 +1889,14 @@ mod tests {
     /// costs go out as US dollars with a note.
     #[test]
     fn with_no_currency_usd_is_written_with_a_note() {
-        for code in [None, Some("EURO"), Some("")] {
+        for (code, read_as) in [
+            (None, "the file names no currency, so its costs are taken as US dollars"),
+            (Some(""), "the file names no currency, so its costs are taken as US dollars"),
+            (
+                Some("EURO"),
+                "the file's currency code isn't three letters, so its costs are taken as US dollars",
+            ),
+        ] {
             let imported = read(&priced(code)).unwrap();
             assert_eq!(imported.schedule.project.currency, None, "{code:?}");
             let read_notes: Vec<&str> = imported
@@ -1898,11 +1905,7 @@ mod tests {
                 .filter(|n| n.kind == "currency")
                 .map(|n| n.message)
                 .collect();
-            assert_eq!(
-                read_notes,
-                ["the file names no currency, so its costs are taken as US dollars"],
-                "{code:?}"
-            );
+            assert_eq!(read_notes, [read_as], "{code:?}");
             let written = crate::msproject_write::write(&imported.schedule);
             assert!(written.text.contains("<CurrencyCode>USD</CurrencyCode>"));
             let notes: Vec<&str> = written
