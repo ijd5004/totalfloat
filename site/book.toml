@@ -4,7 +4,7 @@
 
 [book]
 title = "TotalFloat"
-description = "Open-source, agent-native CPM scheduling."
+description = "Fast, traceable project scheduling for people and AI agents"
 language = "en"
 src = "../docs"
 

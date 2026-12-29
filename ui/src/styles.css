@@ -1,24 +1,40 @@
 /*
- * TotalFloat's design system: contemporary, and grounded in
- * construction and drawing practice. The frame reads as a drawing's title
- * block: slate, with ruled cells for the project, where in its history, the
- * data date, finish and float. Quiet chrome around dense data; one bold
- * colour, hi-vis amber, kept for what drives a date; survey blue only for
- * selection and focus. Sentence case everywhere, one 4 px radius, line
+ * TotalFloat's design system: the brand's night sky around dense data. The
+ * frame reads as a drawing's title block: Night, with ruled cells for the
+ * project, where in its history, the data date, finish and float. Green is
+ * the one accent: Northern on dark, Deep green on light, where Northern can't
+ * be read. It is the tool's own look: buttons, links, checkboxes and the
+ * mark. Colours that carry meaning are chosen apart from it, each with its
+ * own variable: gold for what drives a date, red for critical work and
+ * errors, plum for caution. Selection and focus are neutral, from Night and
+ * Starlight, as every panel, line and hover is. No meaning rests on colour
+ * alone: a critical bar has an ink edge, a driving path is outlined and
+ * heavier, with a dark edge on light paper, an error starts with the word, and a status has its word. Sentence case everywhere, one 4 px radius, line
  * icons drawn in the app's own code, and the system's fonts, so nothing is
  * fetched or bundled (ARCHITECTURE.md, Local app); tabular figures wherever numbers line up.
  *
+ * Text has 4.5:1 contrast on every background it's used on, and marks that
+ * carry meaning 3:1.
+ *
  * Colour      light     dark      use
- * paper       #ffffff   #12171d   grid and chart        --bg
- * ink         #18222d   #e4e8ec   text                  --text
- * graphite    #5b6774   #97a3af   secondary text        --muted
- * rule        #dce1e7   #2a333d   lines                 --line
- * slate       #233140   #0b1016   title block           --slate
- * mist        #eef1f4   #1a2129   toolbars, raised      --bg-raised
- * survey blue #1f6fd1   #5b9bf0   selection and focus   --accent
- * line red    #c62828   #ef5350   critical work         --bad
- * steel       #4a7bae   #6e9bc8   other work            --steel
- * hi-vis      #ffb000 on #4a2f00  what drives a date    --hivis
+ * paper       #ffffff   #08111f   grid and chart        --bg
+ * ink         #08111f   #e6ecfa   text                  --text
+ * quiet       #58606e   #b9c6e0   secondary text        --muted
+ * rule        #d0d6e4   #343d4b   lines                 --line
+ * night       #08111f   #08111f   title block           --night
+ * mist        #f2f5fd   #151e2c   toolbars, raised      --bg-raised
+ * brand green #00794f   #55f08e   buttons and links     --accent
+ * gold        #ffb000   #ffb000   what drives a date    --driving
+ *             #ffb000   #ffb000   its lines on the page --driving-line
+ *             #4a3200   none      their edge            --driving-edge
+ * neutral     #08111f   #e6ecfa   selection and focus   --focus
+ * bright red  #e02020   #ff6b66   critical bars         --critical
+ * line red    #b71c1c   #ff6b66   red text, errors      --bad
+ * steel       #44729f   #6e9bc8   other work            --steel
+ * leaf        #4a7300   #b7d957   good, live            --live
+ * plum        #9c2f75   #f49ad0   caution               --warn
+ * indigo      #4f46b8   #a5a0ff   an agent's work       --agent
+ * teal        #0b7285   #66d9e8   proposals             --proposal
  *
  * Type: 12 px data, 13 px interface, 15 px the project's name; 400 and 600.
  */
@@ -37,46 +53,76 @@
   --radius: 4px;
 
   --bg: #ffffff;
-  --bg-raised: #eef1f4;
+  --bg-raised: #f2f5fd;
   /* A raised control that's on: a pressed toggle, the edits pending. */
-  --bg-raised-2: #e3e8ee;
-  --bg-chosen: #dce8fb;
-  --line: #dce1e7;
-  --text: #18222d;
-  --muted: #5b6774;
-  --accent: #1f6fd1;
-  --live: #1e8a4c;
-  --warn: #b25e09;
-  --bad: #c62828;
-  --steel: #4a7bae;
-  --graphite: #59636e;
-  /* The title bar: slate, with its text and its quieter labels. */
-  --slate: #233140;
-  --slate-text: #f2f5f8;
-  --slate-muted: #a9b6c4;
-  --slate-rule: #3a4a5b;
-  /* A field on the slate, such as the command search. */
-  --slate-field: #1b2734;
+  --bg-raised-2: #e6ecfa;
+  --bg-chosen: #e6ecfa;
+  --line: #d0d6e4;
+  --text: #08111f;
+  --muted: #58606e;
+  /* The brand's green, the text on it, and its tint behind text. */
+  --accent: #00794f;
+  --accent-ink: #ffffff;
+  --accent-wash: #e5f2ed;
+  /* Selection, focus and what's pointed at. */
+  --focus: #08111f;
+  --live: #4a7300;
+  --warn: #9c2f75;
+  --bad: #b71c1c;
+  /*
+   * Critical work's bars, milestones and outlines: brighter than --bad, and
+   * 3:1 on the page, a band and a selected row. Red text stays --bad, 4.5:1.
+   */
+  --critical: #e02020;
+  --steel: #44729f;
+  --graphite: #58606e;
+  /* The title bar: Night in both themes, with its text and its quieter labels. */
+  --night: #08111f;
+  --night-text: #e6ecfa;
+  --night-muted: #b9c6e0;
+  --night-rule: #343d4b;
+  /* A field on Night, such as the command search. */
+  --night-field: #151e2c;
   /* The mark's tile. */
-  --slate-tile: #2f4155;
-  /* An error, or a slip while edits wait, on the slate, readable there. */
-  --slate-bad: #ff9a94;
+  --night-tile: #232b39;
+  /* An error, or a slip while edits wait, on Night, readable there. */
+  --night-bad: #ff9a94;
+  /* The accent on Night, and the text on it. */
+  --night-accent: #55f08e;
+  --night-accent-ink: #08111f;
+  --night-live: #b7d957;
   /* The highlighted menu item: white text reads on it in both themes. */
-  --menu-active: #1f6fd1;
-  /* Leveled dates in the Gantt: apart from the plain bars, the paths' hi-vis and the data date. */
+  --menu-active: #08111f;
+  /* Leveled dates in the Gantt: apart from the plain bars, the driving path and the data date. */
   --leveled: #7b3fa0;
   /* The resource critical path's leveled bars and its resource links: critical after leveling. */
   --leveled-critical: #c2185b;
-  /* Hi-vis: what drives a date, the driving path and the explain chain. */
-  --hivis: #ffb000;
-  --hivis-ink: #4a2f00;
-  --hivis-wash: #fff3d6;
-  /* Text on the wash: dark ink in the light theme, amber in the dark. */
-  --hivis-wash-text: var(--hivis-ink);
+  /*
+   * What drives a date: the driving path and the explain chain, in gold,
+   * never the accent. Filled marks carry ink and a dark edge. Lines and
+   * outlines on the page are gold too, with --driving-edge about 1 px each
+   * side, since gold alone is under 2:1 on light paper and the edge is 3:1.
+   */
+  --driving: #ffb000;
+  --driving-ink: #3d2600;
+  --driving-line: #ffb000;
+  --driving-edge: #4a3200;
+  --driving-wash: #fff3d6;
+  /* The first lane of the history graph, the checked-out branch's. */
+  --lane-first: #08111f;
+  /* Work an agent recorded, named in the history. */
+  --agent: #4f46b8;
+  /* Proposals: a proposal's tag, and the count waiting for review in the title block. */
+  --proposal: #0b7285;
+  --proposal-wash: #e3f4f7;
+  --night-proposal: #66d9e8;
+  --night-proposal-ink: #08111f;
   /* Menus float over the work, so they alone cast a shadow. */
-  --float-shadow: 0 6px 18px rgb(17 26 38 / 18%), 0 1px 3px rgb(17 26 38 / 12%);
+  --float-shadow: 0 6px 18px rgb(8 17 31 / 18%), 0 1px 3px rgb(8 17 31 / 12%);
 
   color-scheme: light dark;
+  /* Checkboxes and radios, which the browser draws. */
+  accent-color: var(--accent);
   font-family: var(--font);
   font-size: var(--text-size);
   font-variant-numeric: tabular-nums;
@@ -87,30 +133,34 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #12171d;
-    --bg-raised: #1a2129;
-    --bg-raised-2: #232c36;
-    --bg-chosen: #1d3a66;
-    --line: #2a333d;
-    --text: #e4e8ec;
-    --muted: #97a3af;
-    --accent: #5b9bf0;
-    --live: #4cc47e;
-    --warn: #f2b54a;
-    --bad: #ef5350;
+    --bg: #08111f;
+    --bg-raised: #151e2c;
+    --bg-raised-2: #232b39;
+    --bg-chosen: #2a3240;
+    --line: #343d4b;
+    --text: #e6ecfa;
+    --muted: #b9c6e0;
+    --accent: #55f08e;
+    --accent-ink: #08111f;
+    --accent-wash: #132f2f;
+    --focus: #e6ecfa;
+    --live: #b7d957;
+    --warn: #f49ad0;
+    --bad: #ff6b66;
+    --critical: #ff6b66;
     --steel: #6e9bc8;
-    --graphite: #8a96a3;
-    --slate: #0b1016;
-    --slate-text: #e4e8ec;
-    --slate-muted: #8b98a6;
-    --slate-rule: #26313d;
-    --slate-field: #141b23;
-    --slate-tile: #1e2a37;
-    --menu-active: #2b5aa3;
+    --graphite: #828997;
+    --menu-active: #404856;
     --leveled: #c38ee0;
     --leveled-critical: #f06292;
-    --hivis-wash: #3a2c05;
-    --hivis-wash-text: var(--hivis);
+    --driving-line: #ffb000;
+    /* Gold reads on Night alone, so no edge. */
+    --driving-edge: transparent;
+    --driving-wash: #3a2c05;
+    --lane-first: #e6ecfa;
+    --agent: #a5a0ff;
+    --proposal: #66d9e8;
+    --proposal-wash: #0f2d33;
     --float-shadow: 0 6px 18px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
@@ -156,13 +206,13 @@ kbd {
   height: 100%;
 }
 
-/* The title block: slate, in ruled cells, as on a drawing. */
+/* The title block: Night, in ruled cells, as on a drawing. */
 .title-block {
   display: flex;
   align-items: stretch;
   min-width: 0;
-  background: var(--slate);
-  color: var(--slate-text);
+  background: var(--night);
+  color: var(--night-text);
   white-space: nowrap;
 }
 .icon {
@@ -178,7 +228,7 @@ kbd {
   flex: none;
   align-items: center;
   padding: 0 14px;
-  border-left: 1px solid var(--slate-rule);
+  border-left: 1px solid var(--night-rule);
 }
 /* In a narrow window the project's name gives way first, down to what its
    cell holds, then the facts, each with an ellipsis and its whole text
@@ -217,7 +267,7 @@ kbd {
   min-width: 0;
 }
 .tb-quiet {
-  color: var(--slate-muted);
+  color: var(--night-muted);
 }
 .mark {
   display: grid;
@@ -226,13 +276,13 @@ kbd {
   height: 24px;
   margin-right: 10px;
   border-radius: var(--radius);
-  background: var(--slate-tile);
+  background: var(--night-tile);
 }
 .mark-bar {
-  fill: #f2f5f8;
+  fill: var(--night-text);
 }
-.mark-hivis {
-  fill: var(--hivis);
+.mark-accent {
+  fill: var(--night-accent);
 }
 .project-picker {
   position: relative;
@@ -258,8 +308,11 @@ kbd {
 .project:hover,
 .project:focus-visible,
 .project[aria-expanded="true"] {
-  border-color: var(--slate-rule);
+  border-color: var(--night-rule);
   outline: none;
+}
+.project:focus-visible {
+  border-color: var(--night-muted);
 }
 .project-name {
   min-width: 0;
@@ -270,7 +323,7 @@ kbd {
 }
 .project-code {
   flex: none;
-  color: var(--slate-muted);
+  color: var(--night-muted);
   font-size: 12px;
 }
 .project-popup {
@@ -322,22 +375,22 @@ kbd {
   border-top: 2px solid transparent;
   border-bottom: 2px solid transparent;
   background: none;
-  color: var(--slate-muted);
+  color: var(--night-muted);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
 }
 .tb-views [role="tab"]:hover,
 .tb-views [role="tab"]:focus-visible {
-  color: var(--slate-text);
+  color: var(--night-text);
   outline: none;
 }
 .tb-views [role="tab"]:focus-visible {
-  border-top-color: var(--slate-muted);
+  border-top-color: var(--night-muted);
 }
 .tb-views [role="tab"][aria-selected="true"] {
-  border-bottom-color: var(--slate-text);
-  color: var(--slate-text);
+  border-bottom-color: var(--night-text);
+  color: var(--night-text);
 }
 .fact {
   display: flex;
@@ -345,11 +398,11 @@ kbd {
   justify-content: center;
   gap: 1px;
   padding: 0 14px;
-  border-left: 1px solid var(--slate-rule);
+  border-left: 1px solid var(--night-rule);
   line-height: 1.2;
 }
 .fact-label {
-  color: var(--slate-muted);
+  color: var(--night-muted);
   font-size: 11px;
 }
 .fact-value {
@@ -360,20 +413,20 @@ kbd {
   font-weight: 600;
 }
 .slip {
-  color: var(--slate-bad);
+  color: var(--night-bad);
   font-weight: 600;
 }
 .title-block code.head {
-  color: var(--slate-muted);
+  color: var(--night-muted);
   font-weight: 400;
 }
 .read-only {
   align-self: center;
   margin: 0 10px;
   padding: 2px 8px;
-  border: 1px solid var(--slate-muted);
+  border: 1px solid var(--night-muted);
   border-radius: var(--radius);
-  color: var(--slate-text);
+  color: var(--night-text);
   font-size: 11px;
   font-weight: 600;
 }
@@ -386,16 +439,24 @@ kbd {
   overflow: hidden;
 }
 .title-block .connection {
-  color: var(--slate-muted);
+  color: var(--night-muted);
   font-size: 12px;
 }
 .title-block .connection.disconnected,
 .title-block .connection.signed-out {
-  color: var(--slate-bad);
+  color: var(--night-bad);
+}
+.title-block .connection .dot {
+  border-color: var(--night-muted);
+}
+.title-block .connection.live .dot {
+  border-color: var(--night-live);
+  background: var(--night-live);
 }
 .title-block .connection.disconnected .dot,
 .title-block .connection.signed-out .dot {
-  background: var(--slate-bad);
+  border-color: var(--night-bad);
+  background: var(--night-bad);
 }
 .search {
   display: flex;
@@ -405,10 +466,10 @@ kbd {
   min-width: 140px;
   height: 30px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--slate-rule);
+  border: 1px solid var(--night-rule);
   border-radius: var(--radius);
-  background: var(--slate-field);
-  color: var(--slate-muted);
+  background: var(--night-field);
+  color: var(--night-muted);
   font: inherit;
   cursor: pointer;
 }
@@ -420,15 +481,15 @@ kbd {
 }
 .search:hover,
 .search:focus-visible {
-  border-color: var(--slate-muted);
-  color: var(--slate-text);
+  border-color: var(--night-muted);
+  color: var(--night-text);
   outline: none;
 }
 .search kbd,
 .title-block kbd {
-  border-color: var(--slate-rule);
+  border-color: var(--night-rule);
   background: transparent;
-  color: var(--slate-muted);
+  color: var(--night-muted);
 }
 .title-button {
   display: inline-flex;
@@ -436,10 +497,10 @@ kbd {
   gap: 6px;
   height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--slate-rule);
+  border: 1px solid var(--night-rule);
   border-radius: var(--radius);
   background: none;
-  color: var(--slate-text);
+  color: var(--night-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -447,7 +508,7 @@ kbd {
 .title-button:hover,
 .title-button:focus-visible,
 .title-button[aria-expanded="true"] {
-  border-color: var(--slate-muted);
+  border-color: var(--night-muted);
   outline: none;
 }
 .title-button .count {
@@ -457,14 +518,14 @@ kbd {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--slate-text);
-  color: var(--slate);
+  background: var(--night-text);
+  color: var(--night);
   font-size: 11px;
   font-weight: 700;
 }
 .title-button .count.waiting {
-  background: var(--hivis);
-  color: var(--hivis-ink);
+  background: var(--night-proposal);
+  color: var(--night-proposal-ink);
 }
 
 /* Narrower windows keep the search as its icon and keys, so the views fit. */
@@ -673,7 +734,7 @@ kbd {
 }
 .toolbar-end .tool-popover .tool-button[aria-pressed="true"] {
   background: var(--bg-chosen);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 .level-item {
   position: relative;
@@ -803,7 +864,7 @@ kbd {
   font-weight: 600;
 }
 .segmented button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .tool-toggle {
@@ -819,11 +880,12 @@ kbd {
   cursor: pointer;
 }
 .tool-toggle[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--muted);
   background: var(--bg-raised-2);
   color: var(--text);
 }
 .tool-toggle:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .toolbar [hidden] {
@@ -950,14 +1012,17 @@ kbd {
   gap: 4px;
 }
 
+/* Hollow while connecting, filled when live, square when not connected: a
+   narrow window shows the dot without its word. */
 .connection .dot {
   width: 8px;
   height: 8px;
+  border: 2px solid var(--muted);
   border-radius: 50%;
-  background: var(--muted);
 }
 
 .connection.live .dot {
+  border-color: var(--live);
   background: var(--live);
 }
 
@@ -968,6 +1033,8 @@ kbd {
 
 .connection.disconnected .dot,
 .connection.signed-out .dot {
+  border-color: var(--bad);
+  border-radius: 0;
   background: var(--bad);
 }
 
@@ -1086,7 +1153,7 @@ kbd {
 }
 .splitter:hover,
 .splitter:focus-visible {
-  background: var(--accent);
+  background: var(--focus);
   outline: none;
 }
 
@@ -1107,6 +1174,19 @@ kbd {
   grid-column: 1 / -1;
   padding: calc(var(--gap) * 2);
   color: var(--bad);
+}
+/* An error says so in a word as well as in red. */
+.failed > p:first-child::before,
+.history-failed::before,
+.filter-problem::before,
+.explain-refused::before,
+.inspector-problem::before,
+.grid-find-problem::before,
+.changes-refusal::before,
+.edit-bar .notice.bad::before,
+.changes-notice.bad::before {
+  content: "Error: ";
+  font-weight: 600;
 }
 
 .overlay {
@@ -1277,7 +1357,7 @@ kbd {
 
 .quick[aria-pressed="true"] {
   background: var(--bg-chosen);
-  border-color: var(--accent);
+  border-color: var(--focus);
 }
 
 
@@ -1359,7 +1439,7 @@ kbd {
 }
 
 .grid-head-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -1374,7 +1454,7 @@ kbd {
 
 .sort-mark {
   font-size: 10px;
-  color: var(--accent);
+  color: var(--focus);
 }
 
 .grid-resize {
@@ -1418,7 +1498,7 @@ kbd {
   box-sizing: border-box;
   margin: 0;
   padding: 0 5px;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--focus);
   border-radius: 0;
   font: inherit;
   color: var(--text);
@@ -1555,7 +1635,7 @@ kbd {
 .gantt-extent {
   height: 1px;
 }
-/* A link being dragged between bars: survey blue, as a selection is. */
+/* A link being dragged between bars: neutral, as a selection is. */
 .gantt-drag {
   position: absolute;
   left: 0;
@@ -1567,21 +1647,21 @@ kbd {
 }
 .gantt-drag path {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--focus);
   stroke-width: 2;
   stroke-dasharray: 5 4;
 }
 .gantt-drag circle {
   fill: var(--bg);
-  stroke: var(--accent);
+  stroke: var(--focus);
   stroke-width: 2;
 }
 .gantt-drag circle.to {
-  fill: var(--accent);
+  fill: var(--focus);
 }
 .gantt-drag rect {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--focus);
   stroke-width: 2;
 }
 .gantt-tip {
@@ -1622,7 +1702,7 @@ kbd {
   outline: none;
 }
 .inspector:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
 .inspector-head {
   padding: 10px 16px 12px;
@@ -1674,12 +1754,13 @@ kbd {
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: var(--bad);
+  background: var(--critical);
 }
-/* On the driving path to the project's finish: hi-vis, as what drives a date. */
+/* On the driving path to the project's finish: gold, as what drives a date. */
 .inspector-tag.drives {
-  background: var(--hivis);
-  color: var(--hivis-ink);
+  border: 1px solid var(--driving-ink);
+  background: var(--driving);
+  color: var(--driving-ink);
   font-weight: 600;
 }
 .inspector-section {
@@ -1757,13 +1838,13 @@ button.inspector-value:hover {
   border-color: var(--line);
 }
 button.inspector-value:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--focus);
   outline: none;
 }
 /* A typed value waiting to be applied, as the grid marks it. */
 button.inspector-value.typed {
-  background: var(--hivis-wash);
-  color: var(--hivis-wash-text);
+  background: var(--bg-chosen);
+  font-style: italic;
 }
 button.inspector-value.refused {
   border-color: var(--bad);
@@ -1772,7 +1853,7 @@ button.inspector-value.refused {
   width: 100%;
   margin: 0 -4px;
   padding: 1px 4px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--focus);
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
@@ -1866,8 +1947,8 @@ button.inspector-value.refused {
 /* A link edit waiting to be applied, marked as the grid marks a typed cell. */
 .inspector-link-row.typed .inspector-link-edit select,
 .inspector-link-row.typed .inspector-lag {
-  background: var(--hivis-wash);
-  color: var(--hivis-wash-text);
+  background: var(--bg-chosen);
+  font-style: italic;
 }
 .inspector-link-row.removed .inspector-link-code,
 .inspector-link-row.removed .inspector-link-name {
@@ -1877,8 +1958,8 @@ button.inspector-value.refused {
 .inspector-pending-tag {
   padding: 0 6px;
   border-radius: var(--radius);
-  background: var(--hivis-wash);
-  color: var(--hivis-wash-text);
+  background: var(--bg-chosen);
+  font-style: italic;
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -1897,8 +1978,8 @@ button.inspector-value.refused {
   color: var(--muted);
 }
 .inspector-add:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent);
   color: var(--text);
 }
 .inspector-add.refused {
@@ -1980,12 +2061,13 @@ button.inspector-value.refused {
 .inspector-dot {
   width: 8px;
   height: 8px;
+  border: 1.5px solid var(--muted);
   border-radius: 50%;
-  background: var(--line);
 }
-/* A driving link: hi-vis, the colour kept for what drives a date. */
+/* A driving link: filled, in the colour kept for what drives a date, with its edge. */
 .inspector-dot.driving {
-  background: var(--hivis);
+  border-color: var(--driving-edge);
+  background: var(--driving);
 }
 .inspector-empty {
   margin: 0;
@@ -2011,7 +2093,7 @@ button.inspector-value.refused {
   display: none;
 }
 .inspector-more summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .inspector-chevron {
@@ -2076,7 +2158,7 @@ button.inspector-value.refused {
 .inspector-undo:focus-visible,
 .inspector-detail-button:hover,
 .inspector-detail-button:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--focus);
   color: var(--text);
   outline: none;
 }
@@ -2092,7 +2174,7 @@ button.inspector-value.refused {
   font-size: 12px;
 }
 .inspector-detail-input:focus {
-  border-color: var(--accent);
+  border-color: var(--focus);
   outline: none;
 }
 .inspector-detail-input.refused {
@@ -2127,8 +2209,8 @@ button.inspector-value.refused {
 .inspector-detail-row.typed .inspector-detail-input,
 .inspector-detail-pairs div.typed .inspector-detail-input,
 .inspector-notes div.typed .inspector-note-text {
-  background: var(--hivis-wash);
-  color: var(--hivis-wash-text);
+  background: var(--bg-chosen);
+  font-style: italic;
 }
 .inspector-detail-pairs div {
   align-items: center;
@@ -2186,7 +2268,7 @@ button.inspector-value.refused {
   resize: vertical;
 }
 .inspector-note-form textarea:focus {
-  border-color: var(--accent);
+  border-color: var(--focus);
   outline: none;
 }
 .inspector-note-hint {
@@ -2200,7 +2282,7 @@ button.inspector-value.refused {
   white-space: normal;
 }
 
-/* The explain panel. Its numbers are the Gantt's hi-vis badges. */
+/* The explain panel. Its numbers are the Gantt's green badges. */
 .explain-head {
   display: flex;
   align-items: center;
@@ -2235,7 +2317,7 @@ button.inspector-value.refused {
   cursor: pointer;
 }
 .explain-tab[aria-selected="true"] {
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--focus);
   color: var(--text);
   font-weight: 600;
 }
@@ -2276,7 +2358,7 @@ button.inspector-value.refused {
 }
 .explain-stop:hover,
 .explain-stop:focus-visible {
-  background: var(--hivis-wash);
+  background: var(--driving-wash);
   outline: none;
 }
 .explain-n {
@@ -2285,18 +2367,18 @@ button.inspector-value.refused {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 1.5px solid var(--hivis-ink);
+  border: 1.5px solid var(--driving-ink);
   border-radius: 50%;
-  background: var(--hivis);
-  color: var(--hivis-ink);
+  background: var(--driving);
+  color: var(--driving-ink);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .explain-stop:hover .explain-n,
 .explain-stop:focus-visible .explain-n {
-  background: var(--accent);
-  color: #fff;
+  background: var(--focus);
+  color: var(--bg);
 }
 .explain-what {
   display: flex;
@@ -2337,9 +2419,9 @@ button.inspector-value.refused {
   gap: 1px;
   padding: 0 14px;
   border: none;
-  border-left: 1px solid var(--slate-rule);
+  border-left: 1px solid var(--night-rule);
   background: none;
-  color: var(--slate-text);
+  color: var(--night-text);
   font: inherit;
   line-height: 1.2;
   text-align: left;
@@ -2350,7 +2432,7 @@ button.inspector-value.refused {
   text-decoration: underline;
 }
 .branch-button:focus-visible {
-  outline: 2px solid var(--slate-muted);
+  outline: 2px solid var(--night-muted);
   outline-offset: 1px;
 }
 .branch-popup {
@@ -2466,7 +2548,7 @@ button.inspector-value.refused {
 .branch-popup button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .right-column button:disabled,
 .view-page button:disabled,
@@ -2563,21 +2645,25 @@ button.inspector-value.refused {
   stroke: var(--text);
   stroke-width: 2;
 }
+/* A hollow dot already drawn in ink, as on the first lane, shows it's chosen by a heavier ring. */
+.history-dot.hollow.chosen {
+  stroke-width: 3.5;
+}
 .history-hit {
   fill: transparent;
   cursor: pointer;
 }
 .tone-0 {
-  --tone: var(--accent);
+  --tone: var(--lane-first);
 }
 .tone-1 {
-  --tone: var(--live);
+  --tone: var(--steel);
 }
 .tone-2 {
   --tone: var(--warn);
 }
 .tone-3 {
-  --tone: var(--steel);
+  --tone: var(--live);
 }
 .tone-none {
   --tone: var(--muted);
@@ -2613,7 +2699,7 @@ button.inspector-value.refused {
   font-size: 11px;
 }
 .history-agent {
-  color: var(--accent);
+  color: var(--agent);
   font-weight: 600;
 }
 .history-tag {
@@ -2628,9 +2714,9 @@ button.inspector-value.refused {
   vertical-align: 1px;
 }
 .history-tag.proposal {
-  border-color: var(--hivis);
-  background: var(--hivis-wash);
-  color: var(--hivis-wash-text);
+  border-color: var(--proposal);
+  background: var(--proposal-wash);
+  color: var(--proposal);
 }
 .history-tag.revert,
 .history-tag.rejected {
@@ -2640,7 +2726,7 @@ button.inspector-value.refused {
 .history-detail {
   margin: 2px 0 8px 6px;
   padding: 6px 0 6px 10px;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--focus);
 }
 .history-impact {
   margin: 0 0 4px;
@@ -2796,7 +2882,7 @@ button.why-row:focus-visible {
   outline: none;
 }
 button.why-row:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
 .why-label {
   display: flex;
@@ -2937,7 +3023,7 @@ button.why-row:focus-visible {
   outline: none;
 }
 .why-change:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
 .why-refusal {
   grid-column: 3 / -1;
@@ -2985,31 +3071,31 @@ button.why-row:focus-visible {
   gap: 6px;
   height: 28px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--slate-rule);
+  border: 1px solid var(--night-rule);
   border-radius: var(--radius);
   background: transparent;
-  color: var(--slate-text);
+  color: var(--night-text);
   font: inherit;
   cursor: pointer;
 }
 .review-badge:hover,
 .review-badge:focus-visible {
-  border-color: var(--slate-muted);
+  border-color: var(--night-muted);
   outline: none;
 }
 .review-badge .count {
   min-width: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--slate-rule);
-  color: var(--slate-muted);
+  background: var(--night-rule);
+  color: var(--night-muted);
   font-size: 11px;
   font-weight: 600;
   text-align: center;
 }
 .review-badge .count.waiting {
-  background: var(--hivis);
-  color: var(--hivis-ink);
+  background: var(--night-proposal);
+  color: var(--night-proposal-ink);
 }
 .review-conflicts {
   margin: 8px 0;
@@ -3085,7 +3171,7 @@ button.why-row:focus-visible {
 .merge-dialog button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .merge-dialog button:disabled {
   opacity: 0.5;
@@ -3156,7 +3242,7 @@ button.why-row:focus-visible {
 .layout-dialog button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .layout-dialog button:disabled {
   opacity: 0.5;
@@ -3175,7 +3261,7 @@ button.why-row:focus-visible {
   z-index: 60;
   display: flex;
   overflow: auto;
-  background: #d6dbe1;
+  background: var(--line);
 }
 .print-setup {
   position: sticky;
@@ -3237,7 +3323,7 @@ button.why-row:focus-visible {
 .print-buttons button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .print-pages {
   display: flex;
@@ -3287,7 +3373,7 @@ button.why-row:focus-visible {
   font-size: 12px;
 }
 
-/* The activity network: boxes and arrows, the driving links in hi-vis. */
+/* The activity network: boxes and arrows, the driving links in gold and heavier. */
 .network-depth {
   display: flex;
   align-items: center;
@@ -3327,15 +3413,21 @@ button.why-row:focus-visible {
   stroke: var(--steel);
   stroke-width: 1;
 }
+/* Critical work: a double outline, the double line a critical path is drawn with. */
 .network-box.critical rect {
-  stroke: var(--bad);
+  stroke: var(--critical);
+}
+.network-box.critical rect.network-critical {
+  fill: none;
+  stroke: var(--critical);
+  stroke-width: 1;
 }
 .network-box.centre rect {
   stroke-width: 2.5;
   fill: var(--bg-raised);
 }
 .network-box:focus-visible rect {
-  stroke: var(--accent);
+  stroke: var(--focus);
   stroke-width: 3;
 }
 .network-box:focus {
@@ -3363,11 +3455,20 @@ button.why-row:focus-visible {
   fill: var(--muted);
 }
 .network-arrowhead.driving {
-  fill: var(--hivis);
+  fill: var(--driving-line);
+  /* About 1 px of edge outside the head, at the size its line draws it. */
+  stroke: var(--driving-edge);
+  stroke-width: 1.3;
+  paint-order: stroke;
 }
 .network-link.driving polyline {
-  stroke: var(--hivis);
+  stroke: var(--driving-line);
   stroke-width: 2.5;
+}
+/* The driving line's edge: drawn under it, 1 px wider each side. */
+.network-link.driving polyline.network-edge {
+  stroke: var(--driving-edge);
+  stroke-width: 4.5;
 }
 
 /* The risk view. */
@@ -3420,24 +3521,23 @@ button.why-row:focus-visible {
   margin: 0;
   font-size: 11px;
 }
+/* Light enough that the marks and curve over the bars read. */
 .risk-bar,
 .risk-sensitivity {
-  fill: var(--accent, #4a7bd0);
-  opacity: 0.6;
+  fill: var(--steel);
+  opacity: 0.75;
 }
 .risk-curve {
-  stroke: var(--text, #222);
+  stroke: var(--text);
   stroke-width: 1.5;
 }
 .risk-mark {
+  stroke: var(--text);
   stroke-width: 1.5;
   stroke-dasharray: 3 2;
 }
 .risk-mark-deterministic {
-  stroke: var(--ok, #2e8b57);
-}
-.risk-mark-p80 {
-  stroke: var(--critical, #c0392b);
+  stroke-dasharray: 8 3;
 }
 .risk-axis {
   font-size: 9px;
@@ -3487,16 +3587,16 @@ button.why-row:focus-visible {
   padding: 0 8px;
   font-size: 11px;
 }
+/* Light enough that the limit reads across them, as the risk bars are. */
 .capacity-bar {
-  fill: var(--accent, #4a7bd0);
-  opacity: 0.6;
+  fill: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 .capacity-bar.over {
-  fill: var(--critical, #c0392b);
+  fill: color-mix(in srgb, var(--bad) 75%, var(--bg));
 }
 /* The limit, dashed as the Resources view draws it. */
 .capacity-supply {
-  stroke: var(--text, #222);
+  stroke: var(--text);
   stroke-width: 1.5;
   stroke-dasharray: 4 2;
 }
@@ -3512,12 +3612,10 @@ button.why-row:focus-visible {
   font-size: 11px;
 }
 .usage-key.capacity-demand-key {
-  background: var(--accent, #4a7bd0);
-  opacity: 0.6;
+  background: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 .usage-key.capacity-over-key {
-  background: var(--critical, #c0392b);
-  opacity: 0.6;
+  background: color-mix(in srgb, var(--bad) 75%, var(--bg));
 }
 .capacity-table {
   margin: 4px 8px;
@@ -3533,15 +3631,16 @@ button.why-row:focus-visible {
 .usage-results {
   margin-top: 0.5rem;
 }
+/* Light enough that the limit reads across them. */
 .usage-actual,
 .usage-actual-key {
-  fill: var(--accent);
-  background: var(--accent);
+  fill: color-mix(in srgb, var(--graphite) 75%, var(--bg));
+  background: color-mix(in srgb, var(--graphite) 75%, var(--bg));
 }
 .usage-remaining,
 .usage-remaining-key {
-  fill: var(--steel);
-  background: var(--steel);
+  fill: color-mix(in srgb, var(--steel) 75%, var(--bg));
+  background: color-mix(in srgb, var(--steel) 75%, var(--bg));
 }
 /* Over the limit: the same fills, outlined, so the split still shows. */
 .usage-over .usage-actual,
@@ -3713,7 +3812,7 @@ tr.usage-over td,
   left: 0;
   z-index: 4;
   background: var(--bg);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--focus);
 }
 .new-row-input {
   position: absolute;
@@ -3728,9 +3827,9 @@ tr.usage-over td,
   font-size: var(--data-size);
 }
 .new-row-input:focus {
-  border-color: var(--accent);
+  border-color: var(--focus);
   outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent);
 }
 .new-row-input.right {
   text-align: right;
@@ -3804,9 +3903,9 @@ tr.usage-over td,
   font: inherit;
 }
 .wbs-picker input:focus {
-  border-color: var(--accent);
+  border-color: var(--focus);
   outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent);
 }
 .wbs-picker ul {
   overflow: auto;
@@ -3823,14 +3922,14 @@ tr.usage-over td,
   cursor: pointer;
 }
 .wbs-picker li[aria-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--focus) 16%, transparent);
 }
 .wbs-picker li .muted {
   font-size: 12px;
 }
 
 /* The Trend view: the milestone trend chart, its milestones and its table.
- * The finish is ink; milestones are steel, survey blue, amber and green,
+ * The finish is ink; milestones are steel, grey, orange and leaf,
  * each dashed differently, and each line is labelled at its end. */
 .trend-milestones {
   display: flex;
@@ -3886,7 +3985,7 @@ tr.usage-over td,
 }
 .trend-line-2 path,
 .trend-line-2 .trend-dot {
-  stroke: var(--accent);
+  stroke: var(--muted);
 }
 .trend-line-2 path {
   stroke-dasharray: 3 3;
@@ -3916,7 +4015,7 @@ tr.usage-over td,
   fill: var(--steel);
 }
 .trend-line-2 .trend-dot-achieved {
-  fill: var(--accent);
+  fill: var(--muted);
 }
 .trend-line-3 .trend-dot-achieved {
   fill: var(--warn);
@@ -3950,4 +4049,24 @@ tr.usage-over td,
 }
 .toolbar-grid[inert] {
   opacity: 0.45;
+}
+/* A raised or chosen background is too faint to show the keyboard's place by itself. */
+.tool-button:focus-visible,
+.tool-item:focus-visible,
+.chip-remove:focus-visible,
+.menu-item:focus-visible,
+.inspector-remove:focus-visible,
+.inspector-link:focus-visible,
+.branch-switch:focus-visible,
+.explain-stop:focus-visible,
+.history-entry:focus-visible,
+.history-activity:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.palette-list li.chosen,
+.inspector-option.on,
+.history-entry[aria-pressed="true"],
+.wbs-picker li[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--focus);
 }

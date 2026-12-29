@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { type LineMode, type Logic, type Picture, barOf, drawBody } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -88,6 +88,15 @@ describe("an activity's bar", () => {
   });
 });
 
+describe("a bar's shape", () => {
+  it("is thinner for work done, centred on work left", () => {
+    // The row's whole bar, half of it while leveling is on, and the printed bar.
+    expect(doneIn(10)).toEqual({ top: 2, height: 6 });
+    expect(doneIn(7)).toEqual({ top: 1, height: 5 });
+    expect(doneIn(6)).toEqual({ top: 1, height: 4 });
+  });
+});
+
 describe("logic lines on the chart", () => {
   /** A canvas context that draws nothing and says what it was asked. */
   function recorder() {
@@ -99,7 +108,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", hivis: "", hivisInk: "", focus: "", leveled: "", leveledCritical: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", driving: "", drivingInk: "", drivingLine: "", drivingEdge: "", focus: "", leveled: "", leveledCritical: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {
@@ -273,7 +282,7 @@ describe("logic lines on the chart", () => {
     });
     return { ctx: watched, made, widths };
   }
-  const marked = { ...colours, hivis: "amber", leveled: "purple", leveledCritical: "magenta" };
+  const marked = { ...colours, drivingLine: "amber", leveled: "purple", leveledCritical: "magenta" };
 
   it("outlines a milestone on the path last, outside the ring of a leveled point at the same place", () => {
     const { ctx, made } = strokes();
@@ -297,6 +306,40 @@ describe("logic lines on the chart", () => {
     // The outline's inner edge is outside the ring's outer edge.
     const [r, o] = [made[ring], made[outline]];
     expect((o?.size ?? 0) - (o?.width ?? 0) / 2).toBeGreaterThanOrEqual((r?.size ?? 0) + (r?.width ?? 0) / 2);
+    // So is the edge's, where the theme draws one.
+    const edged = strokes();
+    drawBody(edged.ctx, { ...marked, drivingEdge: "edge" }, shown);
+    const [r2, e] = [edged.made.find((s) => s.style === "magenta"), edged.made.find((s) => s.style === "edge")];
+    expect(e).toBeDefined();
+    expect((e?.size ?? 0) - (e?.width ?? 0) / 2).toBeGreaterThanOrEqual((r2?.size ?? 0) + (r2?.width ?? 0) / 2);
+  });
+
+  it("rings a milestone leveling didn't delay with a gap, and with none on the resource critical path", () => {
+    const magentaFills = (critical: boolean) => {
+      let style = "";
+      let fills = 0;
+      const ctx = new Proxy(recorder().ctx, {
+        set: (_target, key, value) => {
+          if (key === "fillStyle") style = value as string;
+          return true;
+        },
+        get: (target, key) => (key === "fill" ? () => void (fills += style === "magenta" ? 1 : 0) : target[key as keyof CanvasRenderingContext2D]),
+      });
+      const shown = picture(400, "none");
+      shown.rows = sample({
+        type: ["task", "finish-milestone", "task"],
+        leveling: "resource_limited",
+        leveled_start: [null, "2026-01-09 17:00", null],
+        leveled_finish: [null, "2026-01-09 17:00", null],
+        on_resource_critical_path: [false, critical, false],
+      } as never);
+      shown.times = timesOf(shown.rows);
+      shown.leveling = true;
+      drawBody(ctx, marked, shown);
+      return fills;
+    };
+    expect(magentaFills(true)).toBe(1);
+    expect(magentaFills(false)).toBe(0);
   });
 
   it("shows a chain's step through a resource link on the link, not on a relationship between the same activities", () => {
@@ -367,8 +410,136 @@ describe("logic lines on the chart", () => {
       path: { ids: new Set([1, 3]), relationships: new Set(), edges: new Set(), numbers: new Map([[3, 1], [1, 2]]), focus: null },
     };
     drawBody(watched, colours, shown);
-    expect(alphas).toContain(0.28);
+    expect(alphas).toContain(0.85);
     expect(texts.filter((t) => t === "1" || t === "2").sort()).toEqual(["1", "2"]);
+  });
+
+  it("edges the driving path's outlines, lines and heads under the gold, and the focused bar not at all", () => {
+    /** Each outline or line stroked, and each head filled: its style and width, in order. */
+    const record = (drivingEdge: string) => {
+      const { ctx } = recorder();
+      const made: string[] = [];
+      let [stroke, fill, width] = ["", "", 1];
+      const watched = new Proxy(ctx, {
+        set: (_target, key, value) => {
+          if (key === "strokeStyle") stroke = value as string;
+          if (key === "fillStyle") fill = value as string;
+          if (key === "lineWidth") width = value as number;
+          return true;
+        },
+        get: (target, key) => {
+          if (key === "stroke" || key === "strokeRect") return () => made.push(`${key} ${stroke} ${width}`);
+          if (key === "fill") return () => made.push(`fill ${fill}`);
+          return target[key as keyof CanvasRenderingContext2D];
+        },
+      });
+      const shown = picture(400, "all");
+      // A1 drives A2 along the chain; the explain panel points at A2.
+      shown.logic = { ...shown.logic, path: { ids: new Set([1, 2]), relationships: new Set([1]), edges: new Set(), focus: 2 } };
+      drawBody(watched, { ...colours, drivingLine: "gold", drivingEdge, focus: "ink", muted: "grey" }, shown);
+      return made;
+    };
+    const made = record("edge");
+    // A1's outline: the edge, 1 px wider each side, then the gold. A2's: the focus colour alone.
+    expect(made.filter((m) => m.startsWith("strokeRect"))).toEqual(["strokeRect edge 5", "strokeRect gold 3", "strokeRect ink 3"]);
+    // The chain's line: its edge and the edge round its head, then the gold line and head over them.
+    const line = made.filter((m) => /edge|gold/.test(m) && !m.startsWith("strokeRect"));
+    expect(line).toEqual(["stroke edge 5", "fill edge", "stroke edge 2", "stroke gold 3", "fill gold"]);
+    // With no edge, as the dark theme has, only the gold.
+    const plain = record("transparent");
+    expect(plain.some((m) => m.includes("transparent"))).toBe(false);
+    expect(plain.filter((m) => m.startsWith("strokeRect"))).toEqual(["strokeRect gold 3", "strokeRect ink 3"]);
+  });
+
+  it("fills a critical bar solid red with an ink edge, and an ordinary bar with no edge", () => {
+    const { ctx } = recorder();
+    const fills: { style: string; h: number }[] = [];
+    const edges: { style: string; width: number; h: number }[] = [];
+    let [fill, stroke, width] = ["", "", 1];
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "fillStyle") fill = value as string;
+        if (key === "strokeStyle") stroke = value as string;
+        if (key === "lineWidth") width = value as number;
+        return true;
+      },
+      get: (target, key) => {
+        if (key === "fillRect") return (_x: number, _y: number, _w: number, h: number) => fills.push({ style: fill, h });
+        if (key === "strokeRect") return (_x: number, _y: number, _w: number, h: number) => edges.push({ style: stroke, width, h });
+        return target[key as keyof CanvasRenderingContext2D];
+      },
+    });
+    const shown = picture(400, "none");
+    shown.rows = sample({ critical: [true, false, false] });
+    drawBody(watched, { ...colours, text: "ink", critical: "red", bar: "steel" }, shown);
+    const red = fills.filter((f) => f.style === "red");
+    const steel = fills.filter((f) => f.style === "steel");
+    // One solid block each: the critical bar as tall as the others.
+    expect(red).toHaveLength(1);
+    expect(steel).toHaveLength(2);
+    expect(red[0]?.h).toBe(steel[0]?.h);
+    expect(edges).toEqual([{ style: "ink", width: 1, h: (red[0]?.h ?? 0) - 1 }]);
+  });
+
+  it("edges a critical bar too narrow for an outline along its top and bottom", () => {
+    const { ctx } = recorder();
+    const fills: { style: string; y: number; h: number }[] = [];
+    let fill = "";
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "fillStyle") fill = value as string;
+        return true;
+      },
+      get: (target, key) =>
+        key === "fillRect" ? (_x: number, y: number, _w: number, h: number) => fills.push({ style: fill, y, h }) : target[key as keyof CanvasRenderingContext2D],
+    });
+    const shown = picture(400, "none");
+    // One working hour: under a pixel wide at this scale.
+    shown.rows = sample({ critical: [true, false, false], remaining_duration_hours: [1, 40, 40], early_finish: ["2026-01-05 09:00", "2026-01-09 17:00", "2026-01-09 17:00"] });
+    shown.times = timesOf(shown.rows);
+    drawBody(watched, { ...colours, text: "ink", critical: "red", bar: "steel" }, shown);
+    const red = fills.find((f) => f.style === "red");
+    const ink = fills.filter((f) => f.style === "ink");
+    expect(ink).toHaveLength(2);
+    expect(ink.map((f) => f.h)).toEqual([1, 1]);
+    expect(ink[0]?.y).toBe(red?.y);
+    expect((ink[1]?.y ?? 0) + 1).toBe((red?.y ?? 0) + (red?.h ?? 0));
+  });
+
+  it("leaves a critical bar narrower than a pixel showing inside the driving path's edge", () => {
+    const { ctx } = recorder();
+    const fills: { style: string; x: number; w: number }[] = [];
+    const rects: { style: string; x: number; w: number; width: number }[] = [];
+    let [fill, stroke, width] = ["", "", 1];
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "fillStyle") fill = value as string;
+        if (key === "strokeStyle") stroke = value as string;
+        if (key === "lineWidth") width = value as number;
+        return true;
+      },
+      get: (target, key) => {
+        if (key === "fillRect") return (x: number, _y: number, w: number) => fills.push({ style: fill, x, w });
+        if (key === "strokeRect") return (x: number, _y: number, w: number) => rects.push({ style: stroke, x, w, width });
+        return target[key as keyof CanvasRenderingContext2D];
+      },
+    });
+    const shown = picture(400, "none");
+    // One working hour, under a pixel wide at this scale, and a task with no length: each painted 1 px wide.
+    shown.rows = sample({ critical: [true, true, false], remaining_duration_hours: [1, 0, 40], early_finish: ["2026-01-05 09:00", "2026-01-05 08:00", "2026-01-09 17:00"] });
+    shown.times = timesOf(shown.rows);
+    shown.logic = { ...shown.logic, path: { ids: new Set([1, 2]), relationships: new Set(), edges: new Set() } };
+    drawBody(watched, { ...colours, critical: "red", drivingLine: "gold", drivingEdge: "edge" }, shown);
+    const reds = fills.filter((f) => f.style === "red");
+    const edges = rects.filter((r) => r.style === "edge");
+    expect(reds).toHaveLength(2);
+    expect(edges).toHaveLength(2);
+    reds.forEach((red, n) => {
+      const edge = edges[n];
+      // The edge's inner sides fall outside the painted bar.
+      expect((edge?.x ?? 0) + (edge?.width ?? 0) / 2).toBeLessThanOrEqual(red.x);
+      expect((edge?.x ?? 0) + (edge?.w ?? 0) - (edge?.width ?? 0) / 2).toBeGreaterThanOrEqual(red.x + red.w);
+    });
   });
 
   it("draws only the selected activity's lines, or none", () => {
