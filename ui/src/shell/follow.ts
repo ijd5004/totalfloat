@@ -57,11 +57,13 @@ export class Following {
   /**
    * The latest load finished, showing the summary's `branch` and `head`, or
    * failed (`shown` false). Whether to load again, for a skipped notice it
-   * didn't show.
+   * didn't show. A load whose reads weren't `pinned` to the summary's view
+   * may show a later view in its rows than its summary names, so it meets
+   * no notice and the next of its point loads.
    */
-  finished(shown: boolean, branch: string | null, head: string | null): boolean {
+  finished(shown: boolean, branch: string | null, head: string | null, pinned = true): boolean {
     this.out = false;
-    const fetched = shown ? pointOf(branch, head) : null;
+    const fetched = shown && pinned ? pointOf(branch, head) : null;
     const unmet = [...this.skipped].some((point) => point !== fetched);
     this.skipped.clear();
     if (unmet) return true;
@@ -79,15 +81,22 @@ export class Following {
   }
 
   /**
-   * After a change whose answer named the server's `head`: the point to load
-   * for, and whether the load still out is for it, so none need start. A
-   * change that waits holds like a skipped notice: if that load fails or
-   * shows another point, the page loads again.
+   * After a change whose answer named the server's `head`, and the `branch`
+   * it recorded on if it names one: the point to load for, whether the load
+   * still out is for it, and whether a finished load already shows it, so
+   * none need start. A change that waits holds like a skipped notice: if
+   * that load fails or shows another point, the page loads again. With no
+   * branch named, a finished load isn't taken: the server may show another
+   * branch at that head.
    */
-  after(head: string | null | undefined): { point: string | null; waits: boolean } {
+  after(
+    head: string | null | undefined,
+    branch: string | null = null,
+  ): { point: string | null; waits: boolean; shown: boolean } {
     const point = pointOf(this.branch, head);
     const waits = this.out && point !== null && point === this.aimed;
     if (waits) this.skipped.add(point);
-    return { point, waits };
+    const shown = !this.out && branch !== null && branch === this.branch && point !== null && point === this.aimed;
+    return { point, waits, shown };
   }
 }

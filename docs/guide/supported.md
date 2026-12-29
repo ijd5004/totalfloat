@@ -64,7 +64,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 ## Baselines and earned value
 
-- Compare with a baseline file or a [history](history.md) baseline, and variance reports.
+- Compare with a baseline file or a [history](history.md) baseline, and variance reports. `query` and `check` also take an MS Project XML file as the baseline.
 - Earned value: PV, EV, AC, SPI, CPI and EAC.
 - Baselines stored inside an XER file aren't read yet.
 

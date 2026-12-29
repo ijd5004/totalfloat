@@ -1643,24 +1643,32 @@ fn impact(
     }: Measured,
 ) -> Impact {
     // `compare` looks at activities on both sides, so new and removed ones are
-    // counted here.
-    let critical_in = |schedule: &Schedule, code: &str| {
-        schedule
-            .activity_by_code(code)
-            .is_some_and(|a| critical(schedule, a))
+    // counted here. Each side's first activity with each code, as
+    // `activity_by_code` finds it, is looked up in a map built once, so a
+    // batch that adds many activities doesn't search them all for each.
+    let critical_codes = |schedule: &Schedule, wanted: &[totalfloat_diff::ActivityRef]| {
+        let mut first: BTreeMap<&str, &Activity> = BTreeMap::new();
+        if !wanted.is_empty() {
+            for activity in schedule.activities.values() {
+                first.entry(activity.code.as_str()).or_insert(activity);
+            }
+        }
+        wanted
+            .iter()
+            .filter(|a| {
+                first
+                    .get(a.code.as_str())
+                    .is_some_and(|activity| critical(schedule, activity))
+            })
+            .map(|a| a.code.clone())
+            .collect::<Vec<String>>()
     };
-    for added in &comparison.added {
-        if critical_in(now, &added.code) {
-            comparison.became_critical.push(added.code.clone());
-            comparison.counts.became_critical += 1;
-        }
-    }
-    for deleted in &comparison.deleted {
-        if critical_in(was, &deleted.code) {
-            comparison.left_critical.push(deleted.code.clone());
-            comparison.counts.left_critical += 1;
-        }
-    }
+    let became = critical_codes(now, &comparison.added);
+    let left = critical_codes(was, &comparison.deleted);
+    comparison.counts.became_critical += became.len();
+    comparison.became_critical.extend(became);
+    comparison.counts.left_critical += left.len();
+    comparison.left_critical.extend(left);
     let counts = comparison.counts;
     let codes = |list: &[totalfloat_diff::ActivityRef]| -> Vec<String> {
         list.iter().map(|a| a.code.clone()).collect()

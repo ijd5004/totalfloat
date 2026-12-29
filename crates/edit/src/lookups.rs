@@ -9,8 +9,9 @@ use totalfloat_model::{ActivityId, ProjectId, RelationshipId, RelationshipType, 
 
 /// Lookups for one project, kept across a batch of edits by
 /// [`apply_with`](crate::apply_with). Built on first use, kept current by the
-/// edits that add activities and links, and dropped by any other edit
-/// through `apply_with`. A project with rows added or removed some other way
+/// edits that add activities and links, used as they are by a resource
+/// assignment, which changes neither, and dropped by any other edit through
+/// `apply_with`. A project with rows added or removed some other way
 /// is noticed by its counts and last IDs, and the lookups are built again.
 /// A change that keeps those, such as a renamed activity or a link given a
 /// new type, isn't: call [`forget`](Self::forget) after changing the project
@@ -29,6 +30,14 @@ impl Lookups {
         }
         self.held
             .get_or_insert_with(|| Held::build(schedule, stamp))
+    }
+
+    /// The lookups for `schedule` if they're current, without building them:
+    /// for an edit that only reads them, so it's never slower than searching.
+    pub(crate) fn if_current(&self, schedule: &Schedule) -> Option<&Held> {
+        self.held
+            .as_ref()
+            .filter(|held| held.stamp == Stamp::of(schedule))
     }
 
     /// Drops the lookups, after an edit that may have changed what they hold.

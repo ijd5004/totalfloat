@@ -1,5 +1,6 @@
 //! `totalfloat check --baseline`: DCMA checks 11 (missed tasks) and 14
-//! (baseline execution index) against an earlier update (docs/CHECKS.md).
+//! (baseline execution index) against an earlier update (docs/CHECKS.md),
+//! and `query --baseline` with an MS Project XML baseline.
 
 #![allow(clippy::unwrap_used, reason = "test helpers outside #[test] functions")]
 
@@ -517,4 +518,188 @@ fn a_project_picked_alone_that_pairs_with_nothing_is_n_a() {
     let checks = report["projects"][0]["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 23);
     assert!(checks.iter().any(|c| c["outcome"] != "not-applicable"));
+}
+
+/// A synthetic MS Project XML plan whose stored dates are the ones the engine
+/// calculates for it.
+const XML_PLAN: &str = "../../fixtures/msproject/baseline-plan.xml";
+
+/// The XML plan imported as XER, and an update of it a week later: A1
+/// finished on time, A3 late, and A2, due by then, hasn't started.
+fn xml_plan_and_update(dir: &Path) -> (PathBuf, PathBuf) {
+    let path = |name: &str| dir.join(name);
+    let (plan, current) = (path("plan.xer"), path("current.xer"));
+    ok(&["import", XML_PLAN, "-o", text(&plan)]);
+    // The XML's stored finishes, which an XML baseline reads, are the
+    // imported plan's, so the two are the same plan.
+    let rows: Value = serde_json::from_str(&ok(&[
+        "query",
+        text(&plan),
+        "--columns",
+        "code,early_finish",
+        "--json",
+    ]))
+    .unwrap();
+    let finishes: Vec<(&str, &str)> = rows["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["code"].as_str().unwrap(),
+                r["early_finish"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        finishes,
+        [
+            ("A1", "2026-01-06 17:00"),
+            ("A2", "2026-01-07 17:00"),
+            ("A3", "2026-01-07 17:00"),
+            ("A4", "2026-01-14 17:00"),
+            ("A5", "2026-01-16 17:00"),
+        ]
+    );
+    std::fs::write(
+        path("update.json"),
+        r#"[
+  {"op":"set_progress","activity":"A1","actual_start":"2026-01-05 08:00","actual_finish":"2026-01-06 17:00"},
+  {"op":"set_progress","activity":"A3","actual_start":"2026-01-05 08:00","actual_finish":"2026-01-09 17:00"}
+]"#,
+    )
+    .unwrap();
+    ok(&[
+        "edit",
+        text(&plan),
+        "--data-date",
+        "2026-01-12 08:00",
+        "--edits",
+        text(&path("update.json")),
+        "-o",
+        text(&current),
+    ]);
+    (plan, current)
+}
+
+/// `check --baseline plan.xml` gives the checks against a baseline that the
+/// same plan as XER gives (#313).
+#[test]
+fn an_ms_project_xml_baseline_checks_as_the_same_plan_in_xer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, current) = xml_plan_and_update(dir.path());
+    let check = |baseline: &str| -> Value {
+        serde_json::from_str(&ok(&[
+            "check",
+            text(&current),
+            "--baseline",
+            baseline,
+            "--json",
+        ]))
+        .unwrap()
+    };
+    let (xer, xml) = (check(text(&plan)), check(XML_PLAN));
+    for id in [
+        "dcma-11-missed-tasks",
+        "dcma-14-bei",
+        "current-execution-index",
+        "total-float-consumption-index",
+    ] {
+        assert_eq!(check_of(&xml, id), check_of(&xer, id), "{id}");
+    }
+    let missed = check_of(&xml, "dcma-11-missed-tasks");
+    assert_eq!(missed["outcome"], "fail", "{missed}");
+    assert_eq!(
+        missed["listed"],
+        serde_json::json!(["A2", "A3"]),
+        "{missed}"
+    );
+    let index = check_of(&xml, "dcma-14-bei");
+    assert_eq!(index["listed"], serde_json::json!(["A2"]), "{index}");
+}
+
+/// `query --baseline plan.xml` matches activities by Activity ID, as the same
+/// plan as XER does, and gives the XML's stored dates (#313).
+#[test]
+fn query_matches_an_ms_project_xml_baseline_by_activity_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, current) = xml_plan_and_update(dir.path());
+    let query = |baseline: &str| -> Value {
+        serde_json::from_str(&ok(&[
+            "query",
+            text(&current),
+            "--baseline",
+            baseline,
+            "--columns",
+            "code,baseline_start,baseline_finish,finish_variance_hours",
+            "--json",
+        ]))
+        .unwrap()
+    };
+    let (xer, xml) = (query(text(&plan)), query(XML_PLAN));
+    assert_eq!(xml["rows"], xer["rows"]);
+    let summary = &xml["baseline"];
+    assert_eq!(
+        (
+            &summary["matched"],
+            &summary["only_here"],
+            &summary["only_in_baseline"]
+        ),
+        (&5.into(), &0.into(), &0.into()),
+        "{summary}"
+    );
+    let a3 = xml["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "A3")
+        .unwrap();
+    assert_eq!(a3["baseline_finish"], "2026-01-07 17:00", "{a3}");
+    // The XML's dates are read as it stores them, never calculated: a Finish
+    // a day later than the engine would give is the one shown.
+    let moved = dir.path().join("moved.xml");
+    let xml = std::fs::read_to_string(XML_PLAN).unwrap();
+    let a3_finish = "<Name>Order steel</Name><OutlineLevel>1</OutlineLevel><OutlineNumber>3</OutlineNumber>\
+                     <Start>2026-01-05T08:00:00</Start><Finish>2026-01-07T17:00:00</Finish>";
+    assert!(xml.contains(a3_finish));
+    std::fs::write(
+        &moved,
+        xml.replace(
+            a3_finish,
+            &a3_finish.replace("2026-01-07T17:00:00", "2026-01-08T17:00:00"),
+        ),
+    )
+    .unwrap();
+    let doc = query(text(&moved));
+    let a3 = doc["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "A3")
+        .unwrap();
+    assert_eq!(a3["baseline_finish"], "2026-01-08 17:00", "{a3}");
+}
+
+/// An MS Project XML baseline the reader refuses reports `import-refused`,
+/// as `import` does, and exits 1, as any XML baseline did before XML was
+/// accepted (#313).
+#[test]
+fn an_ms_project_xml_baseline_the_reader_refuses_is_import_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let broken = dir.path().join("broken.xml");
+    std::fs::write(
+        &broken,
+        "<Project><Tasks><Task><UID>x</UID><Name>A</Name></Task></Tasks></Project>",
+    )
+    .unwrap();
+    for command in ["check", "query"] {
+        let (code, stdout, _) =
+            run(&[command, TWO_PROJECTS, "--baseline", text(&broken), "--json"]);
+        assert_eq!(code, Some(1), "{command}: {stdout}");
+        let doc: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(
+            doc["error"]["code"], "import-refused",
+            "{command}: {stdout}"
+        );
+    }
 }

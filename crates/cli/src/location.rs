@@ -90,6 +90,21 @@ pub fn read(path: &Path) -> Result<RawXer, CliError> {
     read_xer_bytes(bytes, &path)
 }
 
+/// Reads a baseline: what [`read`] reads, or an MS Project XML file, whose
+/// tasks' dates are taken as the file stores them ([`crate::import::baseline`]).
+///
+/// # Errors
+///
+/// What [`read`] or [`crate::import::baseline`] refuses.
+pub fn read_baseline(path: &Path) -> Result<RawXer, CliError> {
+    if let Located::File(file) = locate(path)
+        && crate::import::is_xml(&file)
+    {
+        return crate::import::baseline(&file);
+    }
+    read(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

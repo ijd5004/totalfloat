@@ -777,7 +777,7 @@ fn baselines(
         }
         return Ok(vec![None; selected.len()]);
     };
-    let loaded = Loaded::new(crate::location::read(Path::new(location))?);
+    let loaded = Loaded::new(crate::location::read_baseline(Path::new(location))?);
     let mut found = Vec::with_capacity(selected.len());
     if let Some(id) = against.project {
         let Some(held) = loaded.schedules.iter().find(|s| s.project.id.0 == id) else {
