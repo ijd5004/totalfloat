@@ -423,9 +423,11 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         // leveled ring, so neither covers the other.
         const x = bar.at - left;
         const focused = path.focus === id;
-        diamond(x, same ? r + 5.5 : r + 3);
+        const edge = !focused && edged(colours);
+        // Round a leveled ring, the edge's extra width moves out too, so it stays clear of the ring.
+        diamond(x, same ? r + 5.5 + (edge ? PATH_EDGE / 2 : 0) : r + 3);
         // The edge first, under the gold; what the explain panel points at has none.
-        if (!focused && edged(colours)) {
+        if (edge) {
           ctx.strokeStyle = colours.drivingEdge;
           ctx.lineWidth = PATH_WIDTH + PATH_EDGE;
           ctx.stroke();
@@ -476,7 +478,9 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     if (onPath && path && ends) {
       const focused = path.focus === id;
       const tall = split ? 2 * barHeight + 2 : barHeight;
-      const outline = [ends.left - left - 2.5, barTop - 2.5, ends.right - ends.left + 5, tall + 5] as const;
+      // Round the bar as painted, each piece at least 1 px wide, so the edge leaves a short bar showing.
+      const right = Math.max(ends.right, ...[bar.actual, bar.remaining, split ? bar.leveled : undefined].flatMap((piece) => (piece ? [piece[0] + 1] : [])));
+      const outline = [ends.left - left - 2.5, barTop - 2.5, right - ends.left + 5, tall + 5] as const;
       // The edge first, under the gold; what the explain panel points at has none.
       if (!focused && edged(colours)) {
         ctx.strokeStyle = colours.drivingEdge;
@@ -707,8 +711,8 @@ function stroke(ctx: CanvasRenderingContext2D, colours: Colours, line: Line, edg
   const [x0] = points[points.length - 2] ?? [0, 0];
   const way = Math.sign(x1 - x0) || 1;
   const size = line.onPath ? 7 : 5;
-  // A heavy line stops inside its head, so its square end doesn't show past the tip.
-  const short = line.onPath ? Math.min(size / 2, Math.abs(x1 - x0)) : 0;
+  // An edged line stops inside its head, so its square end doesn't show past the tip.
+  const short = line.onPath && edged(colours) ? Math.min(size / 2, Math.abs(x1 - x0)) : 0;
   ctx.beginPath();
   points.forEach(([x, y], n) => (n === 0 ? ctx.moveTo(x, y) : n === points.length - 1 ? ctx.lineTo(x - way * short, y) : ctx.lineTo(x, y)));
   ctx.stroke();

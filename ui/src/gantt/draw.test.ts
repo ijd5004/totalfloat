@@ -306,6 +306,12 @@ describe("logic lines on the chart", () => {
     // The outline's inner edge is outside the ring's outer edge.
     const [r, o] = [made[ring], made[outline]];
     expect((o?.size ?? 0) - (o?.width ?? 0) / 2).toBeGreaterThanOrEqual((r?.size ?? 0) + (r?.width ?? 0) / 2);
+    // So is the edge's, where the theme draws one.
+    const edged = strokes();
+    drawBody(edged.ctx, { ...marked, drivingEdge: "edge" }, shown);
+    const [r2, e] = [edged.made.find((s) => s.style === "magenta"), edged.made.find((s) => s.style === "edge")];
+    expect(e).toBeDefined();
+    expect((e?.size ?? 0) - (e?.width ?? 0) / 2).toBeGreaterThanOrEqual((r2?.size ?? 0) + (r2?.width ?? 0) / 2);
   });
 
   it("rings a milestone leveling didn't delay with a gap, and with none on the resource critical path", () => {
@@ -498,6 +504,42 @@ describe("logic lines on the chart", () => {
     expect(ink.map((f) => f.h)).toEqual([1, 1]);
     expect(ink[0]?.y).toBe(red?.y);
     expect((ink[1]?.y ?? 0) + 1).toBe((red?.y ?? 0) + (red?.h ?? 0));
+  });
+
+  it("leaves a critical bar narrower than a pixel showing inside the driving path's edge", () => {
+    const { ctx } = recorder();
+    const fills: { style: string; x: number; w: number }[] = [];
+    const rects: { style: string; x: number; w: number; width: number }[] = [];
+    let [fill, stroke, width] = ["", "", 1];
+    const watched = new Proxy(ctx, {
+      set: (_target, key, value) => {
+        if (key === "fillStyle") fill = value as string;
+        if (key === "strokeStyle") stroke = value as string;
+        if (key === "lineWidth") width = value as number;
+        return true;
+      },
+      get: (target, key) => {
+        if (key === "fillRect") return (x: number, _y: number, w: number) => fills.push({ style: fill, x, w });
+        if (key === "strokeRect") return (x: number, _y: number, w: number) => rects.push({ style: stroke, x, w, width });
+        return target[key as keyof CanvasRenderingContext2D];
+      },
+    });
+    const shown = picture(400, "none");
+    // One working hour, under a pixel wide at this scale, and a task with no length: each painted 1 px wide.
+    shown.rows = sample({ critical: [true, true, false], remaining_duration_hours: [1, 0, 40], early_finish: ["2026-01-05 09:00", "2026-01-05 08:00", "2026-01-09 17:00"] });
+    shown.times = timesOf(shown.rows);
+    shown.logic = { ...shown.logic, path: { ids: new Set([1, 2]), relationships: new Set(), edges: new Set() } };
+    drawBody(watched, { ...colours, critical: "red", drivingLine: "gold", drivingEdge: "edge" }, shown);
+    const reds = fills.filter((f) => f.style === "red");
+    const edges = rects.filter((r) => r.style === "edge");
+    expect(reds).toHaveLength(2);
+    expect(edges).toHaveLength(2);
+    reds.forEach((red, n) => {
+      const edge = edges[n];
+      // The edge's inner sides fall outside the painted bar.
+      expect((edge?.x ?? 0) + (edge?.width ?? 0) / 2).toBeLessThanOrEqual(red.x);
+      expect((edge?.x ?? 0) + (edge?.w ?? 0) - (edge?.width ?? 0) / 2).toBeGreaterThanOrEqual(red.x + red.w);
+    });
   });
 
   it("draws only the selected activity's lines, or none", () => {

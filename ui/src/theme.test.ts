@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DIMMED, PAPER_COLOURS } from "./gantt/draw";
 
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+// With Unix line ends, as a Windows checkout may not have them.
+const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 /** The custom properties set in the first block after `opening`. */
 function tokens(opening: string): Map<string, string> {
