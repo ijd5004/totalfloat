@@ -23,10 +23,18 @@ export interface Colours {
   dataDate: string;
   today: string;
   font: string;
-  /** Hi-vis amber for a driving path or an explain chain, and the ink drawn on it. */
-  hivis: string;
-  hivisInk: string;
-  /** Survey blue for what the explain panel points at. */
+  /**
+   * Gold for a driving path or an explain chain: `driving` fills a mark,
+   * with `drivingInk` on it and round it; `drivingLine` outlines and joins
+   * marks on the page, and `drivingEdge` edges those outlines and lines
+   * about 1 px each side, where gold alone wouldn't read on light paper.
+   * `transparent` or empty draws no edge.
+   */
+  driving: string;
+  drivingInk: string;
+  drivingLine: string;
+  drivingEdge: string;
+  /** Neutral, for what the explain panel points at. */
   focus: string;
   /** Leveled dates, drawn under the plain bar while leveling is on. */
   leveled: string;
@@ -34,8 +42,17 @@ export interface Colours {
   leveledCritical: string;
 }
 
-/** How strongly what's off a highlighted path shows. */
-const DIMMED = 0.28;
+/** How strongly what's off a highlighted path shows: fainter, with its bars still 3:1 on the page and on a selected row. */
+export const DIMMED = 0.85;
+
+/** The driving path's outlines and lines: gold this wide, and its edge this much wider, about 1 px each side. */
+export const PATH_WIDTH = 3;
+export const PATH_EDGE = 2;
+
+/** Whether the theme edges the driving path. */
+function edged(colours: Colours): boolean {
+  return colours.drivingEdge !== "" && colours.drivingEdge !== "transparent";
+}
 
 /** The theme's colours, from the CSS variables on `element`. */
 /**
@@ -43,36 +60,41 @@ const DIMMED = 0.28;
  * of styles.css), whatever theme the screen is in.
  */
 export const PAPER_COLOURS = {
-  critical: "#c62828",
-  other: "#4a7bae",
-  actual: "#59636e",
-  band: "#18222d",
-  line: "#dce1e7",
-  muted: "#5b6774",
-  float: "#5b6774",
-  dataDate: "#b25e09",
+  critical: "#e02020",
+  other: "#44729f",
+  actual: "#58606e",
+  band: "#08111f",
+  raised: "#f2f5fd",
+  line: "#d0d6e4",
+  muted: "#58606e",
+  float: "#58606e",
+  dataDate: "#08111f",
+  /** The edge round critical work. */
+  ink: "#08111f",
 } as const;
 
 export function coloursOf(element: Element): Colours {
   const v = themeOf(element);
   return {
     bg: v("--bg", "#fff"),
-    band: v("--bg-raised", "#f6f7f9"),
-    chosen: v("--bg-chosen", "#dbe7fe"),
-    line: v("--line", "#d9dde3"),
-    text: v("--text", "#111827"),
-    muted: v("--muted", "#6b7280"),
-    bar: v("--steel", "#4a7bae"),
-    critical: v("--bad", "#b91c1c"),
-    actual: v("--graphite", "#59636e"),
-    float: v("--muted", "#6b7280"),
-    summary: v("--text", "#111827"),
-    dataDate: v("--warn", "#b45309"),
-    today: v("--live", "#15803d"),
+    band: v("--bg-raised", "#f2f5fd"),
+    chosen: v("--bg-chosen", "#e6ecfa"),
+    line: v("--line", "#d0d6e4"),
+    text: v("--text", "#08111f"),
+    muted: v("--muted", "#58606e"),
+    bar: v("--steel", "#44729f"),
+    critical: v("--critical", "#e02020"),
+    actual: v("--graphite", "#58606e"),
+    float: v("--muted", "#58606e"),
+    summary: v("--text", "#08111f"),
+    dataDate: v("--text", "#08111f"),
+    today: v("--live", "#4a7300"),
     font: fontOf(v),
-    hivis: v("--hivis", "#ffb000"),
-    hivisInk: v("--hivis-ink", "#4a2f00"),
-    focus: v("--accent", "#1f6fd1"),
+    driving: v("--driving", "#ffb000"),
+    drivingInk: v("--driving-ink", "#3d2600"),
+    drivingLine: v("--driving-line", "#ffb000"),
+    drivingEdge: v("--driving-edge", "#4a3200"),
+    focus: v("--focus", "#08111f"),
     leveled: v("--leveled", "#7b3fa0"),
     leveledCritical: v("--leveled-critical", "#c2185b"),
   };
@@ -121,7 +143,7 @@ export interface Logic {
 
 /**
  * A driving path or an explain chain: its activities, and the relationships
- * the chain runs along. Shown in hi-vis amber, with everything else dimmed.
+ * the chain runs along. Outlined in gold, with everything else dimmed.
  */
 export interface DrivingPath {
   /** The explain panel's numbers for its activities, by `task_id`, shown as badges. */
@@ -198,6 +220,31 @@ function barBox(h: number, split: boolean): { top: number; height: number } {
   if (!split) return { top: pad, height: h - 2 * pad };
   const inset = Math.max(2, pad - 3);
   return { top: inset, height: Math.floor((h - 2 * inset) / 2) - 1 };
+}
+
+/** The width of the ink edge round critical work's solid red, so it doesn't rest on red alone. */
+const CRITICAL_EDGE = 1;
+
+/** Fills a bar, solid; critical work then takes an ink edge inside it, or on a bar too narrow for one, along its top and bottom. */
+function fillBar(ctx: CanvasRenderingContext2D, colours: Colours, x: number, y: number, w: number, h: number, critical: boolean): void {
+  ctx.fillRect(x, y, w, h);
+  if (!critical) return;
+  if (w < 3) {
+    ctx.fillStyle = colours.text;
+    ctx.fillRect(x, y, w, CRITICAL_EDGE);
+    ctx.fillRect(x, y + h - CRITICAL_EDGE, w, CRITICAL_EDGE);
+    return;
+  }
+  ctx.strokeStyle = colours.text;
+  ctx.lineWidth = CRITICAL_EDGE;
+  ctx.strokeRect(x + CRITICAL_EDGE / 2, y + CRITICAL_EDGE / 2, w - CRITICAL_EDGE, h - CRITICAL_EDGE);
+  ctx.lineWidth = 1;
+}
+
+/** Where work done sits in a bar `height` tall: thinner than work left, so the two don't differ in colour alone. */
+export function doneIn(height: number): { top: number; height: number } {
+  const inset = Math.max(1, Math.round(height * 0.2));
+  return { top: inset, height: height - 2 * inset };
 }
 
 /** The pieces of activity `i`'s bar, all from dates the server sent. */
@@ -326,13 +373,16 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     if (bar.kind === "milestone") {
       const mid = y + h / 2;
       const r = h / 2 - pad / 2;
-      const diamond = (x: number, size: number) => {
-        ctx.beginPath();
+      const trace = (x: number, size: number) => {
         ctx.moveTo(x, mid - size);
         ctx.lineTo(x + size, mid);
         ctx.lineTo(x, mid + size);
         ctx.lineTo(x - size, mid);
         ctx.closePath();
+      };
+      const diamond = (x: number, size: number) => {
+        ctx.beginPath();
+        trace(x, size);
       };
       // Whether the leveled point rings the plain one.
       const same = bar.at !== undefined && bar.leveledAt !== undefined && Math.abs(bar.at - bar.leveledAt) < 1;
@@ -341,30 +391,49 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         ctx.fillStyle = colour;
         diamond(x, r);
         ctx.fill();
+        // Critical: solid, with an ink edge, as a critical bar has.
+        if (bar.critical) {
+          ctx.strokeStyle = colours.text;
+          ctx.lineWidth = CRITICAL_EDGE;
+          ctx.stroke();
+          ctx.lineWidth = 1;
+        }
       }
       if (bar.leveledAt !== undefined) {
         // The leveled point, after the plain one so it isn't covered: a
         // hollow diamond in the leveled colour, filled on the resource
         // critical path. Where the plain point is at the same place, it
-        // rings it instead.
+        // rings it instead, with a gap, or on the resource critical path
+        // with none.
         const x = bar.leveledAt - left;
         ctx.strokeStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
         ctx.lineWidth = 2;
         diamond(x, same ? r + 3 : r);
-        if (bar.resourceCritical && !same) {
+        if (bar.resourceCritical) {
+          if (same) trace(x, r);
           ctx.fillStyle = colours.leveledCritical;
-          ctx.fill();
+          ctx.fill("evenodd");
+          diamond(x, same ? r + 3 : r);
         }
         ctx.stroke();
         ctx.lineWidth = 1;
       }
       if (bar.at !== undefined && onPath && path) {
-        // Outlined in hi-vis, as a bar on the path is: last, and outside a
+        // Outlined in gold, as a bar on the path is: last, and outside a
         // leveled ring, so neither covers the other.
         const x = bar.at - left;
-        ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
-        ctx.lineWidth = 3;
-        diamond(x, same ? r + 5.5 : r + 3);
+        const focused = path.focus === id;
+        const edge = !focused && edged(colours);
+        // Round a leveled ring, the edge's extra width moves out too, so it stays clear of the ring.
+        diamond(x, same ? r + 5.5 + (edge ? PATH_EDGE / 2 : 0) : r + 3);
+        // The edge first, under the gold; what the explain panel points at has none.
+        if (edge) {
+          ctx.strokeStyle = colours.drivingEdge;
+          ctx.lineWidth = PATH_WIDTH + PATH_EDGE;
+          ctx.stroke();
+        }
+        ctx.strokeStyle = focused ? colours.focus : colours.drivingLine;
+        ctx.lineWidth = PATH_WIDTH;
         ctx.stroke();
         ctx.lineWidth = 1;
         badge(ctx, colours, path, id, x - r, mid);
@@ -388,27 +457,39 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     if (bar.remaining) {
       ctx.fillStyle = colour;
       const [a, b] = bar.remaining;
-      ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
+      fillBar(ctx, colours, a - left, barTop, Math.max(b - a, 1), barHeight, bar.critical);
     }
     if (bar.actual) {
       ctx.fillStyle = colours.actual;
       const [a, b] = bar.actual;
-      ctx.fillRect(a - left, barTop, Math.max(b - a, 1), barHeight);
+      const done = doneIn(barHeight);
+      ctx.fillRect(a - left, barTop + done.top, Math.max(b - a, 1), done.height);
     }
     if (bar.leveled && split) {
       // On the resource critical path: the critical-after-leveling colour.
       ctx.fillStyle = bar.resourceCritical ? colours.leveledCritical : colours.leveled;
       const [a, b] = bar.leveled;
-      ctx.fillRect(a - left, barTop + barHeight + 2, Math.max(b - a, 1), barHeight);
+      const leveledTop = barTop + barHeight + 2;
+      fillBar(ctx, colours, a - left, leveledTop, Math.max(b - a, 1), barHeight, bar.resourceCritical === true);
     }
     const ends = endsOf(bar, true);
     if (ends) bars.push({ left: ends.left - left, right: ends.right - left, top: y, bottom: y + h, id });
-    // On the highlighted path: outlined in hi-vis, numbered for the explain panel.
+    // On the highlighted path: outlined in gold, numbered for the explain panel.
     if (onPath && path && ends) {
-      ctx.strokeStyle = path.focus === id ? colours.focus : colours.hivis;
-      ctx.lineWidth = 3;
+      const focused = path.focus === id;
       const tall = split ? 2 * barHeight + 2 : barHeight;
-      ctx.strokeRect(ends.left - left - 2.5, barTop - 2.5, ends.right - ends.left + 5, tall + 5);
+      // Round the bar as painted, each piece at least 1 px wide, so the edge leaves a short bar showing.
+      const right = Math.max(ends.right, ...[bar.actual, bar.remaining, split ? bar.leveled : undefined].flatMap((piece) => (piece ? [piece[0] + 1] : [])));
+      const outline = [ends.left - left - 2.5, barTop - 2.5, right - ends.left + 5, tall + 5] as const;
+      // The edge first, under the gold; what the explain panel points at has none.
+      if (!focused && edged(colours)) {
+        ctx.strokeStyle = colours.drivingEdge;
+        ctx.lineWidth = PATH_WIDTH + PATH_EDGE;
+        ctx.strokeRect(...outline);
+      }
+      ctx.strokeStyle = focused ? colours.focus : colours.drivingLine;
+      ctx.lineWidth = PATH_WIDTH;
+      ctx.strokeRect(...outline);
       ctx.lineWidth = 1;
       badge(ctx, colours, path, id, ends.left - left, y + h / 2);
     }
@@ -500,7 +581,7 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
         path !== null &&
         (path.relationships.has(links.id[k] ?? -1) ||
           (links.driving[k] === true && path.edges.has(`${pred}>${succ}`)));
-      // Lines on the path go on top, in hi-vis, after the rest.
+      // Lines on the path go on top, in gold, after the rest.
       (onPath ? onTop : underneath).push({ points, driving: links.driving[k] === true, onPath });
       drawn.lines.push({ points, link: k });
       for (const edge of edgesOf(points, height, p.width)) {
@@ -526,6 +607,8 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
   ctx.globalAlpha = logic.path ? DIMMED : 1;
   for (const line of underneath) stroke(ctx, colours, line);
   ctx.globalAlpha = 1;
+  // The path's edges, then its gold over them, so where its lines meet no edge crosses the gold.
+  if (edged(colours)) for (const line of onTop) stroke(ctx, colours, line, true);
   for (const line of onTop) stroke(ctx, colours, line);
   return drawn;
 }
@@ -611,33 +694,46 @@ function drawHandOffs(ctx: CanvasRenderingContext2D, colours: Colours, p: Pictur
   return drawn;
 }
 
-/** A logic line and its arrowhead: driving solid, the rest dashed, the path's in hi-vis. */
-function stroke(ctx: CanvasRenderingContext2D, colours: Colours, line: Line): void {
+/**
+ * A logic line and its arrowhead: driving solid, the rest dashed, the path's
+ * in gold and heavier. With `edge`, the path line's edge instead: the same
+ * line and head in the edge colour, 1 px wider each side, for the gold to go over.
+ */
+function stroke(ctx: CanvasRenderingContext2D, colours: Colours, line: Line, edge = false): void {
   const { points } = line;
-  ctx.strokeStyle = line.onPath ? colours.hivis : colours.muted;
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.lineWidth = line.onPath ? 3 : 1;
+  const colour = edge ? colours.drivingEdge : line.onPath ? colours.drivingLine : colours.muted;
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  ctx.lineWidth = line.onPath ? PATH_WIDTH + (edge ? PATH_EDGE : 0) : 1;
   ctx.setLineDash(line.driving ? [] : [3, 3]);
-  ctx.beginPath();
-  points.forEach(([x, y], n) => (n === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineWidth = 1;
   // The arrowhead, pointing the way the line enters the successor.
   const [x1, y1] = points[points.length - 1] ?? [0, 0];
   const [x0] = points[points.length - 2] ?? [0, 0];
   const way = Math.sign(x1 - x0) || 1;
   const size = line.onPath ? 7 : 5;
+  // An edged line stops inside its head, so its square end doesn't show past the tip.
+  const short = line.onPath && edged(colours) ? Math.min(size / 2, Math.abs(x1 - x0)) : 0;
+  ctx.beginPath();
+  points.forEach(([x, y], n) => (n === 0 ? ctx.moveTo(x, y) : n === points.length - 1 ? ctx.lineTo(x - way * short, y) : ctx.lineTo(x, y)));
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(x1 - way * size, y1 - size * 0.6);
   ctx.lineTo(x1 - way * size, y1 + size * 0.6);
   ctx.closePath();
   ctx.fill();
+  if (edge) {
+    ctx.lineWidth = PATH_EDGE;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.lineJoin = "miter";
+  }
+  ctx.lineWidth = 1;
 }
 
 /**
- * The explain panel's number for an activity, in a hi-vis badge just left of
+ * The explain panel's number for an activity, in a gold badge just left of
  * its bar, kept on screen. The one the panel points at is inverted.
  */
 function badge(ctx: CanvasRenderingContext2D, colours: Colours, path: DrivingPath, id: number, barLeft: number, mid: number): void {
@@ -648,13 +744,13 @@ function badge(ctx: CanvasRenderingContext2D, colours: Colours, path: DrivingPat
   const focused = path.focus === id;
   ctx.beginPath();
   ctx.arc(x, mid, r, 0, Math.PI * 2);
-  ctx.fillStyle = focused ? colours.focus : colours.hivis;
+  ctx.fillStyle = focused ? colours.focus : colours.driving;
   ctx.fill();
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = colours.hivisInk;
+  ctx.strokeStyle = colours.drivingInk;
   ctx.stroke();
   ctx.lineWidth = 1;
-  ctx.fillStyle = focused ? "#ffffff" : colours.hivisInk;
+  ctx.fillStyle = focused ? colours.bg : colours.drivingInk;
   const font = ctx.font;
   ctx.font = `700 11px ${colours.font.split(" ").slice(1).join(" ")}`;
   ctx.textAlign = "center";

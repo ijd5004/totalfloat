@@ -17,7 +17,6 @@ export interface Palette {
   text: string;
   muted: string;
   critical: string;
-  typed: string;
   refused: string;
   font: string;
   bold: string;
@@ -28,14 +27,13 @@ export function palette(element: Element): Palette {
   const v = themeOf(element);
   return {
     bg: v("--bg", "#fff"),
-    band: v("--bg-raised", "#f6f7f9"),
-    chosen: v("--bg-chosen", "#dbe7fe"),
-    active: v("--accent", "#1d4ed8"),
-    line: v("--line", "#d9dde3"),
-    text: v("--text", "#111827"),
-    muted: v("--muted", "#6b7280"),
-    critical: v("--bad", "#b91c1c"),
-    typed: v("--accent", "#1d4ed8"),
+    band: v("--bg-raised", "#f2f5fd"),
+    chosen: v("--bg-chosen", "#e6ecfa"),
+    active: v("--focus", "#08111f"),
+    line: v("--line", "#d0d6e4"),
+    text: v("--text", "#08111f"),
+    muted: v("--muted", "#58606e"),
+    critical: v("--bad", "#b71c1c"),
     refused: v("--bad-bg", "#fde8e8"),
     font: fontOf(v),
     bold: fontOf(v, "600"),
@@ -161,8 +159,10 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, colours: Palette
         ctx.rect(cellX + 4, y, w - 8, h);
         ctx.clip();
         const critical = column.id === "float" && rows.critical[value];
-        ctx.fillStyle = typed !== undefined ? colours.typed : critical ? colours.critical : colours.text;
-        if (typed !== undefined) ctx.font = `italic ${colours.font}`;
+        ctx.fillStyle = typed === undefined && critical ? colours.critical : colours.text;
+        // Weight and slant say it too: critical is bold, a waiting value bold italic.
+        if (typed !== undefined) ctx.font = `italic ${colours.bold}`;
+        else if (critical) ctx.font = colours.bold;
         if (column.align === "right") {
           ctx.textAlign = "right";
           ctx.fillText(text, cellX + w - 6, y + h / 2);
@@ -174,8 +174,10 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, colours: Palette
       }
       if (line === active.line && c === active.column) {
         ctx.strokeStyle = view.focused ? colours.active : colours.muted;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cellX + 1, y + 1, w - 2, h - 2);
+        // Thinner while the keys go elsewhere.
+        const edge = view.focused ? 2 : 1;
+        ctx.lineWidth = edge;
+        ctx.strokeRect(cellX + edge / 2, y + edge / 2, w - edge, h - edge);
         ctx.lineWidth = 1;
       }
     }
