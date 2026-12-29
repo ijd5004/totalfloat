@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use totalfloat_edit::Span;
 use totalfloat_model::{Activity, ActivityId, DateTime, Minutes, Schedule, UdfSubject, UdfValue};
 use totalfloat_risk::{
-    Correlation, Distribution, Estimate, Inputs, Range, RiskError, RiskEvent, Settings, Simulation,
-    is_sampled, simulate,
+    CORRELATED_WITHOUT_ESTIMATE, Correlation, Distribution, Estimate, Inputs, Invalid,
+    PROBABILITY_OUTSIDE, Range, RiskError, RiskEvent, Settings, Simulation, check, is_sampled,
+    simulate,
 };
 
 use crate::error::{CliError, exit, parse_date};
@@ -300,7 +301,7 @@ fn one_project(loaded: &Loaded, project: Option<u64>) -> Result<&Schedule, CliEr
 
 /// Turns the file's names and spans into the engine's IDs and minutes,
 /// listing every problem.
-fn resolve(schedule: &Schedule, file: &InputsFile) -> Result<Inputs, CliError> {
+fn resolve(schedule: &Schedule, file: &InputsFile) -> (Inputs, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     if let Some(schema) = &file.schema
         && schema != INPUTS_SCHEMA
@@ -320,14 +321,15 @@ fn resolve(schedule: &Schedule, file: &InputsFile) -> Result<Inputs, CliError> {
         }),
         ..Inputs::default()
     };
-    if let Some(udfs) = &file.udfs {
+    // Whether every field `udfs` names is in the file.
+    let fields_found = file.udfs.as_ref().map(|udfs| {
         udf_estimates(
             schedule,
             (udfs, &file.estimates),
             &mut inputs,
             &mut problems,
-        );
-    }
+        )
+    });
     for (code, e) in &file.estimates {
         let Some(a) = by_code.get(code.as_str()) else {
             problems.push(format!("{code}: no such activity"));
@@ -380,25 +382,35 @@ fn resolve(schedule: &Schedule, file: &InputsFile) -> Result<Inputs, CliError> {
     }
     inputs.risks = risk_events(schedule, &by_code, &file.risks, &mut problems);
     if inputs.estimates.is_empty() && inputs.default.is_none() && inputs.risks.is_empty() {
-        if file.udfs.is_some() {
-            problems.push(
+        match fields_found {
+            Some(true) => problems.push(
                 "nothing to sample: no activity has values in the named fields; give estimates, a default range or risks"
                     .to_owned(),
-            );
-        } else {
-            problems.push(
+            ),
+            // A field that isn't there is already a problem.
+            Some(false) => {}
+            None => problems.push(
                 "nothing to sample: give estimates, udfs, a default range or risks".to_owned(),
-            );
+            ),
         }
     }
-    if problems.is_empty() {
-        Ok(inputs)
-    } else {
-        Err(refused(
-            problems.join("; "),
-            "docs/guide/risk.md describes the inputs",
-        ))
+    (inputs, problems)
+}
+
+/// A problem the simulation found with the inputs, by Activity ID.
+fn invalid_words(schedule: &Schedule, problem: &Invalid) -> String {
+    match problem.activity.and_then(|id| schedule.activities.get(&id)) {
+        Some(a) => format!("{}: {}", a.code, problem.reason),
+        None => problem.reason.to_owned(),
     }
+}
+
+/// Refuses inputs with problems, listing them all.
+fn refused_inputs(problems: &[String]) -> CliError {
+    refused(
+        problems.join("; "),
+        "docs/guide/risk.md describes the inputs",
+    )
 }
 
 /// Risk events from the file, with their impacts' Activity IDs and spans
@@ -476,13 +488,13 @@ fn risk_events(
 /// Estimates from activity number fields, in days of each activity's calendar.
 /// An activity with neither field set has none; with one but not the other,
 /// it's a problem. An activity with an estimate in the file takes that one,
-/// so its fields aren't read.
+/// so its fields aren't read. Whether every field named is in the file.
 fn udf_estimates(
     schedule: &Schedule,
     (udfs, given): (&UdfsIn, &BTreeMap<String, EstimateIn>),
     inputs: &mut Inputs,
     problems: &mut Vec<String>,
-) {
+) -> bool {
     let field = |name: &str, problems: &mut Vec<String>| match totalfloat_edit::udf_named(
         schedule,
         name,
@@ -497,8 +509,9 @@ fn udf_estimates(
     let min = field(&udfs.min, problems);
     let max = field(&udfs.max, problems);
     let likely = udfs.likely.as_deref().map(|name| field(name, problems));
+    let unresolved = matches!(likely, Some(None));
     let (Some(min), Some(max)) = (min, max) else {
-        return;
+        return false;
     };
     for a in schedule
         .activities
@@ -529,6 +542,9 @@ fn udf_estimates(
             _ => Some(a.remaining_duration),
         };
         match (low, most, high) {
+            // A most-likely field that isn't there was reported; an estimate
+            // read without it would only add problems that follow from it.
+            (Some(_), _, Some(_)) if unresolved => {}
             (Some(low), Some(most), Some(high)) => {
                 inputs.estimates.insert(
                     a.id,
@@ -543,6 +559,7 @@ fn udf_estimates(
             _ => problems.push(format!("{}: an estimate field is empty", a.code)),
         }
     }
+    !unresolved
 }
 
 fn text(date: DateTime) -> String {
@@ -564,7 +581,34 @@ pub fn report(
     let schedule = one_project(loaded, run.project)?;
     loaded.refuse_incomplete(schedule)?;
     let target = run.target.as_deref().map(parse_date).transpose()?;
-    let inputs = resolve(schedule, inputs)?;
+    let (inputs, mut problems) = resolve(schedule, inputs);
+    if !problems.is_empty() {
+        // The simulation's own checks of what did resolve too, so every
+        // problem is listed at once. The CLI has named each risk whose
+        // probability is out of range already, and an activity left without
+        // an estimate may only lack it because the CLI couldn't read it.
+        match check(schedule, &loaded.schedules, &inputs) {
+            Err(RiskError::Invalid(found)) => problems.extend(
+                found
+                    .iter()
+                    .filter(|p| {
+                        ![PROBABILITY_OUTSIDE, CORRELATED_WITHOUT_ESTIMATE].contains(&p.reason)
+                    })
+                    .map(|p| invalid_words(schedule, p)),
+            ),
+            Err(RiskError::Deterministic(inner)) => {
+                let words = crate::schedule::engine_words(schedule, &loaded.schedules, &inner);
+                // With what to do, for a loop or a calendar, as the problems
+                // above say it.
+                problems.push(match crate::schedule::engine_hint(&inner, "") {
+                    "" => format!("the schedule doesn't calculate: {words}"),
+                    hint => format!("the schedule doesn't calculate: {words}; {hint}"),
+                });
+            }
+            _ => {}
+        }
+        return Err(refused_inputs(&problems));
+    }
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let settings = Settings {
         iterations: run.iterations,
@@ -572,18 +616,11 @@ pub fn report(
         threads,
     };
     let sim = simulate(schedule, &loaded.schedules, &inputs, settings).map_err(|e| match &e {
-        RiskError::Invalid(problems) => refused(
-            problems
+        RiskError::Invalid(problems) => refused_inputs(
+            &problems
                 .iter()
-                .map(
-                    |p| match p.activity.and_then(|id| schedule.activities.get(&id)) {
-                        Some(a) => format!("{}: {}", a.code, p.reason),
-                        None => p.reason.to_owned(),
-                    },
-                )
-                .collect::<Vec<_>>()
-                .join("; "),
-            "docs/guide/risk.md describes the inputs",
+                .map(|p| invalid_words(schedule, p))
+                .collect::<Vec<_>>(),
         ),
         RiskError::Deterministic(inner) => refused(
             format!(

@@ -54,6 +54,32 @@ fn inspect_human() {
     insta::assert_snapshot!(stdout);
 }
 
+/// `--id` finds the one activity with that `task_id`, in whichever project
+/// holds it, or none.
+#[test]
+fn query_by_id_finds_one_activity_across_projects() {
+    let file = "../../fixtures/xer/two-projects.xer";
+    let (code, stdout, stderr) = run(&["query", file, "--id", "201", "--columns", "id,code"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    insta::assert_snapshot!(stdout);
+    let (code, stdout, stderr) = run(&[
+        "query",
+        file,
+        "--id",
+        "999",
+        "--columns",
+        "id,code",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        (doc["total"].clone(), doc["rows"].clone()),
+        (serde_json::json!(0), serde_json::json!([])),
+        "{doc}"
+    );
+}
+
 #[test]
 fn inspect_json() {
     let (code, stdout, _) = run(&["inspect", FIXTURE, "--json"]);
@@ -2418,6 +2444,40 @@ fn import_human() {
     insta::assert_snapshot!(stdout);
 }
 
+/// Two tasks with one UID are refused, naming it, and nothing is written
+/// (#310). Before, the second silently replaced the first.
+#[test]
+fn an_import_refuses_two_tasks_with_one_uid() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("dup.xml");
+    std::fs::write(
+        &file,
+        "<Project><Title>T</Title><StartDate>2026-03-02T08:00:00</StartDate>\
+         <CalendarUID>1</CalendarUID><Calendars><Calendar><UID>1</UID><Name>S</Name>\
+         </Calendar></Calendars><Tasks>\
+         <Task><UID>1</UID><Name>A</Name><Duration>PT8H0M0S</Duration></Task>\
+         <Task><UID>1</UID><Name>B</Name><Duration>PT16H0M0S</Duration></Task>\
+         </Tasks></Project>",
+    )
+    .unwrap();
+    let output = directory.path().join("out.xer");
+    let (code, stdout, _) = run(&[
+        "import",
+        file.to_str().unwrap(),
+        "-o",
+        output.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "import-refused", "{doc}");
+    assert_eq!(
+        doc["error"]["message"], "can't import that file: two tasks share UID 1",
+        "{doc}"
+    );
+    assert!(!output.exists());
+}
+
 #[test]
 fn an_import_refuses_what_it_can_t_read() {
     let directory = tempfile::tempdir().unwrap();
@@ -4088,6 +4148,91 @@ fn a_loop_is_named_by_its_activity_ids() {
     }
 }
 
+/// A calendar the engine refuses is named, with what to do about it: here a
+/// week with no working time and three working exceptions (TF-013 item 9,
+/// issue #305).
+#[test]
+fn a_refused_calendar_is_named() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[(
+            "CALENDAR",
+            "100",
+            "clndr_data",
+            "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))(0||Exceptions()((0||0(d|46034)((0||0(s|08:00|f|17:00)())))(0||1(d|46036)((0||0(s|08:00|f|17:00)())))(0||2(d|46038)((0||0(s|08:00|f|17:00)())))))))",
+        )],
+    );
+    let named =
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work";
+    let hint =
+        "give the calendar working time in its week; working exceptions alone don't make one";
+    let (code, stdout, _) = run(&["schedule", &file, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+    assert_eq!(doc["error"]["message"], named, "{stdout}");
+    assert_eq!(doc["error"]["hint"], hint, "{stdout}");
+    let (code, stdout, stderr) = run(&["explain", &file, "A2"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert_eq!(
+        stderr,
+        format!("error[schedule-refused]: {named}\n  hint: {hint}\n")
+    );
+}
+
+/// A calendar no activity, resource or lag uses is never compiled, so the
+/// engine doesn't refuse it and it isn't named: here calendar 900, a copy
+/// of calendar 100 with an empty week that nothing uses (#305).
+#[test]
+fn a_calendar_nothing_uses_is_not_named() {
+    const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
+    let directory = tempfile::tempdir().unwrap();
+    // Adds calendar 900, "Unused", with an empty week, to `file`. The
+    // fixture has no calendar 900.
+    let with_unused = |file: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines: Vec<&str> = text.split(ending).collect();
+        let start = lines.iter().position(|l| *l == "%T\tCALENDAR").unwrap();
+        let header: Vec<&str> = lines[start + 1].split('\t').collect();
+        let column = |name: &str| header.iter().position(|f| *f == name).unwrap();
+        let mut cells: Vec<String> = lines[start + 2].split('\t').map(str::to_owned).collect();
+        cells[column("clndr_id")] = "900".to_owned();
+        cells[column("clndr_name")] = "Unused".to_owned();
+        cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
+        let mut out: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+        out.insert(start + 2, cells.join("\t"));
+        std::fs::write(file, out.join(ending)).unwrap();
+    };
+    // Only the unused calendar is broken: the project calculates.
+    let fine = edited(directory.path(), "rel-fs-positive", &[]);
+    with_unused(&fine);
+    let (code, stdout, stderr) = run(&["schedule", &fine, "--json"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        !stdout.contains("Unused") && !stderr.contains("Unused"),
+        "{stdout}{stderr}"
+    );
+    // Calendar 100, which the activities use, is broken too: only it is
+    // named.
+    let broken = edited(
+        directory.path(),
+        "rel-fs-positive",
+        &[("CALENDAR", "100", "clndr_data", EMPTY_WEEK)],
+    );
+    with_unused(&broken);
+    let (code, stdout, _) = run(&["schedule", &broken, "--json"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        doc["error"]["message"],
+        "project 1: calendar \"Synthetic weekdays\": the recurring workweek contains no work",
+        "{stdout}"
+    );
+}
+
 /// A refusal's hint names the way on: `--ignore-external` for a link to a
 /// project the file doesn't hold, `--project` when the file has others, and
 /// nothing more when it has none.
@@ -4243,6 +4388,57 @@ fn query_json_matches_the_published_schema() {
             .unwrap();
         assert!(allowed.iter().any(|value| value == status));
     }
+}
+
+/// Drag is worked out for the projects of the page's rows alone (#311). The
+/// engine refuses project 2 here, so a page of project 1's rows gives drag,
+/// and a page holding project 2's row is refused.
+#[test]
+fn drag_is_worked_out_for_the_page_s_projects() {
+    let directory = tempfile::tempdir().unwrap();
+    // A constraint with no date on B1, project 2's one activity.
+    let file = edited(
+        directory.path(),
+        "two-projects",
+        &[
+            ("TASK", "201", "cstr_type", "CS_MSO"),
+            ("TASK", "201", "cstr_date", ""),
+        ],
+    );
+    let page = |extra: &[&str]| {
+        let mut args = vec![
+            "query",
+            file.as_str(),
+            "--json",
+            "--columns",
+            "code,drag_hours",
+        ];
+        args.extend_from_slice(extra);
+        run(&args)
+    };
+    let (code, stdout, stderr) = page(&["--limit", "2"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["total"], 3, "{stdout}");
+    let rows = doc["rows"].as_array().unwrap();
+    let codes: Vec<&str> = rows.iter().map(|r| r["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["A1", "M1"], "{stdout}");
+    for row in rows {
+        assert!(row["drag_hours"].is_number(), "{row}");
+    }
+    // The page of B1 alone needs project 2's drag, which the engine refuses;
+    // a slice that ignored the offset would hold A1 and pass.
+    let (code, stdout, _) = page(&["--offset", "2", "--limit", "1"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(doc["error"]["code"], "schedule-refused", "{stdout}");
+    assert!(
+        doc["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("project 2: "),
+        "{stdout}"
+    );
 }
 
 /// A copy of a batch fixture with table cells changed, keyed by the row's first cell.
@@ -4553,7 +4749,7 @@ fn check_writes_a_page() {
     let (_, stdout, _) = run(&["check", USAGE, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let checks = doc["projects"][0]["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 21);
+    assert_eq!(checks.len(), 23);
     for check in checks {
         let name = check["name"].as_str().unwrap();
         let row = match check["outcome"].as_str().unwrap() {
@@ -4581,7 +4777,7 @@ fn check_json_lists_every_check() {
     let (_, stdout, _) = run(&["check", LINKED, "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["schema"], "totalfloat.check/1");
-    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 21);
+    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 23);
 }
 
 #[test]
@@ -7121,4 +7317,29 @@ fn attribute_edit_set_resolves_relationship_subjects() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["subject"]["link_type"], "FS");
     assert_eq!(rows[0]["finish_hours"], 0.0);
+}
+
+/// A link changed through `PROJECT:CODE` ends in the middle of a batch is
+/// seen by the links added after it: the link of the new type is a
+/// duplicate, and one of the old type isn't.
+#[test]
+fn a_batch_sees_a_link_changed_through_qualified_ends() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("edits.json");
+    let batch = |last: &str| {
+        format!(
+            r#"[
+              {{"op": "add_activity", "code": "A9", "name": "New", "wbs": "rel-fs-positive", "duration": "1d"}},
+              {{"op": "change_link", "predecessor": "rel-fs-positive:A1", "successor": "rel-fs-positive:A2", "new_type": "SS"}},
+              {{"op": "add_link", "predecessor": "A1", "successor": "A2", "link_type": "{last}"}}
+            ]"#
+        )
+    };
+    std::fs::write(&path, batch("SS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("duplicate-link"), "{stderr}");
+    std::fs::write(&path, batch("FS")).unwrap();
+    let (code, _, stderr) = run(&["edit", FS_LINK, "--edits", path.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stderr}");
 }

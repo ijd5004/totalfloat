@@ -92,6 +92,9 @@ pub struct Query {
     /// Only this project (`proj_id`); default is every project in the file.
     #[arg(long)]
     pub project: Option<u64>,
+    /// Only the activity with this `task_id`, in whichever project holds it.
+    #[arg(long)]
+    pub id: Option<u64>,
     /// Activities in this WBS node and everything below it: a node's code, or its path as `wbs_path` shows it.
     #[arg(long)]
     pub wbs: Option<String>,
@@ -151,8 +154,9 @@ pub struct Query {
     /// What drives this activity, nearest first. Runs the engine.
     #[arg(long, value_name = "ACTIVITY", group = "relation")]
     pub driving_path_to: Option<String>,
-    /// Compare with a baseline: another XER of this project, matched by
-    /// Activity ID. Adds the baseline columns.
+    /// Compare with a baseline: another XER of this project, an MS Project
+    /// XML file of it, or a history store's point, matched by Activity ID.
+    /// Adds the baseline columns.
     #[arg(long, value_name = "FILE")]
     pub baseline: Option<String>,
     /// The baseline file's project (`proj_id`), if it has several.
@@ -165,7 +169,7 @@ pub struct Query {
         long,
         value_name = "RESOURCE",
         conflicts_with_all = [
-            "wbs", "code", "resource", "status", "kind", "float_min", "float_max", "critical",
+            "id", "wbs", "code", "resource", "status", "kind", "float_min", "float_max", "critical",
             "constrained", "start_from", "start_to", "finish_from", "finish_to", "text", "any",
             "preds", "succs", "driving_path_to", "baseline", "columns"
         ]
@@ -237,6 +241,7 @@ impl Default for Query {
     fn default() -> Self {
         Self {
             project: None,
+            id: None,
             wbs: None,
             code: None,
             resource: None,
@@ -707,7 +712,7 @@ fn baseline(
     let Some(file) = &query.baseline else {
         return Ok(None);
     };
-    let loaded = Loaded::new(crate::location::read(Path::new(file))?);
+    let loaded = Loaded::new(crate::location::read_baseline(Path::new(file))?);
     let pairs = baseline_pairs(query, file, (&loaded.schedules, all), selected)?;
     let mut activities = BTreeMap::new();
     let mut calendars = Calendars::new();
@@ -1405,7 +1410,8 @@ impl<'a> Filter<'a> {
         let at_most = q
             .float_max
             .is_none_or(|max| float.is_some_and(|f| f <= max));
-        self.wbs.as_ref().is_none_or(|w| w.contains(&a.wbs))
+        q.id.is_none_or(|id| a.id.0 == id)
+            && self.wbs.as_ref().is_none_or(|w| w.contains(&a.wbs))
             && self
                 .code
                 .as_ref()
@@ -1867,7 +1873,11 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
     let earning = names.iter().any(|n| earned::COLUMNS.contains(&n.as_str()));
     let baseline = baseline(query, (schedules, &selected), earning)?;
     let drags = if names.iter().any(|n| n == "drag_hours") {
-        drags(schedules, &found, loaded)?
+        // Only the projects of the page's rows: a project with no row shown
+        // needs no drag, and its refusal would fail the page for nothing.
+        let start = query.offset.min(found.len());
+        let end = start.saturating_add(query.limit).min(found.len());
+        drags(schedules, &found[start..end], loaded)?
     } else {
         Drags::new()
     };
@@ -1897,7 +1907,8 @@ pub fn report(file: &str, loaded: &Loaded, query: &Query) -> Result<Report, CliE
 type Drags = BTreeMap<(ProjectId, ActivityId), Option<Minutes>>;
 
 /// The drag of every activity in the projects `found` comes from
-/// (docs/rules/TF-046-critical-path-drag.md).
+/// (docs/rules/TF-046-critical-path-drag.md). `report` passes the page's
+/// rows alone.
 fn drags(all: &[Schedule], found: &[Found<'_>], loaded: &Loaded) -> Result<Drags, CliError> {
     let mut projects: BTreeMap<ProjectId, &Schedule> = BTreeMap::new();
     for f in found {

@@ -381,7 +381,7 @@ async fn check_and_variance_return_documents_when_asked() {
     let checked = crate::check::report(
         LINKED,
         &loaded,
-        None,
+        (None, crate::check::Against::default()),
         (
             &totalfloat_check::Thresholds::default(),
             &crate::check::Own::default(),
@@ -403,6 +403,141 @@ async fn check_and_variance_return_documents_when_asked() {
     assert!(page.starts_with("<!doctype html>"), "{page}");
     let (failed, _) = raw_call(&client, "check", json!({"handle": now, "format": "csv"})).await;
     assert!(failed);
+    client.cancel().await.unwrap();
+}
+
+/// `check` with `baseline` gives what the command gives with `--baseline`,
+/// and a `baseline_project` that isn't in the baseline is refused.
+#[tokio::test]
+async fn check_measures_against_a_baseline() {
+    // The current file is two-projects.xer a week later, measured against
+    // the fixture itself: A1 (SYN1) and B1 (SYN2) were due and haven't
+    // finished.
+    const TWO: &str = "../../fixtures/xer/two-projects.xer";
+    let directory = tempfile::tempdir().unwrap();
+    let later = directory.path().join("later.xer");
+    let mut table = String::new();
+    let text: Vec<String> = std::fs::read_to_string(TWO)
+        .unwrap()
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                name.trim_end().clone_into(&mut table);
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&later, text.join("\n")).unwrap();
+    let later = later.to_str().unwrap();
+    let client = client().await;
+    let now = open(&client, later).await;
+    let loaded = crate::loaded::Loaded::new(crate::location::read(later.as_ref()).unwrap());
+    let against = crate::check::Against {
+        location: Some(TWO),
+        project: None,
+    };
+    let checked = crate::check::report(
+        later,
+        &loaded,
+        (None, against),
+        (
+            &totalfloat_check::Thresholds::default(),
+            &crate::check::Own::default(),
+        ),
+    )
+    .unwrap();
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": TWO})).await;
+    assert!(!failed, "{got}");
+    assert_eq!(got, serde_json::to_value(&checked).unwrap());
+    for (index, code) in [(0, "A1"), (1, "B1")] {
+        let missed = got["projects"][index]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "dcma-11-missed-tasks")
+            .unwrap()
+            .clone();
+        assert_eq!(missed["outcome"], "fail", "{missed}");
+        assert_eq!(missed["listed"], json!([code]), "{missed}");
+    }
+    // The current execution index reads the baseline too: A1 was forecast
+    // to finish in the week and hasn't.
+    let checks = got["projects"][0]["checks"].as_array().unwrap();
+    let of = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap();
+    assert_eq!(of("current-execution-index")["outcome"], "fail");
+    assert_eq!(of("current-execution-index")["listed"], json!(["A1"]));
+    assert!(of("total-float-consumption-index")["measure"].is_string());
+    let args = json!({"handle": now, "baseline": TWO, "baseline_project": 999_999});
+    let (failed, doc) = call(&client, "check", args).await;
+    assert!(failed);
+    assert_eq!(doc["error"]["code"], "no-such-project");
+    client.cancel().await.unwrap();
+}
+
+/// `query` and `check` take an MS Project XML `baseline`, as the command
+/// line does (#313). The current file is the XML plan imported, a week later:
+/// A1, A2 and A3 were due and none has finished.
+#[tokio::test]
+async fn query_and_check_take_an_ms_project_xml_baseline() {
+    const PLAN: &str = "../../fixtures/msproject/baseline-plan.xml";
+    let directory = tempfile::tempdir().unwrap();
+    let imported = directory.path().join("plan.xer");
+    crate::import::to_file(std::path::Path::new(PLAN), &imported).unwrap();
+    let later = directory.path().join("later.xer");
+    let mut table = String::new();
+    let text: Vec<String> = std::fs::read_to_string(&imported)
+        .unwrap()
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                name.trim_end().clone_into(&mut table);
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&later, text.join("\n")).unwrap();
+    let later = later.to_str().unwrap();
+    let client = client().await;
+    let now = open(&client, later).await;
+    let args = json!({"handle": now, "baseline": PLAN, "columns": ["code", "baseline_finish"]});
+    let (failed, doc) = call(&client, "query", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["baseline"]["matched"], 5, "{doc}");
+    assert_eq!(doc["baseline"]["only_here"], 0, "{doc}");
+    let loaded = crate::loaded::Loaded::new(crate::location::read(later.as_ref()).unwrap());
+    let against = crate::check::Against {
+        location: Some(PLAN),
+        project: None,
+    };
+    let checked = crate::check::report(
+        later,
+        &loaded,
+        (None, against),
+        (
+            &totalfloat_check::Thresholds::default(),
+            &crate::check::Own::default(),
+        ),
+    )
+    .unwrap();
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": PLAN})).await;
+    assert!(!failed, "{got}");
+    assert_eq!(got, serde_json::to_value(&checked).unwrap());
+    let missed = got["projects"][0]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "dcma-11-missed-tasks")
+        .unwrap()
+        .clone();
+    assert_eq!(missed["listed"], json!(["A1", "A2", "A3"]), "{missed}");
     client.cancel().await.unwrap();
 }
 
@@ -596,7 +731,7 @@ async fn check_reports_every_check() {
     let (failed, doc) = call(&client, "check", json!({"handle": handle})).await;
     assert!(!failed, "{doc}");
     assert_eq!(doc["schema"], "totalfloat.check/1");
-    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 21);
+    assert_eq!(doc["projects"][0]["checks"].as_array().unwrap().len(), 23);
     client.cancel().await.unwrap();
 }
 
@@ -1341,6 +1476,47 @@ async fn risk_matches_the_command() {
     let (failed, doc) = call(&client, "risk", json!({"handle": handle, "inputs": {}})).await;
     assert!(failed, "{doc}");
     assert_eq!(doc["error"]["code"], "risk-refused");
+    client.cancel().await.unwrap();
+}
+
+/// The MCP `risk` tool refuses #302's example with every problem in one
+/// message, as the command does: it calls the same code.
+#[tokio::test]
+async fn risk_lists_every_problem_as_the_command_does() {
+    let client = client().await;
+    let handle = open(&client, LINKED).await;
+    let inputs = json!({
+        "schema": "totalfloat.risk-inputs/1",
+        "estimates": {"A1": {"min": "8d", "max": "4d"}},
+        "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+        "risks": [
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}},
+            {"code": "R1", "probability": 0.5, "impacts": {"A1": {"min": "1d", "max": "2d"}}}
+        ]
+    });
+    let (failed, doc) = call(&client, "risk", json!({"handle": handle, "inputs": inputs})).await;
+    assert!(failed, "{doc}");
+    assert_eq!(doc["error"]["code"], "risk-refused");
+    let text = doc["error"].to_string();
+    for expected in [
+        "R1: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in {text}");
+    }
+    let loaded = crate::loaded::Loaded::new(crate::location::read(LINKED.as_ref()).unwrap());
+    let file: crate::risk::InputsFile = serde_json::from_value(inputs).unwrap();
+    let run = crate::risk::Run {
+        project: None,
+        iterations: 300,
+        seed: 4,
+        target: None,
+    };
+    let Err(cli) = crate::risk::report(LINKED, &loaded, &file, &run) else {
+        panic!("the command accepted the inputs");
+    };
+    assert_eq!(doc["error"]["message"], cli.message);
     client.cancel().await.unwrap();
 }
 

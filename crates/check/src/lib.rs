@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use totalfloat_engine::{
-    Calculated, ScheduleResult, activity_calendar, out_of_sequence_with_projects,
-    schedule_with_projects_reusing,
+    Calculated, ScheduleResult, activity_calendar, network_finish_reusing,
+    out_of_sequence_with_projects, schedule_with_projects_reusing,
 };
 use totalfloat_model::{
     Activity, ActivityId, ActivityStatus, ActivityType, Calendar, ConstraintType, Date, DateTime,
@@ -50,6 +50,14 @@ pub struct Thresholds {
     pub high_duration_percent: f64,
     /// Unfinished activities with work and no resource.
     pub resources_percent: f64,
+    /// Activities due by the data date that missed their baseline finish.
+    pub missed_tasks_percent: f64,
+    /// Baseline execution index, at least.
+    pub baseline_execution_index: f64,
+    /// Current execution index, at least (NDIA PASEG §10.4.5).
+    pub current_execution_index: f64,
+    /// Total float consumption index, at least (NDIA PASEG §10.4.6).
+    pub total_float_consumption_index: f64,
     /// Critical path length index, at least.
     pub critical_path_length_index: f64,
     /// Unfinished activities whose float a calendar gap changes.
@@ -75,6 +83,10 @@ impl Default for Thresholds {
             high_duration_days: 44.0,
             high_duration_percent: 5.0,
             resources_percent: 0.0,
+            missed_tasks_percent: 5.0,
+            baseline_execution_index: 0.95,
+            current_execution_index: 0.8,
+            total_float_consumption_index: 1.0,
             critical_path_length_index: 0.95,
             long_lag_days: 44.0,
             hours_per_day: 8.0,
@@ -232,9 +244,87 @@ fn not_applicable(head: (&'static str, &'static str), why: &str) -> Check {
     finish(head, Outcome::NotApplicable, why.to_owned(), none, 0)
 }
 
+/// What checks 11 and 14 measure against: each activity's finish in a
+/// baseline, an earlier update or the approved plan, by Activity ID.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Baseline {
+    /// Each baseline activity's finish: its actual finish, or else its early
+    /// finish as the baseline stores it, by Activity ID (`task_code`).
+    pub finishes: BTreeMap<String, Option<DateTime>>,
+    /// The baseline activities that are milestones, by Activity ID. Checks
+    /// 11 and 14 leave them out; the current execution index counts them.
+    pub milestones: BTreeSet<String>,
+    /// The baseline's data date: where the status period the current
+    /// execution index measures begins.
+    pub data_date: Option<DateTime>,
+    /// No project in the baseline pairs with the one checked, so the checks
+    /// against it say so rather than measure.
+    pub unpaired: bool,
+}
+
+impl Baseline {
+    /// The finishes `schedule`, a baseline project, holds, leaving out level
+    /// of effort and WBS summaries.
+    #[must_use]
+    pub fn of(schedule: &Schedule) -> Self {
+        let finishes: BTreeMap<String, Option<DateTime>> = schedule
+            .activities
+            .values()
+            .filter(|a| !is_span(a))
+            .map(|a| (a.code.clone(), a.actual_finish.or(a.stored.early_finish)))
+            .collect();
+        let milestones = schedule
+            .activities
+            .values()
+            .filter(|a| !is_span(a) && a.activity_type.is_milestone())
+            .map(|a| a.code.clone())
+            .collect();
+        Self {
+            finishes,
+            milestones,
+            data_date: schedule.project.data_date,
+            unpaired: false,
+        }
+    }
+
+    /// The baseline for a project nothing in the baseline file pairs with.
+    #[must_use]
+    pub fn unpaired() -> Self {
+        Self {
+            unpaired: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// The measure's note on activities in only one of the file and the
+/// baseline, which checks against the baseline leave out.
+fn unmatched_note(unmatched: usize) -> String {
+    if unmatched == 0 {
+        String::new()
+    } else {
+        format!("; {unmatched} in only one of the file and the baseline, left out")
+    }
+}
+
+/// Why checks 11 and 14 can't answer without a baseline.
+const NO_BASELINE: &str = "the file holds no baseline";
+const NONE_DUE: &str = "no activity's baseline finish is on or before the data date";
+const UNPAIRED: &str = "no project in the baseline pairs with this one";
+
+/// Activities in both the file and the baseline, each with its baseline
+/// finish.
+type Matched<'a> = Vec<(&'a Activity, Option<DateTime>)>;
+
+/// Activities due by the data date with their baseline finish, the matched
+/// activities that finished, and the note on activities left out.
+type Due<'a> = (Vec<(&'a Activity, DateTime)>, Vec<&'a Activity>, String);
+
 /// What the checks read, once.
 struct Facts<'a> {
     schedule: &'a Schedule,
+    /// The baseline checks 11 and 14 measure against, if one was given.
+    baseline: Option<&'a Baseline>,
     result: Option<&'a ScheduleResult>,
     /// The calculation `result` comes from, for the critical path test to
     /// take from.
@@ -251,6 +341,18 @@ struct Facts<'a> {
     /// The file's other projects, for links to them, or none when the
     /// project ignores relationships to other projects.
     others: &'a [Schedule],
+}
+
+/// Whether checks 11 and 14 count `activity`: they leave out level of
+/// effort, WBS summaries and milestones, as PASEG §10.4.4 says programs
+/// typically do.
+const fn counted(activity: &Activity) -> bool {
+    !is_span(activity) && !activity.activity_type.is_milestone()
+}
+
+/// Whether checks 11 and 14 take `activity` as finished.
+fn is_finished(activity: &Activity) -> bool {
+    activity.status == ActivityStatus::Completed
 }
 
 const fn is_span(activity: &Activity) -> bool {
@@ -281,14 +383,7 @@ impl Facts<'_> {
     }
 
     fn day(&self, activity: &Activity) -> f64 {
-        let calendar = self.schedule.calendars.get(&activity.calendar);
-        let day = calendar.and_then(|c| c.hours_per_period.day);
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "minutes in a day are far below 2^52"
-        )]
-        day.filter(|day| day.get() > 0)
-            .map_or(self.thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+        day_minutes(self.schedule, activity, self.thresholds)
     }
 
     fn days(&self, activity: &Activity, span: Minutes) -> f64 {
@@ -523,17 +618,18 @@ impl Facts<'_> {
         let (Some(target), Some(finish)) = (target, result.project.network_finish) else {
             return not_applicable(head, "no unfinished work on the longest path");
         };
-        let delay = minutes_of_days(TEST_DELAY_DAYS, self.day(target));
+        let delay = critical_path_test_delay(self.schedule, target, self.thresholds).get();
         let mut delayed = self.schedule.clone();
         if let Some(a) = delayed.activities.get_mut(&target.id) {
             a.remaining_duration = Minutes(a.remaining_duration.get() + delay);
         }
         let options = &delayed.project.options;
-        // Only the target and what follows it move forward, so the forward
-        // pass takes the rest from the project's own calculation.
-        let moved = schedule_with_projects_reusing(&delayed, options, projects, self.calculated)
+        // The network finish comes from the forward pass, so only that pass
+        // runs. Only the target and what follows it move forward, so it takes
+        // the rest from the project's own calculation.
+        let moved = network_finish_reusing(&delayed, options, projects, self.calculated)
             .ok()
-            .and_then(|r| r.result().project.network_finish);
+            .flatten();
         let Some(moved) = moved else {
             return not_applicable(head, "the delayed schedule can't be calculated");
         };
@@ -552,6 +648,257 @@ impl Facts<'_> {
             Vec::new()
         };
         finish_test(head, outcome, measure, Offenders::written(offenders))
+    }
+
+    /// The activities checks 11 and 14 count, leaving out level of effort,
+    /// WBS summaries and milestones: those in both files, each with its
+    /// baseline finish, and how many activities are in only one of them.
+    /// `None` without a baseline.
+    fn matched(&self, milestones: bool) -> Option<(Matched<'_>, usize)> {
+        let baseline = self.baseline?;
+        let kept = |a: &&Activity| {
+            if milestones { !is_span(a) } else { counted(a) }
+        };
+        let mut matched = Vec::new();
+        let mut here = BTreeSet::new();
+        let mut new_since = 0;
+        for a in self.schedule.activities.values().filter(kept) {
+            here.insert(a.code.as_str());
+            // A baseline milestone that is a task now isn't matched by
+            // checks 11 and 14, which leave milestones out.
+            let finish = baseline
+                .finishes
+                .get(&a.code)
+                .filter(|_| milestones || !baseline.milestones.contains(&a.code));
+            if let Some(&finish) = finish {
+                matched.push((a, finish));
+            } else {
+                new_since += 1;
+            }
+        }
+        let gone_since = baseline
+            .finishes
+            .keys()
+            .filter(|code| milestones || !baseline.milestones.contains(*code))
+            .filter(|code| !here.contains(code.as_str()))
+            .count();
+        Some((matched, new_since + gone_since))
+    }
+
+    /// The matched activities whose baseline finish is on or before the data
+    /// date, and the measure's note on activities left out.
+    fn due(&self) -> Result<Due<'_>, String> {
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return Err(UNPAIRED.to_owned());
+        }
+        let Some((matched, unmatched)) = self.matched(false) else {
+            return Err(NO_BASELINE.to_owned());
+        };
+        let Some(data_date) = self.schedule.project.data_date else {
+            return Err("the file has no data date".to_owned());
+        };
+        let note = if unmatched == 0 {
+            String::new()
+        } else {
+            format!("; {unmatched} in only one of the file and the baseline, left out")
+        };
+        let due = matched
+            .iter()
+            .filter_map(|&(a, finish)| Some((a, finish.filter(|f| *f <= data_date)?)))
+            .collect::<Vec<_>>();
+        if due.is_empty() {
+            return Err(format!("{NONE_DUE}{note}"));
+        }
+        let finished = matched
+            .iter()
+            .map(|&(a, _)| a)
+            .filter(|a| is_finished(a))
+            .collect();
+        Ok((due, finished, note))
+    }
+
+    /// NDIA PASEG §10.4.5: of the activities the baseline, the previous
+    /// update, forecast to finish in the status period from its data date to
+    /// this file's, the share that finished by this file's data date. It
+    /// lists those that didn't.
+    fn current_execution_index(&self) -> Check {
+        let head = ("current-execution-index", "Current execution index");
+        if self.baseline.is_some_and(|b| b.unpaired) {
+            return not_applicable(head, UNPAIRED);
+        }
+        let (Some((matched, unmatched)), Some(baseline)) = (self.matched(true), self.baseline)
+        else {
+            return not_applicable(head, NO_BASELINE);
+        };
+        let (Some(from), Some(to)) = (baseline.data_date, self.schedule.project.data_date) else {
+            return not_applicable(head, "the file or the baseline has no data date");
+        };
+        if to <= from {
+            return not_applicable(head, "the baseline's data date isn't before the file's");
+        }
+        let forecast: Vec<&Activity> = matched
+            .iter()
+            .filter(|&&(_, finish)| finish.is_some_and(|f| f > from && f <= to))
+            .map(|&(a, _)| a)
+            .collect();
+        if forecast.is_empty() {
+            return not_applicable(
+                head,
+                "the baseline forecast no activity to finish between its data date and the file's",
+            );
+        }
+        let finished = |a: &Activity| is_finished(a) && a.actual_finish.is_none_or(|f| f <= to);
+        let met = forecast.iter().filter(|a| finished(a)).count();
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "counts of activities are far below 2^52"
+        )]
+        let index = met as f64 / forecast.len() as f64;
+        let limit = self.thresholds.current_execution_index;
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        finish(
+            head,
+            outcome,
+            format!(
+                "{index:.2} ({met} finished of {} forecast from {from} to {to}), limit {limit}{}",
+                forecast.len(),
+                unmatched_note(unmatched)
+            ),
+            codes(forecast.iter().copied().filter(|a| !finished(a))),
+            forecast.len(),
+        )
+    }
+
+    /// NDIA PASEG §10.4.6: (time since the project's start + float to the
+    /// required finish) / time since the start, in elapsed time, and n/a
+    /// without a required finish. The measure carries the index over the
+    /// whole project: the float it predicts at the finish, and the finish
+    /// date that gives. Without a baseline it is n/a with that measure, so
+    /// it never fails a plain check.
+    fn total_float_consumption_index(&self) -> Check {
+        let head = (
+            "total-float-consumption-index",
+            "Total float consumption index",
+        );
+        let project = &self.schedule.project;
+        let Some(target) = project.must_finish_by else {
+            return not_applicable(head, "the project has no required finish date");
+        };
+        let forecast = project
+            .stored
+            .scheduled_finish
+            .or_else(|| self.result?.project.scheduled_finish);
+        let start = self
+            .schedule
+            .activities
+            .values()
+            .filter_map(|a| a.actual_start)
+            .min()
+            .or(project.planned_start);
+        let (Some(forecast), Some(start), Some(data_date)) = (forecast, start, project.data_date)
+        else {
+            return not_applicable(head, "the project has no start, finish or data date");
+        };
+        let actual = data_date.minutes_since(start).get();
+        if actual <= 0 {
+            return not_applicable(head, "no time has passed since the project's start");
+        }
+        let float = target.minutes_since(forecast).get();
+        let duration = target.minutes_since(start).get();
+        if duration <= 0 {
+            return not_applicable(head, "the required finish isn't after the project's start");
+        }
+        #[allow(clippy::cast_precision_loss, reason = "minutes are far below 2^52")]
+        let (index, predicted) = {
+            let index = (actual + float) as f64 / actual as f64;
+            (index, duration as f64 * (index - 1.0))
+        };
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "predicted float in minutes, far inside i64"
+        )]
+        let finish_date = target.checked_add(Minutes::new(-(predicted.round() as i64)));
+        let limit = self.thresholds.total_float_consumption_index;
+        // A predicted finish before the data date can't happen, so the
+        // measure leaves it out and keeps only the predicted float.
+        let finishes = finish_date
+            .filter(|date| *date >= data_date)
+            .map_or_else(String::new, |date| format!(", finishing {date}"));
+        let measure = format!(
+            "{index:.2}, limit {limit}, in elapsed time; at this rate {:.1} days of float to the required finish{finishes}",
+            predicted / 1440.0
+        );
+        // It passes or fails only with a baseline, so a plain check exits as
+        // it did before this check was added.
+        if self.baseline.is_none() {
+            return not_applicable(head, &format!("{measure}; it counts with a baseline"));
+        }
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        finish_test(head, outcome, measure, Offenders::written(Vec::new()))
+    }
+
+    /// DCMA check 11: of the activities due by the data date in the
+    /// baseline, those that finished after their baseline finish or haven't
+    /// finished.
+    fn missed_tasks(&self) -> Check {
+        let head = ("dcma-11-missed-tasks", "Missed tasks");
+        let (due, _, note) = match self.due() {
+            Ok(due) => due,
+            Err(why) => return not_applicable(head, &why),
+        };
+        let missed = due.iter().filter(|&&(a, finish)| {
+            !is_finished(a) || a.actual_finish.is_some_and(|actual| actual > finish)
+        });
+        let mut check = share_of(
+            head,
+            codes(missed.map(|&(a, _)| a)),
+            due.len(),
+            self.thresholds.missed_tasks_percent,
+        );
+        check.measure.push_str(&note);
+        check
+    }
+
+    /// DCMA check 14: the activities finished over the activities due by the
+    /// data date in the baseline. It lists the due activities that haven't
+    /// finished.
+    fn baseline_execution_index(&self) -> Check {
+        let head = ("dcma-14-bei", "Baseline execution index");
+        let (due, finished, note) = match self.due() {
+            Ok(due) => due,
+            Err(why) => return not_applicable(head, &why),
+        };
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "counts of activities are far below 2^52"
+        )]
+        let index = finished.len() as f64 / due.len() as f64;
+        let limit = self.thresholds.baseline_execution_index;
+        let outcome = if index >= limit {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        let unfinished = due.iter().map(|&(a, _)| a).filter(|a| !is_finished(a));
+        finish(
+            head,
+            outcome,
+            format!(
+                "{index:.2} ({} finished of {} due), limit {limit}{note}",
+                finished.len(),
+                due.len()
+            ),
+            codes(unfinished),
+            due.len(),
+        )
     }
 
     /// (critical path length + float to the required finish) / length.
@@ -861,6 +1208,34 @@ fn finish_test(
     finish(head, outcome, measure, offenders, 1)
 }
 
+/// The minutes in a day of `activity`'s calendar, or `thresholds.hours_per_day`
+/// for a calendar that gives none.
+fn day_minutes(schedule: &Schedule, activity: &Activity, thresholds: &Thresholds) -> f64 {
+    let calendar = schedule.calendars.get(&activity.calendar);
+    let day = calendar.and_then(|c| c.hours_per_period.day);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "minutes in a day are far below 2^52"
+    )]
+    day.filter(|day| day.get() > 0)
+        .map_or(thresholds.hours_per_day * 60.0, |day| day.get() as f64)
+}
+
+/// How long the critical path test (check 12) delays `activity`: 600 days of
+/// its calendar, in minutes. A calendar that gives no hours per day counts
+/// `thresholds.hours_per_day`.
+#[must_use]
+pub fn critical_path_test_delay(
+    schedule: &Schedule,
+    activity: &Activity,
+    thresholds: &Thresholds,
+) -> Minutes {
+    Minutes(minutes_of_days(
+        TEST_DELAY_DAYS,
+        day_minutes(schedule, activity, thresholds),
+    ))
+}
+
 fn minutes_of_days(days: i64, day_minutes: f64) -> i64 {
     #[allow(
         clippy::cast_possible_truncation,
@@ -875,9 +1250,26 @@ fn minutes_of_days(days: i64, day_minutes: f64) -> i64 {
 /// for links between them.
 #[must_use]
 pub fn assess(schedule: &Schedule, projects: &[Schedule], thresholds: &Thresholds) -> Assessment {
+    assess_against(schedule, projects, thresholds, None)
+}
+
+/// [`assess`], with checks 11 and 14 measured against `baseline` where one
+/// is given.
+#[must_use]
+pub fn assess_against(
+    schedule: &Schedule,
+    projects: &[Schedule],
+    thresholds: &Thresholds,
+    baseline: Option<&Baseline>,
+) -> Assessment {
     let options = &schedule.project.options;
     let calculated = schedule_with_projects_reusing(schedule, options, projects, None).ok();
-    assessed(schedule, projects, thresholds, calculated.as_ref())
+    assessed(
+        schedule,
+        projects,
+        (thresholds, baseline),
+        calculated.as_ref(),
+    )
 }
 
 /// [`assess`], with `calculated` standing for the calculation it makes:
@@ -892,13 +1284,13 @@ pub fn assess_calculated(
     thresholds: &Thresholds,
     calculated: &Calculated,
 ) -> Assessment {
-    assessed(schedule, projects, thresholds, Some(calculated))
+    assessed(schedule, projects, (thresholds, None), Some(calculated))
 }
 
 fn assessed(
     schedule: &Schedule,
     projects: &[Schedule],
-    thresholds: &Thresholds,
+    (thresholds, baseline): (&Thresholds, Option<&Baseline>),
     calculated: Option<&Calculated>,
 ) -> Assessment {
     let options = &schedule.project.options;
@@ -911,6 +1303,7 @@ fn assessed(
     let links = schedule.relationships.values();
     let facts = Facts {
         schedule,
+        baseline,
         result,
         calculated,
         thresholds,
@@ -924,7 +1317,6 @@ fn assessed(
             projects
         },
     };
-    let no_baseline = "the file holds no baseline";
     let checks = std::thread::scope(|scope| {
         // The critical path test calculates the schedule again, which takes
         // longer than the other checks together, so they run beside it. Each
@@ -942,11 +1334,11 @@ fn assessed(
             facts.high_duration(),
             facts.invalid_dates(),
             facts.resources(),
-            not_applicable(("dcma-11-missed-tasks", "Missed tasks"), no_baseline),
+            facts.missed_tasks(),
         ];
         let rest = [
             facts.critical_path_length_index(),
-            not_applicable(("dcma-14-bei", "Baseline execution index"), no_baseline),
+            facts.baseline_execution_index(),
             facts.open_ends(),
             facts.out_of_sequence(),
             facts.constraints_overriding_logic(),
@@ -954,6 +1346,8 @@ fn assessed(
             facts.start_to_finish(),
             facts.calendar_gap_float(),
             facts.resource_calendar_days(projects),
+            facts.current_execution_index(),
+            facts.total_float_consumption_index(),
         ];
         checks.push(match test {
             Ok(test) => test

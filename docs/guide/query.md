@@ -24,6 +24,7 @@ Filters combine, so an activity has to pass all of them.
 | Filter | Finds |
 |---|---|
 | `--project 1` | One project |
+| `--id 1234` | One activity by its `task_id`, the `id` column, in whichever project holds it |
 | `--wbs CODE` | A WBS node and everything below it: its code, which takes every node with that code, or its path as the `wbs_path` column shows it, such as `PLANT.2`, which takes that node alone |
 | `--code "Phase=DESIGN"` | Activities holding an activity code value. `inspect` lists the file's codes |
 | `--resource CREW-1` | Activities assigned a resource, by short name or name |
@@ -48,7 +49,7 @@ totalfloat query plant-scheduled.xer --start-from "2026-01-13 00:00" --text acti
 
 ### Any of several groups
 
-`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
+`--any` gives a group of conditions, and an activity has to meet every condition of at least one group, besides the filters above. Each `--any` is one group: the filters' names as in the table but `--project` and `--id`, without the dashes and with `_` for `-`, as `NAME=VALUE` separated by `;`. A switch is `critical=true`, and a list such as `status` takes commas. `\;` is a semicolon within a value.
 
 ```sh
 # Not started, and either critical or with no more than 8 hours of float
@@ -142,7 +143,7 @@ An assignment with units but no dates to spread them over is listed under `not_s
 
 ## Critical path drag
 
-`drag_hours` gives each activity's critical path drag: what the activity's remaining work adds to the project's finish, in working hours on its calendar, never more than its remaining duration ([TF-046](../rules/TF-046-critical-path-drag.md)). It ranks the places to look for time on the longest path. In a network of finish-to-start links on one calendar, with no constraints or expected finishes and float measured from the project's finish, an activity with work running beside it, such as work with an 8-hour float, has a drag no larger than that float. Activities off the longest path have zero drag, and finished work, level of effort and WBS summaries have none. TotalFloat calculates the project again for each activity on the longest path, without leveling, so the column is worked out only when you name it, and `all` leaves it out.
+`drag_hours` gives each activity's critical path drag: what the activity's remaining work adds to the project's finish, in working hours on its calendar, never more than its remaining duration ([TF-046](../rules/TF-046-critical-path-drag.md)). It ranks the places to look for time on the longest path. In a network of finish-to-start links on one calendar, with no constraints or expected finishes and float measured from the project's finish, an activity with work running beside it, such as work with an 8-hour float, has a drag no larger than that float. Activities off the longest path have zero drag, and finished work, level of effort and WBS summaries have none. TotalFloat calculates the project again for each activity on the longest path, without leveling, so the column is worked out only when you name it, and `all` leaves it out. It's worked out for the projects of the rows on the page alone, so a project the engine refuses fails only a page that shows its rows.
 
 ```sh
 totalfloat query plant-scheduled.xer --columns code,name,total_float_hours,drag_hours --limit 5
@@ -198,7 +199,7 @@ An XER file stores no cumulative earned value results. These measures follow Tot
 
 ## Compare with a baseline
 
-`--baseline` reads another XER of the same project, such as last month's or the approved plan, and matches activities by Activity ID. Use `--baseline-project` if that file holds several projects.
+`--baseline` reads another XER of the same project, such as last month's or the approved plan, an MS Project XML file of it, or a history store's point, and matches activities by Activity ID. Use `--baseline-project` if that file holds several projects. An MS Project XML file is read as `import` reads it, without calculating: each task's Activity ID is `A` and its `ID`, such as `A12`, and its finish is its `ActualFinish`, or else its `Finish`, as the file stores them. So it matches a schedule that `import` made from MS Project. Its baseline start is the task's `ActualStart`, or else its `Start`.
 
 ```sh
 totalfloat edit plant-scheduled.xer --duration A1=16h -o plant-later.xer

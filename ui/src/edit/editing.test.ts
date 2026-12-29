@@ -228,6 +228,39 @@ describe("editing", () => {
     ]);
   });
 
+  it("tells the page's reload the head a recorded edit answered with", async () => {
+    const { api } = server(() => json(report("abc1234567"), 200, "h9"));
+    const { editor } = editing(api, false);
+    const heads: (string | null | undefined)[] = [];
+    editor.reloadWith((head) => {
+      heads.push(head);
+      return Promise.resolve({ rows: sample(), head: head ?? "h1", writable: true });
+    });
+    await editor.commit([{ id: 1, column: "name", text: "Pour" }]);
+    expect(heads).toEqual(["h9"]);
+  });
+
+  it("names the recorded edit's branch to the reload only when the server shows that change", async () => {
+    const id = `abc1234567${"0".repeat(54)}`;
+    const { api } = server(
+      () => json(report("abc1234567"), 200, id),
+      () => json(report("abc1234567"), 200, "h9"),
+    );
+    const { editor } = editing(api, false);
+    const asked: (string | null | undefined)[][] = [];
+    editor.reloadWith((head, branch) => {
+      asked.push([head, branch]);
+      return Promise.resolve({ rows: sample(), head: head ?? "h1", writable: true });
+    });
+    await editor.commit([{ id: 1, column: "name", text: "Pour" }]);
+    // The server shows another head: a branch switched while recording.
+    await editor.commit([{ id: 2, column: "name", text: "Cure" }]);
+    expect(asked).toEqual([
+      [id, "main"],
+      ["h9", null],
+    ]);
+  });
+
   it("takes the head a change answered with when the page's reload is overtaken", async () => {
     const { api, asked } = server(
       () => json(report("abc1234567"), 200, "h9"),

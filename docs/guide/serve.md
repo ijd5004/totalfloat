@@ -310,7 +310,7 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/wbs` | each project's WBS tree, under `projects` (`totalfloat.wbs/1`, [schema](../schemas/wbs-1.schema.json)) |
 | `GET /api/1/explain?activity=A1000&field=early_start` | `explain`'s report (`totalfloat.explain/1`, [schema](../schemas/explain-1.schema.json)). With `level`, `field` may also be `leveled_start`, `leveled_finish`, `leveled_late_start`, `leveled_late_finish` or `leveled`, all four together, which is the default |
 | `GET /api/1/check` | `check`'s report (`totalfloat.check/1`, [schema](../schemas/check-1.schema.json)) |
-| `GET /api/1/query?code=Phase%3DDESIGN&columns=id,code:Phase` | `query`'s report (`totalfloat.query/1`, [schema](../schemas/query-1.schema.json)), with `query`'s filters and columns as parameters: lists such as `status` and `columns` with commas between their items (`\,` for a comma within one, such as a user field's label, and `\\` for a backslash), and `critical` and `constrained` as `true`. `any` is the groups of [`--any`](query.md#any-of-several-groups) as a JSON array of objects with text values, as a named filter keeps them: `any=[{"critical":"true"},{"float_max":"8"}]`, URL-encoded. Every match unless `limit` is given. A baseline file can't be given |
+| `GET /api/1/query?code=Phase%3DDESIGN&columns=id,code:Phase` | `query`'s report (`totalfloat.query/1`, [schema](../schemas/query-1.schema.json)), with `query`'s filters and columns as parameters: lists such as `status` and `columns` with commas between their items (`\,` for a comma within one, such as a user field's label, and `\\` for a backslash), and `critical` and `constrained` as `true`. `id=1234` finds the one activity with that `task_id`, which the inspector uses for an activity's details. `any` is the groups of [`--any`](query.md#any-of-several-groups) as a JSON array of objects with text values, as a named filter keeps them: `any=[{"critical":"true"},{"float_max":"8"}]`, URL-encoded. Every match unless `limit` is given. A baseline file can't be given |
 | `POST /api/1/risk` | a schedule risk analysis of what's shown, as `risk --json` gives it (`totalfloat.risk-analysis/1`, [schema](../schemas/risk-analysis-1.schema.json)). The body takes `inputs` (`totalfloat.risk-inputs/1`, [schema](../schemas/risk-inputs-1.schema.json)), and `project`, `iterations` (1,000 by default, at most 10,000), `seed` and `target`. It changes nothing. One analysis runs at a time; another meanwhile is refused with `risk-busy` |
 | `GET /api/1/assignments?id=TASK_ID` | One activity's assignments, by its `task_id`: each one's resource and role by short name, and its budgeted and remaining units (`totalfloat.assignments/1`, [schema](../schemas/assignments-1.schema.json)). The inspector's Resources section reads it |
 | `GET /api/1/fields` | Every activity code type with all its values in sequence, every activity user-defined field with its type, and every notebook topic for notes on activities (`totalfloat.fields/1`, [schema](../schemas/fields-1.schema.json)), however many there are; the summary's `inspect` lists at most 100 code types and 100 fields. The grid's filter builder and Group menu and the inspector read it |
@@ -319,7 +319,9 @@ token from the link, sent in the `x-totalfloat-session` header. Errors use `tota
 | `GET /api/1/events` | server-sent events as the store changes; see [Following changes](#following-changes) |
 
 Add `?at=POINT`, a branch, baseline or changeset, to read another point in the store's history.
-It doesn't change what the server shows. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
+It doesn't change what the server shows.
+Without `at`, the answers of `summary`, `rows`, `links`, `wbs`, `fields`, `explain`, `check`, `assignments`, `query` and `usage` carry an `x-totalfloat-view` header that numbers the view they came from, and each new view shown gets a new number.
+Send the number back to these reads as `?view=N` to read from that view only: once the server shows another, the read is refused with `view-moved` (409), and the reads start again from the summary. The app reads this way. `level` (`resource_limited`, `time_limited` or `off`) levels every project in the file together, once for each point and leveling, so the rows, explanations and usage read the same leveled dates ([TF-043](../rules/TF-043-resource-leveling.md)).
 
 ## Changing the schedule
 
@@ -363,7 +365,7 @@ the token as `?session=TOKEN`. Each event's data is a `totalfloat.event/1` docum
 | `changeset` | a changeset was recorded: its log entry, and the branch it's on or proposed for |
 | `proposal` | a proposal was made (`new`) or accepted or rejected (`decided`), with the changeset |
 | `branch` | a branch was `created`, `moved` or `deleted`, with where it points now and before |
-| `view` | the schedule shown is now another point, already calculated: fetch what you show again |
+| `view` | the server shows a new view, already calculated, usually of another point: fetch what you show again unless you show that point |
 
 The schedule is calculated again only when the point served moved; a look at an unchanged store
 reads three small things and nothing more. A page that falls too far behind gets `resync`

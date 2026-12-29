@@ -310,6 +310,52 @@ fn review_fixes_on_inputs() {
         inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Likely", "max": "Pessimistic"}}"#);
     let report = json(&[file, "--inputs", &path, "--iterations", "50"]);
     assert_eq!(report["sampled_activities"], 1);
+    // A most-likely field that isn't there is named, and A1 isn't also
+    // reported out of order against its remaining duration in its place.
+    // Another activity's empty field is still reported.
+    let later = dir.path().join("later.xer");
+    let out = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
+        .args([
+            "edit",
+            file,
+            "--udf",
+            "A1=Optimistic=2",
+            "--udf",
+            "A2=Optimistic=1",
+            "-o",
+        ])
+        .arg(&later)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (_i, path) =
+        inputs(r#"{"udfs": {"min": "Optimistic", "likely": "Nope", "max": "Pessimistic"}}"#);
+    let (code, _, stderr) = risk(&[later.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("udf Nope"), "{stderr}");
+    assert!(!stderr.contains("out of order"), "{stderr}");
+    assert!(
+        stderr.contains("A2: an estimate field is empty"),
+        "{stderr}"
+    );
+    // A1 has values in both fields, so the missing field is the problem (#315).
+    assert!(
+        !stderr.contains("no activity has values in the named fields"),
+        "{stderr}"
+    );
+    // A missing minimum or maximum field is the problem too.
+    let (_i, path) = inputs(r#"{"udfs": {"min": "Optimistic", "max": "Nope"}}"#);
+    let (code, _, stderr) = risk(&[later.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("udf Nope"), "{stderr}");
+    assert!(
+        !stderr.contains("no activity has values in the named fields"),
+        "{stderr}"
+    );
     // Fields that exist but hold nothing say so.
     let (_i, path) = inputs(r#"{"udfs": {"min": "Likely", "max": "Likely"}}"#);
     let (code, _, stderr) = risk(&[file, "--inputs", &path]);
@@ -389,6 +435,28 @@ fn risk_events_are_ranked() {
     let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("r: two risks have this code"), "{stderr}");
+    // The simulation's own checks run as well, so a problem of each kind is
+    // listed in one refusal (#302).
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "8d", "max": "4d"}},
+            "correlations": [{"activities": ["A2", "A2"], "coefficient": 0.5}],
+            "risks": [
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}},
+            {"code": "R", "probability": 0.5, "impacts": {"A1": {"min": "1h", "max": "2h"}}}
+        ]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    for expected in [
+        "R: two risks have this code",
+        "A1: minimum, most likely and maximum out of order",
+        "A2: named twice in one correlation group",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
     // A risk alone is enough to run, and a bad one is named.
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R9", "probability": 2, "impacts": {"NOPE": {"min": "1h", "max": "2h"}}}]}"#,
@@ -402,6 +470,8 @@ fn risk_events_are_ranked() {
         stderr.contains("R9: probability 2 is outside 0 to 1"),
         "{stderr}"
     );
+    // Once, in the CLI's words.
+    assert!(!stderr.contains("a risk's probability"), "{stderr}");
     let (_i, path) = inputs(
         r#"{"risks": [{"code": "R8", "probability": 0.5, "impacts": {"A1": {"min": "1w", "max": "2w"}}}]}"#,
     );
@@ -409,6 +479,65 @@ fn risk_events_are_ranked() {
     assert_ne!(code, Some(0));
     assert!(
         stderr.contains("R8: A1: there's no number of hours in a week for A1"),
+        "{stderr}"
+    );
+    // An estimate the CLI can't read doesn't also make A1 a correlated
+    // activity with no estimate.
+    let (_i, path) = inputs(
+        r#"{"estimates": {"A1": {"min": "1w", "max": "2w"}},
+            "correlations": [{"activities": ["A1", "A2"], "coefficient": 0.5}]}"#,
+    );
+    let (code, _, stderr) = risk(&[FIXTURE, "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(
+        stderr.contains("there's no number of hours in a week for A1"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("A1: correlated"), "{stderr}");
+}
+
+/// With problems in the inputs and a calendar the engine refuses, the list
+/// names the calendar and says what to fix, as `schedule` does (#316).
+#[test]
+fn a_refused_calendar_in_the_list_says_what_to_fix() {
+    const EMPTY_WEEK: &str = "(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()())(0||3()())(0||4()())(0||5()())(0||6()())(0||7()())))))";
+    let dir = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(FIXTURE).unwrap();
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut table = "";
+    let mut header: Vec<String> = Vec::new();
+    let lines: Vec<String> = text
+        .split(ending)
+        .map(|line| {
+            let cells: Vec<&str> = line.split('\t').collect();
+            match cells[0] {
+                "%T" => table = cells[1],
+                "%F" => header = cells.iter().map(|c| (*c).to_owned()).collect(),
+                "%R" if table == "CALENDAR" => {
+                    let column = |name: &str| header.iter().position(|f| f == name).unwrap();
+                    if cells[column("clndr_id")] == "100" {
+                        let mut cells: Vec<String> =
+                            cells.iter().map(|c| (*c).to_owned()).collect();
+                        cells[column("clndr_data")] = EMPTY_WEEK.to_owned();
+                        return cells.join("\t");
+                    }
+                }
+                _ => {}
+            }
+            line.to_owned()
+        })
+        .collect();
+    let file = dir.path().join("broken.xer");
+    std::fs::write(&file, lines.join(ending)).unwrap();
+    let (_i, path) = inputs(r#"{"estimates": {"NOPE": {"min": "4h", "max": "16h"}}}"#);
+    let (code, _, stderr) = risk(&[file.to_str().unwrap(), "--inputs", &path]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("NOPE: no such activity"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "the schedule doesn't calculate: calendar \"Synthetic weekdays\": the recurring \
+             workweek contains no work; give the calendar working time in its week"
+        ),
         "{stderr}"
     );
 }

@@ -64,7 +64,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 ## Baselines and earned value
 
-- Compare with a baseline file or a [history](history.md) baseline, and variance reports.
+- Compare with a baseline file or a [history](history.md) baseline, and variance reports. `query` and `check` also take an MS Project XML file as the baseline.
 - Earned value: PV, EV, AC, SPI, CPI and EAC.
 - Baselines stored inside an XER file aren't read yet.
 
@@ -81,7 +81,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 - The [local app](serve.md): activity table with editing, filters, grouping and sorting; Gantt chart with logic lines and the driving path; an inspector that tags work driving its project's finish; activity network; saved layouts; print to PDF; why the finish moved between two points in the History view's Compare; the Trend view's milestone trend chart.
 - Building a schedule in the app: activities, WBS nodes and links. Delete on an empty WBS band deletes the node. The inspector shows each assignment's units, assigns and unassigns resources and roles, sets an assignment's remaining units, sets and clears activity codes and user-defined fields, and adds, edits and deletes notes, suggesting the file's notebook topics for a new one ([Resources, codes and notes](serve.md#resources-codes-and-notes)).
-- [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with seven more checks, and [reports](report.md) from templates as Markdown, CSV or HTML.
+- [`query`](query.md) from the command line, the [DCMA 14-point check](check.md) with nine more checks, missed tasks, the baseline execution index and the current execution index against a baseline, the total float consumption index (`check --baseline`), and [reports](report.md) from templates as Markdown, CSV or HTML.
 - [Replayable edits between updates](diff.md#export-replayable-edits) for calendars including inherited base exceptions, activities, progress, constraints, code assignments and logic.
 - [Schedule trends](trend.md) for stored finishes, milestones, progress and float across files or a history branch, with standalone HTML forecast charts.
 - [Update briefs](brief.md): one digest of an update against the previous one, with the finish and why it moved, slipped milestones, the critical path and float, work due and not done, newly failing checks, flagged changes, and work starting in the next 21 days.
@@ -91,6 +91,7 @@ What TotalFloat does today, by area. Where a feature has a gap, it says so. [Lim
 
 - [Any agent that speaks MCP](../agents.md), such as Claude Desktop or Claude Code, through `totalfloat mcp`.
 - An extension for Claude Desktop on Windows, from v0.5.1: one file to open and install, with TotalFloat inside it.
+- A plugin for Codex and Antigravity, installed from this repository, that runs the `totalfloat` already installed ([Codex](../agents.md#codex), [Antigravity](../agents.md#antigravity)). T3 Code passes TotalFloat on to the agents it runs once it's added in its settings; that hasn't been tested yet ([T3 Code](../agents.md#t3-code)).
 - An agent can open the local app in the person's browser on a file or a history store, with the MCP `open_app` tool ([Showing the schedule](../agents.md#showing-the-schedule)). With the extension, that needs no other install.
 
 ## History and teams
