@@ -1,6 +1,6 @@
 // The activity network (PERT) view: the selected activity's predecessors and
 // successors as boxes and arrows, a few levels each way, with the links that
-// drive their successors in amber as the Gantt shows them. Clicking a box
+// drive their successors in gold as the Gantt shows them. Clicking a box
 // selects that activity in the grid.
 
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

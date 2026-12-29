@@ -25,8 +25,8 @@
 
 ### Changed
 
-- The app and the docs site have new colors, in light and dark. Green is the accent, for buttons, links and checkboxes. What drives a date stays amber, with a darker amber for its lines in the light theme. Caution is plum. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
-- Critical work no longer rests on red alone. Its bars and milestones are solid red with an ink edge, in the Gantt and in print, and critical boxes in the network have a double outline. Errors start with the word "Error". Work done is a thinner bar than work left.
+- The app and the docs site have new colors, in light and dark. Green is the accent, for buttons, links and checkboxes. What drives a date is bright gold, and in the light theme its outlines and lines have a thin dark edge. Caution is plum. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
+- Critical work no longer rests on red alone. Its bars and milestones are solid red with an ink edge, in the Gantt and in print, and a brighter red in the light theme than red text uses, and critical boxes in the network have a double outline. Errors start with the word "Error". Work done is a thinner bar than work left.
 - The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.47 s on the 50,000-activity bench, down from about 0.65 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.
 
 ### Fixed

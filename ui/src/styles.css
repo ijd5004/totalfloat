@@ -1707,7 +1707,7 @@ kbd {
   border-radius: 2px;
   background: var(--critical);
 }
-/* On the driving path to the project's finish: amber, as what drives a date. */
+/* On the driving path to the project's finish: gold, as what drives a date. */
 .inspector-tag.drives {
   border: 1px solid var(--driving-ink);
   background: var(--driving);
@@ -3324,7 +3324,7 @@ button.why-row:focus-visible {
   font-size: 12px;
 }
 
-/* The activity network: boxes and arrows, the driving links in amber and heavier. */
+/* The activity network: boxes and arrows, the driving links in gold and heavier. */
 .network-depth {
   display: flex;
   align-items: center;

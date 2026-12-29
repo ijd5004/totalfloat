@@ -143,7 +143,7 @@ export interface Logic {
 
 /**
  * A driving path or an explain chain: its activities, and the relationships
- * the chain runs along. Outlined in amber, with everything else dimmed.
+ * the chain runs along. Outlined in gold, with everything else dimmed.
  */
 export interface DrivingPath {
   /** The explain panel's numbers for its activities, by `task_id`, shown as badges. */
@@ -419,7 +419,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
         ctx.lineWidth = 1;
       }
       if (bar.at !== undefined && onPath && path) {
-        // Outlined in amber, as a bar on the path is: last, and outside a
+        // Outlined in gold, as a bar on the path is: last, and outside a
         // leveled ring, so neither covers the other.
         const x = bar.at - left;
         const focused = path.focus === id;
@@ -472,7 +472,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     }
     const ends = endsOf(bar, true);
     if (ends) bars.push({ left: ends.left - left, right: ends.right - left, top: y, bottom: y + h, id });
-    // On the highlighted path: outlined in amber, numbered for the explain panel.
+    // On the highlighted path: outlined in gold, numbered for the explain panel.
     if (onPath && path && ends) {
       const focused = path.focus === id;
       const tall = split ? 2 * barHeight + 2 : barHeight;
@@ -577,7 +577,7 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
         path !== null &&
         (path.relationships.has(links.id[k] ?? -1) ||
           (links.driving[k] === true && path.edges.has(`${pred}>${succ}`)));
-      // Lines on the path go on top, in amber, after the rest.
+      // Lines on the path go on top, in gold, after the rest.
       (onPath ? onTop : underneath).push({ points, driving: links.driving[k] === true, onPath });
       drawn.lines.push({ points, link: k });
       for (const edge of edgesOf(points, height, p.width)) {
@@ -729,7 +729,7 @@ function stroke(ctx: CanvasRenderingContext2D, colours: Colours, line: Line, edg
 }
 
 /**
- * The explain panel's number for an activity, in an amber badge just left of
+ * The explain panel's number for an activity, in a gold badge just left of
  * its bar, kept on screen. The one the panel points at is inverted.
  */
 function badge(ctx: CanvasRenderingContext2D, colours: Colours, path: DrivingPath, id: number, barLeft: number, mid: number): void {
