@@ -20,6 +20,20 @@ browser in. Add `--open` to open it in your default browser, and `--port 8400` t
 - A plain `.xer` is read-only, and `serve` says so when it starts. To edit it, start a history with `totalfloat history init` and serve the store.
 - If the schedule can't be calculated, it's shown with the dates stored in the file, and `/api/1/summary` says why.
 
+## Starting without a file
+
+```sh
+totalfloat serve
+```
+
+With no file or store named, the app opens with its toolbar and panes as usual, and an empty activity table, Gantt and inspector. The title block says **No schedule open**. Commands that need a schedule stay in the Menu, the toolbar and the views, disabled, until one is open. A small box floats over the empty app with **Choose a file…**, which does what the Menu's **Open a schedule…** does. The box blocks nothing behind it: the Menu, the keyboard shortcuts and the right column work while it shows. Its ×, or Esc while it has focus, closes it, and it stays closed in that browser tab, reloads included, until the tab is closed. It goes by itself once a schedule opens. The File section of the Menu opens one too. **Open a schedule…** picks a Primavera P6 `.xer` export, or a file saved from MS Project as XML, and shows it. **Open the sample** shows a small built-in schedule. Either is read-only, and layouts and named filters can't be saved for it. The page sends a picked file to the server on your computer, which keeps a copy in TotalFloat's data folder (below) so that **Opened lately** can open it again. To make changes, start a history with `totalfloat history init` and serve the store. A file that isn't a schedule is refused with the reason in the status bar, and the app stays as it was. Other pages already open on the app hear of it and show the schedule now opened. A server started with a file or store named shows it straight away and opens nothing else.
+
+**Opened lately**, the Menu's section under File, lists the last 10 files and stores `serve` was started with, picked in the page, or opened from this list, latest first. A file opens read-only. A file picked in the page opens from its copy, under its own name. A history store opens as `serve` opens it: its branch takes changes, a baseline or changeset opens read-only, and the app serves that store until it stops, as it serves a store named to `serve`. An entry whose file is gone is shown as not found and can't be opened. A portfolio isn't listed.
+
+The list is `recent.json` in TotalFloat's data folder on your computer: `%APPDATA%\TotalFloat` on Windows, `~/Library/Application Support/TotalFloat` on macOS, and `$XDG_DATA_HOME/totalfloat` (by default `~/.local/share/totalfloat`) on Linux. Set `TOTALFLOAT_DATA_DIR` to use another folder. Copies of files picked in the page are in its `opened` folder, one folder for each file's contents, so the same file picked twice is kept once; a copy is deleted once it drops off the list. Delete `recent.json` to clear the list, and the `opened` folder to remove the copies. A list that can't be read or written is skipped, and `serve` carries on.
+
+`GET /api/1/start` says whether anything has been opened yet, and lists the schedules opened lately (`totalfloat.start/1`, [schema](../schemas/start-1.schema.json)). `POST /api/1/start/open?name=plant.xer`, with the file as the body, shows it and keeps its copy, `POST /api/1/start/sample` shows the sample, and `POST /api/1/start/recent` with `{"location": …}` opens a location from the list; each answers the new summary. A location that isn't on the list is refused with `not-recent`. A file may be up to 512 MiB.
+
 An agent can open the same app for you: in Claude Desktop, ask it to show you the schedule, and its `open_app` tool opens your browser on it. That app stops when Claude Desktop closes. [Using TotalFloat from an agent](../agents.md#showing-the-schedule) has the details.
 
 ## Who can use it
@@ -27,7 +41,7 @@ An agent can open the same app for you: in Claude Desktop, ask it to show you th
 - Only this computer can reach the server: it listens on `127.0.0.1`, which other machines can't connect to.
 - The link holds a secret made new each time `serve` starts. Opening it signs that browser in, and every request after needs that sign-in. Treat the link like a password, and stop the server when you're done: the link stops working with it.
 - Other web pages open in the same browser can't use the app. The server answers only requests addressed to `127.0.0.1` or `localhost` on its port, refuses changes sent from any other site, and gives other sites no access to its answers.
-- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served.
+- The page is built into the `totalfloat` binary and fetches nothing from the internet. The schedule stays in the file or store you served. The only other files `serve` writes are the list of schedules opened lately and the copies of files picked in the page, in your own data folder.
 - Every change is recorded in the store's history under your name, the same way a change from the command line is. Nothing is deleted: a change you regret can be taken out with a revert, which is recorded too.
 
 ## Keys

@@ -35,6 +35,7 @@ import type {
   RiskReport,
   Reviewed,
   Rows,
+  StartState,
   Summary,
   UsageReport,
   Wbs,
@@ -250,6 +251,30 @@ export class Api {
   /** The activities `query`'s filters find, with the columns asked for; every match unless `limit` is given. */
   query(params: QueryParams, point: At = {}): Promise<QueryReport> {
     return this.get("/api/1/query", { ...params, ...point });
+  }
+
+  // ---- Opening from the page, for `serve` with no location ----
+  /** Whether anything has been opened yet, whether the app opens files at all, and what it opened lately. */
+  start(): Promise<StartState> {
+    return this.get("/api/1/start");
+  }
+  /** Shows the built-in sample, read-only; answers its summary. */
+  async openSample(): Promise<Summary> {
+    return (await this.post<Summary>("/api/1/start/sample", {})).answer;
+  }
+  /** Opens a schedule from the list of those opened lately, as `serve` opens it; answers its summary. */
+  async openRecent(location: string): Promise<Summary> {
+    return (await this.post<Summary>("/api/1/start/recent", { location })).answer;
+  }
+  /** Sends a file picked in the page, an XER or MS Project XML file, and shows it read-only; answers its summary. */
+  async openFile(name: string, contents: Blob): Promise<Summary> {
+    const path = withQuery("/api/1/start/open", { name });
+    const response = await this.send(path, {
+      method: "POST",
+      headers: { ...this.headers(), "content-type": "application/octet-stream" },
+      body: contents,
+    });
+    return Api.json<Summary>(response, path);
   }
 
   // ---- A portfolio served ----

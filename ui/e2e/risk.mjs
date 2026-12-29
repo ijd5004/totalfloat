@@ -107,7 +107,7 @@ try {
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const shown = (date) => `${date.slice(8, 10)} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(2, 4)}`;
 
-  server = spawn(bin, ["serve", join(dir, "plan.xer")], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", join(dir, "plan.xer")], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

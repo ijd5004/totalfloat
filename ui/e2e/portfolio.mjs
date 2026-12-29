@@ -66,7 +66,7 @@ try {
   execFileSync(bin, ["portfolio", "new", "plant.xer", "usage.xer", "-o", "plan.portfolio.toml"], { cwd: dir, stdio: "inherit" });
   const shown = JSON.parse(execFileSync(bin, ["portfolio", "show", "plan.portfolio.toml", "--json"], { cwd: dir, encoding: "utf8" }));
 
-  server = spawn(bin, ["serve", join(dir, "plan.portfolio.toml")], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", join(dir, "plan.portfolio.toml")], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

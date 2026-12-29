@@ -74,7 +74,7 @@ try {
   const expected = [...new Set(explained.chains.flatMap((chain) => chain.steps.map((step) => step.code)))].sort();
   check("the engine gives a driving chain", expected.length > 1 && expected.includes("A5"), expected);
 
-  server = spawn(bin, ["serve", `${store}@main`], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", `${store}@main`], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

@@ -38,7 +38,10 @@ describe("the Menu button", () => {
     render(<MenuButton registry={keys} mac={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     const menu = screen.getByRole("menu", { name: "Menu" });
-    expect(within(menu).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual([...SECTIONS]);
+    // A section with nothing in it, here Opened lately, isn't shown.
+    expect(within(menu).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(
+      SECTIONS.filter((section) => section !== "Opened lately"),
+    );
     expect(listed()).toEqual(["Export XERAlt+Shift+X", "ReloadAlt+R", "UndoCtrl+Z", "Right columnCtrl+\\", "ExplainAlt+X", "Keyboard shortcuts?"]);
     expect(within(within(menu).getByRole("group", { name: "File" })).getAllByRole("menuitem")).toHaveLength(2);
     // The full name is the item's tooltip.
@@ -55,6 +58,24 @@ describe("the Menu button", () => {
     fireEvent.click(undo);
     expect(ran).toEqual([]);
     expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("with no schedule open, marks all but what runs anytime, and puts a ranked item first", () => {
+    const { keys, ran } = registry();
+    keys.register({ id: "file.open", name: "Open a schedule", label: "Open a schedule…", group: "File", keys: [], anytime: true, rank: -1, run: () => ran.push("open") });
+    keys.whenOpen(() => false);
+    render(<MenuButton registry={keys} mac={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    const file = within(screen.getByRole("group", { name: "File" })).getAllByRole("menuitem");
+    expect(file.map((item) => item.textContent)).toEqual(["Open a schedule…", "Export XERAlt+Shift+X", "ReloadAlt+R"]);
+    const disabled = screen.getAllByRole("menuitem").filter((item) => item.getAttribute("aria-disabled") === "true");
+    expect(disabled).toHaveLength(6);
+    // The menu opens on the one item that can run.
+    expect(document.activeElement).toBe(file[0]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Reload/ }));
+    expect(ran).toEqual([]);
+    fireEvent.click(file[0] as HTMLElement);
+    expect(ran).toEqual(["open"]);
   });
 
   it("runs an item by click, and closes", () => {

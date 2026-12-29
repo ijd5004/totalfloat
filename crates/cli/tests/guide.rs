@@ -113,6 +113,7 @@ fn serve_until_linked(parts: &[String], directory: &Path) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_totalfloat"))
         .args(&parts[1..])
         .current_dir(directory)
+        .env("TOTALFLOAT_DATA_DIR", directory.join(".totalfloat-data"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

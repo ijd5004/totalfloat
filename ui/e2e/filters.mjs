@@ -90,7 +90,7 @@ let server;
 function serve(fixture, name) {
   const from = isAbsolute(fixture) ? fixture : join(repo, fixture);
   if (from !== join(dir, name)) copyFileSync(from, join(dir, name));
-  server = spawn(bin, ["serve", join(dir, name)], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(bin, ["serve", join(dir, name)], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   return new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

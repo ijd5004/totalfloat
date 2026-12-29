@@ -75,6 +75,17 @@ impl Feed {
     /// What opening the store refuses.
     pub fn new(app: &App) -> Result<Option<Feed>, CliError> {
         let (number, view) = app.numbered();
+        Self::of(&view, number)
+    }
+
+    /// The feed for the store `view` reads, if it reads one. `shown` is the
+    /// number `view` is shown with, so the feed announces only the views
+    /// after it.
+    ///
+    /// # Errors
+    ///
+    /// What opening the store refuses.
+    pub fn of(view: &View, shown: u64) -> Result<Option<Feed>, CliError> {
         let Source::Store { path, .. } = view.source() else {
             return Ok(None);
         };
@@ -83,7 +94,7 @@ impl Feed {
         Ok(Some(Feed {
             store,
             seen,
-            shown: number,
+            shown,
             stale: true,
             failing: None,
         }))
@@ -179,7 +190,7 @@ fn catch_up(app: &App) -> Result<bool, CliError> {
     let Ok(_turn) = app.writing.try_lock() else {
         return Ok(false);
     };
-    if let Some(view) = super::moved(&app.location, &app.current(), None)? {
+    if let Some(view) = super::moved(&app.location(), &app.current(), None)? {
         app.show(view);
     }
     Ok(true)

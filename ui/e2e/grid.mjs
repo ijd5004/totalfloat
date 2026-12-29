@@ -42,7 +42,7 @@ async function built(dir) {
     if (k % 10 !== 0) edits.push("--link", `B${k}>B${k + 1}`);
   }
   totalfloat("edit", "small.xer", ...edits, "-o", "grid.xer");
-  const server = spawn(bin, ["serve", join(dir, "grid.xer")], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(bin, ["serve", join(dir, "grid.xer")], { cwd: dir, env: { ...process.env, TOTALFLOAT_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   const link = await new Promise((done, fail) => {
     let out = "";
     server.stdout.on("data", (chunk) => {

@@ -25,7 +25,9 @@ mod feed;
 mod filters;
 mod find;
 mod layouts;
+mod recent;
 mod shelf;
+mod start;
 mod view;
 mod write;
 
@@ -37,7 +39,9 @@ type Params = BTreeMap<String, String>;
 /// What every handler shares: the location served, the view of it shown now,
 /// and a turn for changes, which are made one at a time.
 pub struct App {
-    location: PathBuf,
+    /// The location served: empty for `serve` with no location until a
+    /// schedule on disk is opened from the page.
+    location: RwLock<PathBuf>,
     /// The portfolio file served, if `serve` was given one.
     portfolio: Option<PathBuf>,
     /// The view shown, and its number: each view shown gets the next one.
@@ -46,6 +50,13 @@ pub struct App {
     /// Set while a risk analysis runs: each uses every core, so a second
     /// waits its turn rather than splitting them.
     risk_running: Arc<std::sync::atomic::AtomicBool>,
+    /// For `serve` with no location, which opens schedules from the page.
+    /// `None` when `serve` was given a location.
+    start: Option<start::StartState>,
+    /// The server's events, once it's listening, for an open from the page
+    /// to tell other pages the schedule shown has changed, and for a store
+    /// opened from it to announce changes.
+    events: std::sync::OnceLock<totalfloat_server::Events>,
 }
 
 impl App {
@@ -54,11 +65,13 @@ impl App {
         let view = Arc::new(view);
         assess_aside(&view);
         App {
-            location,
+            location: RwLock::new(location),
             portfolio: None,
             view: RwLock::new((1, view)),
             writing: tokio::sync::Mutex::new(()),
             risk_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            start: None,
+            events: std::sync::OnceLock::new(),
         }
     }
 
@@ -73,6 +86,22 @@ impl App {
         };
         *shown = (shown.0 + 1, Arc::clone(&view));
         view
+    }
+
+    /// The location served now.
+    fn location(&self) -> PathBuf {
+        match self.location.read() {
+            Ok(location) => location.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Serves `location` from now on.
+    fn set_location(&self, location: &Path) {
+        match self.location.write() {
+            Ok(mut served) => location.clone_into(&mut served),
+            Err(poisoned) => location.clone_into(&mut poisoned.into_inner()),
+        }
     }
 
     /// The view now. A request keeps the one it started with.
@@ -157,6 +186,13 @@ pub fn api(app: Arc<App>) -> Router {
         .route("/api/1/portfolio", get(portfolio_show))
         .route("/api/1/portfolio/capacity", get(portfolio_capacity))
         .route("/api/1/portfolio/open", post(portfolio_open))
+        .route("/api/1/start", get(start::get))
+        .route("/api/1/start/sample", post(start::sample_post))
+        .route("/api/1/start/recent", post(start::recent_post))
+        .route(
+            "/api/1/start/open",
+            post(start::open).layer(axum::extract::DefaultBodyLimit::max(start::MOST_BYTES)),
+        )
         .route("/api/1/query", get(find::query))
         .route("/api/1/fields", get(fields))
         .route("/api/1/assignments", get(assignments::get))
@@ -240,16 +276,25 @@ fn bind(
 
 /// Runs the command: calculates the schedule, prints the URL, and serves until
 /// Ctrl-C.
-pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliError> {
+pub fn run(location: Option<&Path>, port: Option<u16>, open: bool) -> Result<u8, CliError> {
     let failed = |hint: &str, error: &dyn std::fmt::Display| {
         CliError::new("serve-failed", format!("the server stopped: {error}"), hint)
     };
-    let view = first_view(location)?;
-    if !view.writable() {
-        print_line(&format!("{} is shown read-only.", view.label()));
-    }
-    let (app, feed) = app_of(location, view)?;
+    let (app, feed) = match location {
+        Some(location) => {
+            let view = first_view(location)?;
+            if !view.writable() {
+                print_line(&format!("{} is shown read-only.", view.label()));
+            }
+            if !is_portfolio(location) {
+                start::remember(location);
+            }
+            app_of(location, view)?
+        }
+        None => (Arc::new(start::app()?), None),
+    };
     let events = totalfloat_server::Events::default();
+    let _ = app.events.set(events.clone());
     let bound = bind(&app, &events, port).map_err(|e| {
         failed(
             "check that nothing else is using the port, or leave --port out",
@@ -257,7 +302,10 @@ pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliErro
         )
     })?;
     let url = bound.url();
-    print_line(&format!("TotalFloat is serving {} at", location.display()));
+    match location {
+        Some(location) => print_line(&format!("TotalFloat is serving {} at", location.display())),
+        None => print_line("TotalFloat is serving the app, with no schedule open yet, at"),
+    }
     print_line(&format!("  {url}"));
     print_line("The link signs a browser in; treat it as a password. Press Ctrl-C to stop.");
     if open && let Err(error) = ::open::that_detached(&url) {
@@ -265,7 +313,10 @@ pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliErro
     }
     // The feed looks at the store on its own thread until the server stops.
     let (stop, stopping) = std::sync::mpsc::channel::<()>();
-    let watcher = feed.map(|feed| std::thread::spawn(move || feed.run(&app, &events, &stopping)));
+    let watcher = feed.map(|feed| {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || feed.run(&app, &events, &stopping))
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -282,6 +333,7 @@ pub fn run(location: &Path, port: Option<u16>, open: bool) -> Result<u8, CliErro
     if let Some(watcher) = watcher {
         let _ = watcher.join();
     }
+    start::stop_following(&app);
     print_line("Stopped.");
     Ok(exit::OK)
 }
@@ -676,6 +728,11 @@ fn elsewhere(view: &View, at: &str) -> Result<View, CliError> {
             ),
             "serve a history store (`totalfloat history init`) to read other points",
         )),
+        Source::Opened { name, .. } => Err(CliError::new(
+            "no-history",
+            format!("{name} was opened in the page, so it has no history to read `at`"),
+            "serve a history store (`totalfloat history init`) to read other points",
+        )),
     }
 }
 
@@ -892,6 +949,10 @@ async fn trend(
             // shown is calculated afresh.
             Source::File(file) => {
                 let stored = crate::loaded::Loaded::new(crate::location::read(file)?);
+                Ok(crate::trend::handles([(view.label(), &stored)], options))
+            }
+            Source::Opened { stored, .. } => {
+                let stored = crate::loaded::Loaded::new((**stored).clone());
                 Ok(crate::trend::handles([(view.label(), &stored)], options))
             }
             Source::Store { path, head, .. } => {

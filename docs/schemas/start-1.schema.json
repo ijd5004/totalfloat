@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "Recent": {
+      "description": "A schedule `serve` opened lately.",
+      "properties": {
+        "found": {
+          "description": "Whether the file or store is still there.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "`file` for a plain file, which opens read-only, or `store` for a\nhistory store.",
+          "type": "string"
+        },
+        "location": {
+          "description": "Its location as `serve` takes it: a file, a store, or a store's point\nafter `@`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its file's name, with a store's point after `@`, for showing.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "location",
+        "name",
+        "kind",
+        "found"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "totalfloat.start/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`totalfloat.start/1`: whether anything has been opened from the page, and\nwhat the open menu lists.",
+  "properties": {
+    "opens_files": {
+      "description": "The app opens schedules from its open menu: `serve` was started with\nno location, and no history store has been opened from it yet.",
+      "type": "boolean"
+    },
+    "recent": {
+      "description": "The schedules `serve` opened lately, latest first, at most 10. Empty\nwhen the app doesn't open files.",
+      "items": {
+        "$ref": "#/$defs/Recent"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "totalfloat.start/1",
+      "type": "string"
+    },
+    "showing": {
+      "description": "Nothing has been opened yet: the app shows an empty schedule.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "showing",
+    "opens_files",
+    "recent"
+  ],
+  "title": "totalfloat.start/1",
+  "type": "object"
+}

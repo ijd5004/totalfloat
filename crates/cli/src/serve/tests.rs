@@ -106,6 +106,10 @@ fn published() -> Vec<(&'static str, String)> {
             generated::<crate::inspect::Fields>("totalfloat.fields/1"),
         ),
         (
+            "start-1",
+            generated::<super::start::Start>("totalfloat.start/1"),
+        ),
+        (
             "assignments-1",
             generated::<super::assignments::Report>("totalfloat.assignments/1"),
         ),
@@ -1572,7 +1576,7 @@ mod feed {
 
     /// Records an edit through its own store handle, as another process
     /// would.
-    fn edit_elsewhere(store: &std::path::Path, duration: &str, propose: bool) {
+    pub(super) fn edit_elsewhere(store: &std::path::Path, duration: &str, propose: bool) {
         let edits: Vec<totalfloat_edit::Edit> = serde_json::from_value(serde_json::json!([
             {"op": "set_duration", "activity": "A2", "original": duration}
         ]))
@@ -2515,4 +2519,364 @@ fn a_background_app_stops_while_a_request_stalls() {
     );
     assert!(std::net::TcpStream::connect(authority).is_err());
     drop(stalled);
+}
+
+/// Opening from the page: `serve` with no location (docs/guide/serve.md).
+mod opening {
+    use std::sync::Arc;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use crate::serve::{App, api};
+
+    /// An app with no location and no list of schedules opened lately, so the
+    /// tests leave the person's own list alone.
+    fn app() -> Arc<App> {
+        Arc::new(super::super::start::app_with(None).unwrap())
+    }
+
+    /// An app with no location whose list of schedules opened lately is `list`.
+    fn app_listing(list: &std::path::Path) -> Arc<App> {
+        Arc::new(super::super::start::app_with(Some(list.to_owned())).unwrap())
+    }
+
+    fn json_body(value: &Value) -> Vec<u8> {
+        serde_json::to_vec(value).unwrap()
+    }
+
+    /// One request to `app` with `body` as it is.
+    async fn send(app: &Arc<App>, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::from(body))
+            .unwrap();
+        let response = api(Arc::clone(app)).oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    async fn start(app: &Arc<App>) -> Value {
+        let (status, start) = send(app, "GET", "/api/1/start", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{start}");
+        assert_eq!(start["schema"], "totalfloat.start/1");
+        start
+    }
+
+    /// Nothing is open until a file is opened from the page; the file is
+    /// shown read-only, under the name the page gave, and every read answers.
+    #[tokio::test]
+    async fn a_file_picked_in_the_page_is_shown_read_only() {
+        let app = app();
+        let first = start(&app).await;
+        assert_eq!(first["showing"], true);
+        assert_eq!(first["opens_files"], true);
+        let file = std::fs::read("../../fixtures/xer/leveling.xer").unwrap();
+        let (status, summary) =
+            send(&app, "POST", "/api/1/start/open?name=leveling.xer", file).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "leveling.xer");
+        assert_eq!(summary["writable"], false);
+        assert_eq!(start(&app).await["showing"], false);
+        let (status, shown) = send(&app, "GET", "/api/1/summary", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{shown}");
+        assert_eq!(shown["location"], "leveling.xer");
+        for path in ["/api/1/rows", "/api/1/links", "/api/1/wbs", "/api/1/trend"] {
+            let (status, answer) = send(&app, "GET", path, Vec::new()).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        // No folder to keep layouts in: none listed, and none saved.
+        let (status, layouts) = send(&app, "GET", "/api/1/layouts", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{layouts}");
+        let (status, refused) = send(
+            &app,
+            "PUT",
+            "/api/1/layouts/mine",
+            br#"{"schema":"totalfloat.layout/1","columns":[]}"#.to_vec(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "read-only");
+    }
+
+    /// Until something is opened, the app shows an empty schedule, and every
+    /// read answers with nothing in it.
+    #[tokio::test]
+    async fn the_app_starts_on_an_empty_schedule() {
+        let app = app();
+        let (status, summary) = send(&app, "GET", "/api/1/summary", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "No schedule open");
+        assert_eq!(summary["writable"], false);
+        let (status, rows) = send(&app, "GET", "/api/1/rows", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        assert_eq!(rows["count"], 0);
+        for path in ["/api/1/links", "/api/1/wbs", "/api/1/trend"] {
+            let (status, answer) = send(&app, "GET", path, Vec::new()).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        assert_eq!(start(&app).await["showing"], true);
+    }
+
+    /// A file picked in the page is kept as a copy in the data folder and
+    /// listed first among the schedules opened lately, under its own name;
+    /// it opens again from the list, read-only, as it did. The same file
+    /// picked again is kept once, and a copy the list no longer holds is
+    /// deleted.
+    #[tokio::test]
+    async fn a_file_picked_in_the_page_is_opened_lately() {
+        let directory = tempfile::tempdir().unwrap();
+        let list = directory.path().join("data/recent.json");
+        let app = app_listing(&list);
+        let xml = std::fs::read("../../fixtures/msproject/plant.xml").unwrap();
+        let (status, summary) = send(
+            &app,
+            "POST",
+            "/api/1/start/open?name=plant.xml",
+            xml.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        let recent = start(&app).await["recent"].clone();
+        assert_eq!(recent.as_array().unwrap().len(), 1, "{recent}");
+        assert_eq!(recent[0]["name"], "plant.xml");
+        assert_eq!(recent[0]["kind"], "file");
+        assert_eq!(recent[0]["found"], true);
+        let copy = std::path::PathBuf::from(recent[0]["location"].as_str().unwrap());
+        assert!(
+            copy.starts_with(std::path::absolute(directory.path().join("data/opened")).unwrap())
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), xml);
+        // Another file, then the first again: two entries, the first on top,
+        // and its one copy.
+        let xer = std::fs::read("../../fixtures/xer/leveling.xer").unwrap();
+        let (status, _) = send(&app, "POST", "/api/1/start/open?name=../leveling.xer", xer).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send(&app, "POST", "/api/1/start/open?name=plant.xml", xml).await;
+        assert_eq!(status, StatusCode::OK);
+        let recent = start(&app).await["recent"].clone();
+        let names: Vec<&str> = recent
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["plant.xml", "leveling.xer"]);
+        assert_eq!(recent[0]["location"], copy.display().to_string());
+        // Each copy opens again from the list, read-only, under its name.
+        for (n, name) in [(1, "leveling.xer"), (0, "plant.xml")] {
+            let (status, summary) = send(
+                &app,
+                "POST",
+                "/api/1/start/recent",
+                json_body(&serde_json::json!({"location": recent[n]["location"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{summary}");
+            assert_eq!(summary["location"], name);
+            assert_eq!(summary["writable"], false);
+            assert_eq!(start(&app).await["recent"][0]["name"], name);
+        }
+        // Copies off the list are deleted once ten more files push them off.
+        for n in 0..crate::serve::recent::MOST {
+            let mut text = std::fs::read_to_string("../../fixtures/msproject/plant.xml").unwrap();
+            // Trailing blank lines make each file different.
+            text.push_str(&"\n".repeat(n + 1));
+            let (status, answer) = send(
+                &app,
+                "POST",
+                &format!("/api/1/start/open?name=plan{n}.xml"),
+                text.into_bytes(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert!(!copy.exists());
+        let kept = std::fs::read_dir(directory.path().join("data/opened"))
+            .unwrap()
+            .count();
+        assert_eq!(kept, crate::serve::recent::MOST);
+    }
+
+    /// An MS Project XML file opens as `import` reads it, and so does the
+    /// sample, which is one.
+    #[tokio::test]
+    async fn an_ms_project_xml_file_and_the_sample_open() {
+        let app = app();
+        let file = std::fs::read("../../fixtures/msproject/plant.xml").unwrap();
+        let (status, summary) = send(&app, "POST", "/api/1/start/open?name=plant.xml", file).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["location"], "plant.xml");
+        let (status, sample) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{sample}");
+        assert_eq!(sample["location"], "Sample: Plant & Yard Upgrade");
+        assert_eq!(sample["writable"], false);
+    }
+
+    /// A file that isn't a schedule, or no name, is refused, and the start
+    /// screen stays.
+    #[tokio::test]
+    async fn a_file_that_isn_t_a_schedule_is_refused() {
+        let app = app();
+        let (status, refused) = send(
+            &app,
+            "POST",
+            "/api/1/start/open?name=notes.txt",
+            b"just some text".to_vec(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "not-a-schedule");
+        let (status, refused) = send(&app, "POST", "/api/1/start/open", b"ERMHDR".to_vec()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(refused["error"]["code"], "missing-argument");
+        assert_eq!(start(&app).await["showing"], true);
+    }
+
+    /// The page lists the schedules `serve` opened lately, latest
+    /// first, with each one's kind and whether it's still there. A file from
+    /// the list opens read-only, as `serve` opens it, and moves to the top.
+    #[tokio::test]
+    async fn a_file_opened_lately_opens_again_read_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let list = directory.path().join("data/recent.json");
+        let file = directory.path().join("plan.xer");
+        std::fs::copy(super::against_mcp::FIXTURE, &file).unwrap();
+        let gone = directory.path().join("gone.xer");
+        let store = super::against_mcp::started(directory.path());
+        for location in [&file, &gone, &store] {
+            crate::serve::recent::remember(&list, location).unwrap();
+        }
+        let app = app_listing(&list);
+        let recent = start(&app).await["recent"].clone();
+        let shown = |path: &std::path::Path| path.display().to_string();
+        assert_eq!(
+            recent,
+            serde_json::json!([
+                {"location": shown(&store), "name": "plant.tfdb", "kind": "store", "found": true},
+                {"location": shown(&gone), "name": "gone.xer", "kind": "file", "found": false},
+                {"location": shown(&file), "name": "plan.xer", "kind": "file", "found": true},
+            ])
+        );
+        let (status, summary) = send(
+            &app,
+            "POST",
+            "/api/1/start/recent",
+            json_body(&serde_json::json!({"location": shown(&file)})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["writable"], false);
+        let after = start(&app).await;
+        assert_eq!(after["showing"], false);
+        assert_eq!(after["opens_files"], true);
+        assert_eq!(after["recent"][0]["location"], shown(&file));
+        let (status, rows) = send(&app, "GET", "/api/1/rows", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+    }
+
+    /// A store from the list opens with its branch taking changes; the app
+    /// then serves that store, as if `serve` had been given it, and opens
+    /// nothing else.
+    #[tokio::test]
+    async fn a_store_opened_lately_takes_changes_and_is_followed() {
+        let directory = tempfile::tempdir().unwrap();
+        let list = directory.path().join("recent.json");
+        let store = super::against_mcp::started(directory.path());
+        crate::serve::recent::remember(&list, &store).unwrap();
+        let app = app_listing(&list);
+        let _ = app.events.set(totalfloat_server::Events::default());
+        let location = store.display().to_string();
+        let (status, summary) = send(
+            &app,
+            "POST",
+            "/api/1/start/recent",
+            json_body(&serde_json::json!({"location": location})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary["writable"], true);
+        assert_eq!(app.location(), store);
+        let after = start(&app).await;
+        assert_eq!(after["opens_files"], false);
+        assert_eq!(after["recent"], serde_json::json!([]));
+        let (status, refused) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "read-only");
+        // A write through the app is recorded in the store.
+        let edit = serde_json::json!({
+            "edits": [{"op": "set_name", "activity": "A1", "name": "One"}],
+            "head": summary["head"],
+            "message": "Renamed"
+        });
+        let (status, answer) = send(&app, "POST", "/api/1/edit", json_body(&edit)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, log) = send(&app, "GET", "/api/1/history/log", Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{log}");
+        assert!(log.to_string().contains("Renamed"), "{log}");
+        // A change made elsewhere reaches the app through the store's feed.
+        let head = || app.current().point().map(|(_, head)| head);
+        let written = head();
+        super::feed::edit_elsewhere(&store, "32h", false);
+        let mut caught = false;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if head() != written {
+                caught = true;
+                break;
+            }
+        }
+        super::super::start::stop_following(&app);
+        assert!(caught, "the feed didn't bring the change made elsewhere");
+    }
+
+    /// Only a location on the list opens, and a body that doesn't fit is
+    /// refused; nothing is opened.
+    #[tokio::test]
+    async fn only_a_location_on_the_list_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let list = directory.path().join("recent.json");
+        let file = directory.path().join("plan.xer");
+        std::fs::copy(super::against_mcp::FIXTURE, &file).unwrap();
+        let app = app_listing(&list);
+        let (status, refused) = send(
+            &app,
+            "POST",
+            "/api/1/start/recent",
+            json_body(&serde_json::json!({"location": file.display().to_string()})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "not-recent");
+        let (status, refused) = send(
+            &app,
+            "POST",
+            "/api/1/start/recent",
+            json_body(&serde_json::json!({"path": "plan.xer"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(refused["error"]["code"], "bad-body");
+        assert_eq!(start(&app).await["showing"], true);
+    }
+
+    /// `serve` given a location opens nothing else.
+    #[tokio::test]
+    async fn an_app_serving_a_file_opens_nothing_else() {
+        let app = Arc::new(App::new(
+            super::against_mcp::FIXTURE.into(),
+            crate::serve::view::View::open(std::path::Path::new(super::against_mcp::FIXTURE))
+                .unwrap(),
+        ));
+        let state = start(&app).await;
+        assert_eq!(state["showing"], false);
+        assert_eq!(state["opens_files"], false);
+        let (status, refused) = send(&app, "POST", "/api/1/start/sample", Vec::new()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "read-only");
+    }
 }

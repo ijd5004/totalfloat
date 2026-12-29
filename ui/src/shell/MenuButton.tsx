@@ -1,5 +1,5 @@
-// The Menu button: one menu with File, Edit, View, Schedule and Help
-// sections, built from the command registry, so the menu, the command
+// The Menu button: one menu with File, Opened lately, Edit, View, Schedule
+// and Help sections, built from the command registry, so the menu, the command
 // palette and the key list always agree. Keyboard as a WAI-ARIA menu button:
 // Enter, Space or Down opens it at its first item that can run, Up at its
 // last; arrows, Home and End move; Enter runs; Escape closes. Alt+Shift+M,
@@ -12,18 +12,16 @@ import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } f
 import { type Action, type Registry, describeKey, typingIn } from "../commands";
 import { Icon } from "./icons";
 
-export const SECTIONS = ["File", "Edit", "View", "Schedule", "Help"] as const;
+export const SECTIONS = ["File", "Opened lately", "Edit", "View", "Schedule", "Help"] as const;
 export type Section = (typeof SECTIONS)[number];
 
-/** Each section's actions, in the order they were registered. */
+/** Each section's actions, by rank, then in the order they were registered. */
 export function sectionsOf(registry: Registry): Map<Section, Action[]> {
   const out = new Map<Section, Action[]>(SECTIONS.map((section) => [section, []]));
   for (const action of registry.inOrder()) out.get(action.group as Section)?.push(action);
+  for (const actions of out.values()) actions.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
   return out;
 }
-
-/** Whether an action can run now. */
-const runnable = (action: Action) => !action.enabled || action.enabled();
 
 export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean }) {
   const [open, setOpen] = useState(false);
@@ -60,7 +58,7 @@ export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean
       remember();
       const all = SECTIONS.flatMap((section) => sectionsOf(registry).get(section) ?? []);
       const order = last ? [...all.keys()].reverse() : [...all.keys()];
-      setItem(order.find((k) => all[k] && runnable(all[k])) ?? 0);
+      setItem(order.find((k) => all[k] && registry.canRun(all[k])) ?? 0);
       setOpen(true);
     },
     [registry, remember],
@@ -80,13 +78,16 @@ export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean
     };
     let lone = false;
     // Not from a field being typed in, nor from under a dialog: taking focus
-    // there would end the typing or leave the dialog stranded.
-    const busy = () => typingIn(document.activeElement) || document.querySelector('[role="dialog"]') !== null;
+    // there would end the typing or leave the dialog stranded. A non-modal
+    // dialog, such as the open box, leaves the app behind it working.
+    const busy = () =>
+      typingIn(document.activeElement) || document.querySelector('[role="dialog"]:not([aria-modal="false"])') !== null;
     const down = (event: globalThis.KeyboardEvent) => {
       lone = event.key === "Alt" && !event.repeat;
     };
     const unregister = registry.register({
       id: "menu.open",
+      anytime: true,
       name: "Open the Menu (or press Alt on its own)",
       group: "Menu",
       keys: ["alt+shift+m"],
@@ -133,7 +134,7 @@ export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean
   }, [open, item]);
 
   const run = (action: Action) => {
-    if (!runnable(action)) return;
+    if (!registry.canRun(action)) return;
     close("work");
     action.run();
   };
@@ -218,7 +219,7 @@ export function MenuButton({ registry, mac }: { registry: Registry; mac: boolean
                 {actions.map((action) => {
                   at++;
                   const index = at;
-                  const disabled = !runnable(action);
+                  const disabled = !registry.canRun(action);
                   const key = action.keys[0];
                   return (
                     <button
