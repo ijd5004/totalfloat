@@ -108,7 +108,7 @@ describe("logic lines on the chart", () => {
     return { ctx, dashes };
   }
   const colours = {
-    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", driving: "", drivingInk: "", drivingLine: "", focus: "", leveled: "", leveledCritical: "",
+    bg: "", band: "", chosen: "", line: "", text: "", muted: "", bar: "", critical: "", actual: "", float: "", summary: "", dataDate: "", today: "", font: "13px sans-serif", driving: "", drivingInk: "", drivingLine: "", drivingEdge: "", focus: "", leveled: "", leveledCritical: "",
   };
 
   function picture(height: number, mode: LineMode = "all"): Picture & { logic: Logic } {
@@ -406,6 +406,43 @@ describe("logic lines on the chart", () => {
     drawBody(watched, colours, shown);
     expect(alphas).toContain(0.85);
     expect(texts.filter((t) => t === "1" || t === "2").sort()).toEqual(["1", "2"]);
+  });
+
+  it("edges the driving path's outlines, lines and heads under the gold, and the focused bar not at all", () => {
+    /** Each outline or line stroked, and each head filled: its style and width, in order. */
+    const record = (drivingEdge: string) => {
+      const { ctx } = recorder();
+      const made: string[] = [];
+      let [stroke, fill, width] = ["", "", 1];
+      const watched = new Proxy(ctx, {
+        set: (_target, key, value) => {
+          if (key === "strokeStyle") stroke = value as string;
+          if (key === "fillStyle") fill = value as string;
+          if (key === "lineWidth") width = value as number;
+          return true;
+        },
+        get: (target, key) => {
+          if (key === "stroke" || key === "strokeRect") return () => made.push(`${key} ${stroke} ${width}`);
+          if (key === "fill") return () => made.push(`fill ${fill}`);
+          return target[key as keyof CanvasRenderingContext2D];
+        },
+      });
+      const shown = picture(400, "all");
+      // A1 drives A2 along the chain; the explain panel points at A2.
+      shown.logic = { ...shown.logic, path: { ids: new Set([1, 2]), relationships: new Set([1]), edges: new Set(), focus: 2 } };
+      drawBody(watched, { ...colours, drivingLine: "gold", drivingEdge, focus: "ink", muted: "grey" }, shown);
+      return made;
+    };
+    const made = record("edge");
+    // A1's outline: the edge, 1 px wider each side, then the gold. A2's: the focus colour alone.
+    expect(made.filter((m) => m.startsWith("strokeRect"))).toEqual(["strokeRect edge 5", "strokeRect gold 3", "strokeRect ink 3"]);
+    // The chain's line: its edge and the edge round its head, then the gold line and head over them.
+    const line = made.filter((m) => /edge|gold/.test(m) && !m.startsWith("strokeRect"));
+    expect(line).toEqual(["stroke edge 5", "fill edge", "stroke edge 2", "stroke gold 3", "fill gold"]);
+    // With no edge, as the dark theme has, only the gold.
+    const plain = record("transparent");
+    expect(plain.some((m) => m.includes("transparent"))).toBe(false);
+    expect(plain.filter((m) => m.startsWith("strokeRect"))).toEqual(["strokeRect gold 3", "strokeRect ink 3"]);
   });
 
   it("fills a critical bar solid red with an ink edge, and an ordinary bar with no edge", () => {

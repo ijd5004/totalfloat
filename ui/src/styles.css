@@ -5,11 +5,11 @@
  * the one accent: Northern on dark, Deep green on light, where Northern can't
  * be read. It is the tool's own look: buttons, links, checkboxes and the
  * mark. Colours that carry meaning are chosen apart from it, each with its
- * own variable: amber for what drives a date, red for critical work and
+ * own variable: gold for what drives a date, red for critical work and
  * errors, plum for caution. Selection and focus are neutral, from Night and
  * Starlight, as every panel, line and hover is. No meaning rests on colour
  * alone: a critical bar has an ink edge, a driving path is outlined and
- * heavier, an error starts with the word, and a status has its word. Sentence case everywhere, one 4 px radius, line
+ * heavier, with a dark edge on light paper, an error starts with the word, and a status has its word. Sentence case everywhere, one 4 px radius, line
  * icons drawn in the app's own code, and the system's fonts, so nothing is
  * fetched or bundled (ARCHITECTURE.md, Local app); tabular figures wherever numbers line up.
  *
@@ -24,10 +24,12 @@
  * night       #08111f   #08111f   title block           --night
  * mist        #f2f5fd   #151e2c   toolbars, raised      --bg-raised
  * brand green #00794f   #55f08e   buttons and links     --accent
- * amber       #ffb000   #ffb000   what drives a date    --driving
- *             #a86400   #ffb000   its lines on the page --driving-line
+ * gold        #ffb000   #ffb000   what drives a date    --driving
+ *             #ffb000   #ffb000   its lines on the page --driving-line
+ *             #4a3200   none      their edge            --driving-edge
  * neutral     #08111f   #e6ecfa   selection and focus   --focus
- * line red    #b71c1c   #ff6b66   critical work, errors --bad
+ * bright red  #e02020   #ff6b66   critical bars         --critical
+ * line red    #b71c1c   #ff6b66   red text, errors      --bad
  * steel       #44729f   #6e9bc8   other work            --steel
  * leaf        #4a7300   #b7d957   good, live            --live
  * plum        #9c2f75   #f49ad0   caution               --warn
@@ -67,6 +69,11 @@
   --live: #4a7300;
   --warn: #9c2f75;
   --bad: #b71c1c;
+  /*
+   * Critical work's bars, milestones and outlines: brighter than --bad, and
+   * 3:1 on the page, a band and a selected row. Red text stays --bad, 4.5:1.
+   */
+  --critical: #e02020;
   --steel: #44729f;
   --graphite: #58606e;
   /* The title bar: Night in both themes, with its text and its quieter labels. */
@@ -91,13 +98,15 @@
   /* The resource critical path's leveled bars and its resource links: critical after leveling. */
   --leveled-critical: #c2185b;
   /*
-   * What drives a date: the driving path and the explain chain, in amber,
-   * never the accent. Filled marks carry ink and a dark edge; lines and
-   * outlines on the page take the darker shade, 3:1 on light paper.
+   * What drives a date: the driving path and the explain chain, in gold,
+   * never the accent. Filled marks carry ink and a dark edge. Lines and
+   * outlines on the page are gold too, with --driving-edge about 1 px each
+   * side, since gold alone is under 2:1 on light paper and the edge is 3:1.
    */
   --driving: #ffb000;
   --driving-ink: #3d2600;
-  --driving-line: #a86400;
+  --driving-line: #ffb000;
+  --driving-edge: #4a3200;
   --driving-wash: #fff3d6;
   /* The first lane of the history graph, the checked-out branch's. */
   --lane-first: #08111f;
@@ -138,12 +147,15 @@
     --live: #b7d957;
     --warn: #f49ad0;
     --bad: #ff6b66;
+    --critical: #ff6b66;
     --steel: #6e9bc8;
     --graphite: #828997;
     --menu-active: #404856;
     --leveled: #c38ee0;
     --leveled-critical: #f06292;
     --driving-line: #ffb000;
+    /* Gold reads on Night alone, so no edge. */
+    --driving-edge: transparent;
     --driving-wash: #3a2c05;
     --lane-first: #e6ecfa;
     --agent: #a5a0ff;
@@ -1693,7 +1705,7 @@ kbd {
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: var(--bad);
+  background: var(--critical);
 }
 /* On the driving path to the project's finish: amber, as what drives a date. */
 .inspector-tag.drives {
@@ -2003,9 +2015,9 @@ button.inspector-value.refused {
   border: 1.5px solid var(--muted);
   border-radius: 50%;
 }
-/* A driving link: filled, in the colour kept for what drives a date. */
+/* A driving link: filled, in the colour kept for what drives a date, with its edge. */
 .inspector-dot.driving {
-  border-color: var(--driving-line);
+  border-color: var(--driving-edge);
   background: var(--driving);
 }
 .inspector-empty {
@@ -3354,11 +3366,11 @@ button.why-row:focus-visible {
 }
 /* Critical work: a double outline, the double line a critical path is drawn with. */
 .network-box.critical rect {
-  stroke: var(--bad);
+  stroke: var(--critical);
 }
 .network-box.critical rect.network-critical {
   fill: none;
-  stroke: var(--bad);
+  stroke: var(--critical);
   stroke-width: 1;
 }
 .network-box.centre rect {
@@ -3395,10 +3407,19 @@ button.why-row:focus-visible {
 }
 .network-arrowhead.driving {
   fill: var(--driving-line);
+  /* About 1 px of edge outside the head, at the size its line draws it. */
+  stroke: var(--driving-edge);
+  stroke-width: 1.3;
+  paint-order: stroke;
 }
 .network-link.driving polyline {
   stroke: var(--driving-line);
   stroke-width: 2.5;
+}
+/* The driving line's edge: drawn under it, 1 px wider each side. */
+.network-link.driving polyline.network-edge {
+  stroke: var(--driving-edge);
+  stroke-width: 4.5;
 }
 
 /* The risk view. */

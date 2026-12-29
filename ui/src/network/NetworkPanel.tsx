@@ -94,7 +94,7 @@ export function NetworkPanel({ view, links, summary = null, onClose }: { view: V
                 <marker id="network-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
                   <path d="M0,0 L8,4 L0,8 z" className="network-arrowhead" />
                 </marker>
-                <marker id="network-arrow-driving" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <marker id="network-arrow-driving" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse" overflow="visible">
                   <path d="M0,0 L8,4 L0,8 z" className="network-arrowhead driving" />
                 </marker>
               </defs>
@@ -104,6 +104,7 @@ export function NetworkPanel({ view, links, summary = null, onClose }: { view: V
                   edge.lagHours === 0 ? "" : `${edge.lagHours > 0 ? "+" : ""}${spanLabel(edge.lagHours, lagDay(selected.rows, edge.from, edge.to, summary))}`;
                 return (
                   <g key={edge.link} className={edge.driving ? "network-link driving" : "network-link"}>
+                    {edge.driving && <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} className="network-edge" />}
                     <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} markerEnd={edge.driving ? "url(#network-arrow-driving)" : "url(#network-arrow)"} />
                     <text x={edge.label.x} y={edge.label.y} textAnchor="middle">
                       {edge.type}

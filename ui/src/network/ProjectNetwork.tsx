@@ -204,6 +204,7 @@ export function ProjectNetwork({
       return (
         <g key={edge.link} className={edge.driving ? "network-link driving" : "network-link"}>
           <title>{`${edge.type}${lag}`}</title>
+          {edge.driving && <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} className="network-edge" />}
           <polyline points={edge.points.map((p) => `${p.x},${p.y}`).join(" ")} markerEnd={edge.driving ? "url(#project-arrow-driving)" : "url(#project-arrow)"} />
           {alone && (
             <text x={edge.label.x} y={edge.label.y} textAnchor="middle">
@@ -267,7 +268,7 @@ export function ProjectNetwork({
                 <marker id="project-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
                   <path d="M0,0 L8,4 L0,8 z" className="network-arrowhead" />
                 </marker>
-                <marker id="project-arrow-driving" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <marker id="project-arrow-driving" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse" overflow="visible">
                   <path d="M0,0 L8,4 L0,8 z" className="network-arrowhead driving" />
                 </marker>
               </defs>
