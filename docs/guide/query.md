@@ -199,7 +199,7 @@ An XER file stores no cumulative earned value results. These measures follow Tot
 
 ## Compare with a baseline
 
-`--baseline` reads another XER of the same project, such as last month's or the approved plan, and matches activities by Activity ID. Use `--baseline-project` if that file holds several projects.
+`--baseline` reads another XER of the same project, such as last month's or the approved plan, an MS Project XML file of it, or a history store's point, and matches activities by Activity ID. Use `--baseline-project` if that file holds several projects. An MS Project XML file is read as `import` reads it, without calculating: each task's Activity ID is `A` and its `ID`, such as `A12`, and its finish is its `ActualFinish`, or else its `Finish`, as the file stores them. So it matches a schedule that `import` made from MS Project. Its baseline start is the task's `ActualStart`, or else its `Start`.
 
 ```sh
 totalfloat edit plant-scheduled.xer --duration A1=16h -o plant-later.xer

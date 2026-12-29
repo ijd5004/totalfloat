@@ -478,6 +478,69 @@ async fn check_measures_against_a_baseline() {
     client.cancel().await.unwrap();
 }
 
+/// `query` and `check` take an MS Project XML `baseline`, as the command
+/// line does (#313). The current file is the XML plan imported, a week later:
+/// A1, A2 and A3 were due and none has finished.
+#[tokio::test]
+async fn query_and_check_take_an_ms_project_xml_baseline() {
+    const PLAN: &str = "../../fixtures/msproject/baseline-plan.xml";
+    let directory = tempfile::tempdir().unwrap();
+    let imported = directory.path().join("plan.xer");
+    crate::import::to_file(std::path::Path::new(PLAN), &imported).unwrap();
+    let later = directory.path().join("later.xer");
+    let mut table = String::new();
+    let text: Vec<String> = std::fs::read_to_string(&imported)
+        .unwrap()
+        .split('\n')
+        .map(|line| {
+            if let Some(name) = line.strip_prefix("%T\t") {
+                name.trim_end().clone_into(&mut table);
+            }
+            if table == "PROJECT" && line.starts_with("%R\t") {
+                line.replace("2026-01-05 08:00", "2026-01-12 08:00")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&later, text.join("\n")).unwrap();
+    let later = later.to_str().unwrap();
+    let client = client().await;
+    let now = open(&client, later).await;
+    let args = json!({"handle": now, "baseline": PLAN, "columns": ["code", "baseline_finish"]});
+    let (failed, doc) = call(&client, "query", args).await;
+    assert!(!failed, "{doc}");
+    assert_eq!(doc["baseline"]["matched"], 5, "{doc}");
+    assert_eq!(doc["baseline"]["only_here"], 0, "{doc}");
+    let loaded = crate::loaded::Loaded::new(crate::location::read(later.as_ref()).unwrap());
+    let against = crate::check::Against {
+        location: Some(PLAN),
+        project: None,
+    };
+    let checked = crate::check::report(
+        later,
+        &loaded,
+        (None, against),
+        (
+            &totalfloat_check::Thresholds::default(),
+            &crate::check::Own::default(),
+        ),
+    )
+    .unwrap();
+    let (failed, got) = call(&client, "check", json!({"handle": now, "baseline": PLAN})).await;
+    assert!(!failed, "{got}");
+    assert_eq!(got, serde_json::to_value(&checked).unwrap());
+    let missed = got["projects"][0]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "dcma-11-missed-tasks")
+        .unwrap()
+        .clone();
+    assert_eq!(missed["listed"], json!(["A1", "A2", "A3"]), "{missed}");
+    client.cancel().await.unwrap();
+}
+
 #[tokio::test]
 async fn a_refused_edit_leaves_the_handle_alone() {
     let client = client().await;

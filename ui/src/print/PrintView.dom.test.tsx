@@ -128,13 +128,29 @@ describe("the print view", () => {
     rows.actual_finish[3] = rows.early_finish[3] ?? null;
     printed(rows, 4);
     const [critical, milestone, zero, done] = [...document.querySelectorAll(".print-row")];
-    expect(critical?.querySelector("rect")?.getAttribute("fill")).toBe("#c62828");
+    expect(critical?.querySelector("rect")?.getAttribute("fill")).toBe("#e02020");
     expect(milestone?.querySelector("path")).toBeTruthy();
     expect(zero?.querySelector("path")).toBeNull();
     expect(zero?.querySelector("rect")).toBeTruthy();
-    expect(done?.querySelector("rect")?.getAttribute("fill")).toBe("#59636e");
+    expect(done?.querySelector("rect")?.getAttribute("fill")).toBe("#58606e");
     // Only the row rule, no float line, on finished work.
     expect(done?.querySelectorAll("line")).toHaveLength(1);
+  });
+
+  it("edges critical work in ink: round a bar, or along the top and bottom of one too narrow", () => {
+    const rows = many();
+    (rows.critical as boolean[])[0] = true;
+    (rows.critical as boolean[])[1] = true;
+    // A critical task with no length prints at the narrowest width.
+    rows.early_finish[1] = rows.early_start[1] ?? null;
+    printed(rows, 2);
+    const [wide, narrow] = [...document.querySelectorAll(".print-row")];
+    const bar = wide?.querySelector('rect[fill="#e02020"]');
+    expect(bar?.getAttribute("stroke")).toBe("#08111f");
+    expect(bar?.getAttribute("stroke-width")).toBe("0.75");
+    const edges = narrow?.querySelectorAll('.print-critical-narrow rect[fill="#08111f"]');
+    expect(edges).toHaveLength(2);
+    expect(narrow?.querySelector('.print-critical-narrow rect[fill="#e02020"]')?.getAttribute("stroke")).toBeNull();
   });
 
   it("spans the timescale over what's printed, not what's filtered out", () => {
