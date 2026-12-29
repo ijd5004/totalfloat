@@ -1763,6 +1763,7 @@ export function Shell({ api, registry, follow = true }: { api: Api; registry: Re
       />
       <div className="workspace" id="view-schedule" role="tabpanel" aria-labelledby="view-tab-schedule" inert={page !== "schedule"}>
         <main className="views" style={{ gridTemplateColumns: `minmax(0, ${split}fr) 5px minmax(0, ${1 - split}fr)` }}>
+          {opening.box}
           {failed ? (
             <section role="alert" className="failed">
               <p>{failed.message}</p>

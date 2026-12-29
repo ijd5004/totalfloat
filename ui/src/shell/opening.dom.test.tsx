@@ -7,7 +7,10 @@ import { inspectOf } from "../api/testing";
 import { Registry } from "../commands";
 import { Shell } from "./Shell";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
 
 interface Asked {
   url: string;
@@ -204,6 +207,8 @@ describe("opening a schedule from the page", () => {
     // Nothing yet says nothing is open: the schedule's name shows, and no details pane opens.
     expect(screen.queryByRole("button", { name: /No schedule open/ })).toBeNull();
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+    // And no box offers to open a file.
+    expect(screen.queryByRole("dialog", { name: "Open a schedule" })).toBeNull();
   });
 
   it("opens the sample from the Menu", async () => {
@@ -250,5 +255,116 @@ describe("opening a schedule from the page", () => {
     expect(screen.queryByRole("group", { name: "Opened lately" })).toBeNull();
     expect(screen.getByRole("radio", { name: "Fit" })).toHaveProperty("disabled", false);
     expect(registry.search("reload").map((action) => action.id)).toContain("data.reload");
+  });
+});
+
+describe("the open box on an empty start", () => {
+  const box = () => screen.queryByRole("dialog", { name: "Open a schedule" });
+  const menuButton = () => screen.getByRole("button", { name: "Menu" });
+
+  it("shows on an empty start, over the app, blocking nothing", async () => {
+    await shown(true);
+    const shownBox = box();
+    expect(shownBox).toBeTruthy();
+    expect(shownBox?.getAttribute("aria-modal")).toBe("false");
+    expect(shownBox?.getAttribute("aria-describedby")).toBe("open-box-words");
+    // Nothing else had focus, so its button has it: Enter opens a file.
+    expect(document.activeElement).toBe(within(shownBox as HTMLElement).getByRole("button", { name: "Choose a file…" }));
+    // No backdrop, and nothing behind it is made inert.
+    expect(document.querySelector(".overlay")).toBeNull();
+    expect(document.querySelector(".workspace")?.hasAttribute("inert")).toBe(false);
+    expect(screen.getByRole("button", { name: /No schedule open/ })).toHaveProperty("disabled", true);
+  });
+
+  it("opens a file from the box, as the Menu's Open a schedule does", async () => {
+    const { asked } = await shown(true);
+    const field = screen.getByLabelText<HTMLInputElement>("Schedule file");
+    let clicked = false;
+    field.addEventListener("click", (event) => {
+      clicked = true;
+      event.preventDefault();
+    });
+    fireEvent.click(within(box() as HTMLElement).getByRole("button", { name: "Choose a file…" }));
+    expect(clicked).toBe(true);
+    fireEvent.change(field, { target: { files: [new File(["ERMHDR\t23.12"], "plan.xer")] } });
+    await settle();
+    expect(asked.find((a) => a.url.startsWith("/api/1/start/open"))?.url).toBe("/api/1/start/open?name=plan.xer");
+    expect(screen.getByText("Opened plan.xer.")).toBeTruthy();
+    // The box goes, and the grid has the focus the box's button had.
+    expect(box()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector(".grid-body"));
+  });
+
+  it("says why a file from the box wasn't opened, and stays", async () => {
+    await shown(true);
+    fireEvent.change(screen.getByLabelText("Schedule file"), { target: { files: [new File(["just text"], "refused.xer")] } });
+    await settle();
+    expect(screen.getByText(/it isn't an XER file or an MS Project XML file/)).toBeTruthy();
+    expect(box()).toBeTruthy();
+  });
+
+  it("closes with its close button or Esc, leaving the empty app as it was", async () => {
+    await shown(true);
+    fireEvent.click(within(box() as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(box()).toBeNull();
+    expect(document.activeElement).toBe(menuButton());
+    expect(screen.getByRole("button", { name: /No schedule open/ })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("complementary", { name: "Inspector" })).toBeTruthy();
+    cleanup();
+    sessionStorage.clear();
+
+    // Esc in the box closes it, and nothing behind the box hears it.
+    await shown(true);
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent) => heard.push(event.key);
+    window.addEventListener("keydown", listen);
+    try {
+      fireEvent.keyDown(within(box() as HTMLElement).getByRole("button", { name: "Choose a file…" }), { key: "Escape", code: "Escape" });
+    } finally {
+      window.removeEventListener("keydown", listen);
+    }
+    expect(box()).toBeNull();
+    expect(heard).toEqual([]);
+    expect(document.activeElement).toBe(menuButton());
+    expect(screen.getByRole("complementary", { name: "Inspector" })).toBeTruthy();
+  });
+
+  it("stays closed after the page is loaded again", async () => {
+    await shown(true);
+    fireEvent.click(within(box() as HTMLElement).getByRole("button", { name: "Close" }));
+    cleanup();
+    // The same tab, loaded again: its session remembers the box was closed.
+    await shown(true);
+    expect(screen.getByRole("button", { name: /No schedule open/ })).toHaveProperty("disabled", true);
+    expect(box()).toBeNull();
+  });
+
+  it("leaves the Menu, help and the right column working while it shows", async () => {
+    await shown(true);
+    openMenu();
+    expect(itemsOf("File").slice(0, 2).map((item) => item.textContent)).toEqual(["Open a schedule…", "Open the sample"]);
+    expect(box()).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Keyboard shortcuts/ }));
+    expect(screen.getByRole("dialog", { name: /Keyboard shortcuts/ })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: /Keyboard shortcuts/ }), { key: "Escape", code: "Escape" });
+    expect(screen.getByRole("complementary", { name: "Inspector" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Right column" }));
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+    expect(box()).toBeTruthy();
+  });
+
+  it("goes once a schedule opens from the Menu", async () => {
+    await shown(true);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open the sample" }));
+    await settle();
+    expect(screen.getByText("Opened the sample.")).toBeTruthy();
+    expect(box()).toBeNull();
+  });
+
+  it("isn't there when serve was given a schedule", async () => {
+    await shown(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".open-box")).toBeNull();
   });
 });

@@ -1017,10 +1017,59 @@ kbd {
 }
 
 .views {
+  position: relative;
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 3fr) 1px minmax(0, 2fr);
   min-width: 0;
+}
+
+/*
+ * With nothing open, the box offering to open a schedule floats over the
+ * empty views. Nothing behind it is dimmed or blocked, and the menus and
+ * popovers open above it.
+ */
+.open-box {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: min(340px, calc(100% - 32px));
+  padding: 12px 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--float-shadow);
+}
+.open-box-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.open-box h2 {
+  margin: 2px 0 0;
+  font-size: 15px;
+}
+.open-box p {
+  margin: 6px 0 14px;
+}
+.open-box-open {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.open-box button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .pane {
