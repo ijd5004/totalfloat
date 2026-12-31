@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody, milestoneRadius } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -177,6 +177,27 @@ describe("logic lines on the chart", () => {
     expect(drawn.lines.map((l) => l.link)).toEqual([0, 1]);
     expect(dashes.slice(0, 4)).toEqual([[], [], [3, 3], []]);
     expect(drawn.arrows).toEqual([]);
+  });
+
+  it("meets a milestone's diamond at its tips, so no line crosses it (#324)", () => {
+    const { ctx } = recorder();
+    const shown = picture(400);
+    // A2 is a finish milestone: A1 finishes into it, and A3 starts after it finishes.
+    shown.rows = sample({ type: ["task", "finish-milestone", "task"] });
+    shown.times = timesOf(shown.rows);
+    const links = { count: 2, id: [1, 2], predecessor: [1, 2], successor: [2, 3], type: ["FS", "FS"], lag_hours: [0, 0], driving: [true, true] } as unknown as import("../api").Links;
+    shown.logic = { ...shown.logic, links, path: { ids: new Set([1, 2, 3]), relationships: new Set([1, 2]), edges: new Set() } };
+    const drawn = drawBody(ctx, { ...colours, drivingEdge: "edge" }, shown);
+    const at = barOf(shown.rows, shown.times, 1, scale, undefined).at ?? Number.NaN;
+    const r = milestoneRadius(shown.rowHeight);
+    const mid = 2 * shown.rowHeight + shown.rowHeight / 2;
+    const [into, out] = drawn.lines.map((l) => l.points);
+    expect(into?.at(-1)).toEqual([at - r, mid]);
+    expect(out?.[0]).toEqual([at + r, mid]);
+    // No corner of either line is inside the diamond.
+    for (const [px, py] of [...(into ?? []), ...(out ?? [])]) {
+      expect(Math.abs(px - at) / r + Math.abs(py - mid) / r).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it("ends a line whose other end is below the screen in an arrow leading to it", () => {
