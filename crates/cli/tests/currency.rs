@@ -106,6 +106,13 @@ fn a_currency_code_survives_import_and_export() {
     ]);
     let text = std::fs::read_to_string(&saved).unwrap();
     assert!(text.lines().next().unwrap().ends_with("\tEUR"), "{text}");
+    // Its `CURRTYPE` row names the same currency, since the header alone
+    // would give EUR.
+    let mut lines = text.lines().skip_while(|line| *line != "%T\tCURRTYPE");
+    let fields: Vec<&str> = lines.nth(1).unwrap().split('\t').collect();
+    let row: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    let short_name = fields.iter().position(|f| *f == "curr_short_name").unwrap();
+    assert_eq!(row[short_name], "EUR", "{text}");
     let (again, notes) = exported(&saved, &dir.path().join("again.xml"));
     assert!(
         again.contains("<CurrencyCode>EUR</CurrencyCode>"),

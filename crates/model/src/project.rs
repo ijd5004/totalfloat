@@ -41,8 +41,9 @@ pub struct Project {
     pub codes: BTreeMap<ProjectCodeTypeId, ProjectCodeId>,
     /// The currency the project's costs are in, when the file names one
     /// (`docs/rules/TF-003-msproject-xml-assignments.md`, item 7). XER: the
-    /// `ERMHDR` header's currency field, the `CURRTYPE.curr_short_name` of
-    /// the currency the file's costs are in. MS Project XML:
+    /// `ERMHDR` header's currency field when it is three letters, or else
+    /// the `CURRTYPE.curr_type` of the row whose `curr_short_name` the header
+    /// names, when that is three letters. MS Project XML:
     /// `Project/CurrencyCode`.
     pub currency: Option<CurrencyCode>,
     /// Source row link (see [`SourceRef`]).
