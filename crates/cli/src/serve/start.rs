@@ -284,7 +284,7 @@ impl App {
 /// changes made to it from the CLI or MCP show in the page, as they do for a
 /// store `serve` is given. The caller holds `app.writing` until `view` is
 /// shown, so the feed can't bring a view up to date before then; a look in
-/// between sees the earlier view's smaller number and announces nothing
+/// between sees the earlier view's smaller number and announces no view
 /// (#319). Nothing changes when this fails.
 fn follow(app: &Arc<App>, view: &View) -> Result<(), CliError> {
     let Some(start) = &app.start else {
