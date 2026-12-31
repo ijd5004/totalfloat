@@ -679,7 +679,7 @@ export function HistoryPanel({
 
       <h3 className="history-heading">Baselines</h3>
       {baselines.length === 0 ? (
-        <p className="muted">None yet. Choose a change above, then Baseline from here.</p>
+        <p className="muted">{summary?.writable ? "None yet. Choose a change above, then Baseline from here." : "None yet."}</p>
       ) : (
         <ul className="history-baselines" aria-label="Baselines">
           {baselines.map((baseline) => (

@@ -77,9 +77,12 @@ export function BranchPicker({
     };
   }, [open, close]);
 
-  // Focus goes to the first branch as it opens.
+  // Focus goes to the first branch as it opens, or to the popup itself when
+  // nothing in it can be used, so Escape still closes it.
   useEffect(() => {
-    if (open && branches) popup.current?.querySelector<HTMLElement>("button:not(:disabled), input")?.focus();
+    if (!open || !branches) return;
+    const first = popup.current?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)");
+    (first ?? popup.current)?.focus();
   }, [open, branches]);
 
   const act = async (work: () => Promise<void>, failed: string) => {
@@ -135,6 +138,7 @@ export function BranchPicker({
           style={place}
           role="dialog"
           aria-label="Branches"
+          tabIndex={-1}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -191,7 +195,7 @@ export function BranchPicker({
                         Delete {b.name}?
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || !summary.writable}
                           onClick={() =>
                             void act(async () => {
                               await api.branch({ action: "delete", name: b.name });

@@ -67,6 +67,10 @@ describe("the branch picker", () => {
     expect((screen.getByPlaceholderText("what-if") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Create and switch" }) as HTMLButtonElement).disabled).toBe(true);
     expect(asked.map((a) => a.action)).toEqual(["list"]);
+    const popup = screen.getByRole("dialog", { name: "Branches" });
+    expect(document.activeElement).toBe(popup);
+    fireEvent.keyDown(popup, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Branches" })).toBeNull();
   });
 
   it("lists the branches, marks the one shown, and switches to another", async () => {
