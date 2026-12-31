@@ -54,9 +54,11 @@ fn look(store: &Store) -> Result<Look, CliError> {
 pub struct Feed {
     store: Store,
     seen: Look,
-    /// The number of the view last announced. Every view shown is announced,
-    /// even one at the point the last showed: the server may have shown
-    /// another between two looks, and a page may show that one.
+    /// The number of the view last announced. Every view shown after it is
+    /// announced, even one at the point the last showed: the server may have
+    /// shown another between two looks, and a page may show that one. A
+    /// smaller number is an earlier view, as a look sees while a store opened
+    /// from the page waits to be shown, and is never announced (#319).
     shown: u64,
     /// Whether the store changed since the view was last brought up to date.
     /// It starts set, since the store may have moved while the first view
@@ -124,7 +126,7 @@ impl Feed {
     /// whatever happens to the view. Then, if the store changed since the
     /// view was last brought up to date, the view is calculated again, but
     /// only if the point it shows moved. Last comes `view`, if the view shown
-    /// isn't the one last announced, even at the same point. An unchanged store costs three small
+    /// is newer than the one last announced, even at the same point. An unchanged store costs three small
     /// reads and nothing else.
     pub fn tick(&mut self, app: &App, events: &Events) -> (Vec<Value>, Result<(), CliError>) {
         let mut sent = match self.changes() {
@@ -137,7 +139,7 @@ impl Feed {
             self.stale = false;
         }
         let (number, view) = app.numbered();
-        if number != self.shown {
+        if number > self.shown {
             let event = view_event(&view);
             publish(events, std::slice::from_ref(&event));
             sent.push(event);

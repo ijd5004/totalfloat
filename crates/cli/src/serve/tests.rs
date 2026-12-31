@@ -1687,6 +1687,33 @@ mod feed {
         );
     }
 
+    /// A store opened from the page is followed before it is shown, with
+    /// the number it is shown with next (#319). A look before it is shown,
+    /// as when opening stalls, sees the earlier view's smaller number and
+    /// announces nothing.
+    #[test]
+    fn the_feed_never_announces_a_view_older_than_the_last_it_announced() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        let app = App::new(store.clone(), View::open(&store).unwrap());
+        let events = Events::default();
+        let opened = View::open(&store).unwrap();
+        let mut feed = Feed::of(&opened, app.numbered().0 + 1).unwrap().unwrap();
+        for _ in 0..2 {
+            let sent = tick(&mut feed, &app, &events);
+            assert!(!kinds(&sent).contains(&"view"), "{sent:?}");
+        }
+        app.show(opened);
+        assert_eq!(
+            tick(&mut feed, &app, &events),
+            Vec::<serde_json::Value>::new()
+        );
+        // A view shown after it is announced as before.
+        edit_elsewhere(&store, "32h", false);
+        let sent = tick(&mut feed, &app, &events);
+        assert_eq!(kinds(&sent), ["changeset", "branch", "view"], "{sent:?}");
+    }
+
     fn kinds(sent: &[serde_json::Value]) -> Vec<&str> {
         sent.iter().map(|e| e["event"].as_str().unwrap()).collect()
     }
