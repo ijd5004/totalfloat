@@ -397,21 +397,33 @@ pub fn to_model(raw: &RawXer) -> (Vec<m::Schedule>, Diagnostics) {
 
 /// The currency the file's costs are in
 /// (`docs/rules/TF-003-msproject-xml-assignments.md`, item 7): the one the
-/// `ERMHDR` header's currency field names, where a `CURRTYPE` row has that
-/// `curr_short_name`, in any case, and it has a currency code's form.
+/// `ERMHDR` header's currency field names. Where a `CURRTYPE` row has that
+/// `curr_short_name`, in any case, it is that name when it has a currency
+/// code's form, or else the row's `curr_type` when that has it. Where no row
+/// has it, it is the header's name when that has a code's form. The row with
+/// an exchange rate of 1, the base currency, is never taken in the header's
+/// place, since it can name another currency.
 fn currency(raw: &RawXer, typed: &TypedXer<'_>) -> Option<m::CurrencyCode> {
     let named = raw.header.fields.get(7)?.trim();
-    typed.tables.iter().find_map(|table| match table {
-        TypedTable::Currency { rows, .. } => rows.iter().find_map(|row| {
-            let name = row.curr_short_name.value()?.trim();
-            if name.eq_ignore_ascii_case(named) {
-                m::CurrencyCode::parse(name)
-            } else {
-                None
-            }
+    if named.is_empty() {
+        return None;
+    }
+    let row = typed.tables.iter().find_map(|table| match table {
+        TypedTable::Currency { rows, .. } => rows.iter().find(|row| {
+            row.curr_short_name
+                .value()
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case(named))
         }),
         _ => None,
-    })
+    });
+    match row {
+        Some(row) => m::CurrencyCode::parse(named).or_else(|| {
+            row.curr_type
+                .value()
+                .and_then(|name| m::CurrencyCode::parse(name))
+        }),
+        None => m::CurrencyCode::parse(named),
+    }
 }
 
 /// An expense whose activity isn't in the project can't be used, so it's
