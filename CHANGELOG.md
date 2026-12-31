@@ -49,6 +49,7 @@ Also: large schedules built from text are about ten times faster, an edit in the
 
 ### Fixed
 
+- The app's **History** panel lists the store's branches and baselines when it shows a baseline or another fixed point in history. `POST /api/1/history/branch` and `POST /api/1/history/baseline` answer `"action": "list"` on any store view. On a read-only view the app disables the buttons that make, delete or switch to a branch or baseline, and the server refuses those actions with `read-only`.
 - In the Gantt, a relationship line into or out of a milestone ends at the diamond's tip.
 - The app's live feed announces only a view newer than the last one it announced.
 - `query --columns drag_hours` works out drag only for the projects of the rows on the page that `--limit` and `--offset` give. A project the engine refuses no longer fails a page that holds none of its rows.
