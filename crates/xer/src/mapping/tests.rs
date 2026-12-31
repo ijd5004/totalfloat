@@ -536,9 +536,11 @@ fn an_empty_date_and_an_unreadable_stored_date_keep_their_row() {
     }
 }
 
-/// `fixtures/xer/usage.xer`, priced in US dollars, with its header naming
-/// `currency` and a second `CURRTYPE` row for euros, at 0.9 to the dollar.
-fn priced_in(currency: &str) -> Vec<m::Schedule> {
+/// `fixtures/xer/usage.xer`, priced in US dollars at an exchange rate of 1,
+/// with its header naming `currency` and a second `CURRTYPE` row with
+/// `curr_type` and `curr_short_name` `second`, at 0.9 to the dollar.
+fn priced_with(currency: &str, second: (&str, &str)) -> Vec<m::Schedule> {
+    let (curr_type, short_name) = second;
     let text = std::str::from_utf8(include_bytes!("../../../../fixtures/xer/usage.xer"))
         .unwrap()
         .replacen(
@@ -548,15 +550,26 @@ fn priced_in(currency: &str) -> Vec<m::Schedule> {
         )
         .replacen(
             "\tUSD\t3\t1\r\n",
-            "\tUSD\t3\t1\r\n%R\t2\t2\tE\t,\t.\t1.1E\t-1.1E\tEuro\teur\t3\t0.9\r\n",
+            &format!("\tUSD\t3\t1\r\n%R\t2\t2\tE\t,\t.\t1.1E\t-1.1E\t{curr_type}\t{short_name}\t3\t0.9\r\n"),
             1,
         );
     to_model(&raw::read(text.as_bytes()).unwrap()).0
 }
 
+/// `priced_with`, the second row for euros.
+fn priced_in(currency: &str) -> Vec<m::Schedule> {
+    priced_with(currency, ("Euro", "eur"))
+}
+
+fn currency_of(schedules: &[m::Schedule]) -> Option<m::CurrencyCode> {
+    assert_ne!(schedules.len(), 0);
+    let currency = schedules[0].project.currency;
+    assert!(schedules.iter().all(|s| s.project.currency == currency));
+    currency
+}
+
 /// TF-003, item 7: the header names the currency, which a `CURRTYPE` row
-/// has, matched in any case, and read in capitals. A name no row has, or
-/// one that isn't three letters, gives none.
+/// has, matched in any case, and read in capitals.
 #[test]
 fn the_header_s_currency_is_the_schedule_s() {
     let code = |text| m::CurrencyCode::parse(text);
@@ -564,21 +577,74 @@ fn the_header_s_currency_is_the_schedule_s() {
         ("EUR", code("EUR")),
         ("Eur", code("EUR")),
         ("USD", code("USD")),
-        ("GBP", None),
         ("", None),
     ] {
-        let schedules = priced_in(named);
-        assert_ne!(schedules.len(), 0);
-        for s in &schedules {
-            assert_eq!(s.project.currency, expected, "{named:?}");
-        }
+        assert_eq!(currency_of(&priced_in(named)), expected, "{named:?}");
     }
     // The fixture as it is names US dollars.
     let (schedules, _) = to_model(
         &raw::read(include_bytes!("../../../../fixtures/xer/usage.xer").as_slice()).unwrap(),
     );
     assert_eq!(schedules[0].project.currency, code("USD"));
-    // A file with no `CURRTYPE` table has none.
+}
+
+/// TF-003, item 7 (a): a header currency of three letters that no
+/// `CURRTYPE` row has is the schedule's, as in a file with no `CURRTYPE`
+/// table.
+#[test]
+fn a_header_currency_no_row_has_is_still_the_schedule_s() {
+    assert_eq!(
+        currency_of(&priced_in("GBP")),
+        m::CurrencyCode::parse("GBP")
+    );
+    // `model-mapping.xer` has no `CURRTYPE` table, and its header names USD.
     let (schedules, _) = to_model(&fixture());
-    assert_eq!(schedules[0].project.currency, None);
+    assert_eq!(currency_of(&schedules), m::CurrencyCode::parse("USD"));
+}
+
+/// TF-003, item 7 (b): where the header names a row whose short name isn't
+/// a currency code, the row's `curr_type` is, when it has a code's form.
+#[test]
+fn a_row_s_currency_type_stands_in_for_a_short_name_that_isn_t_a_code() {
+    assert_eq!(
+        currency_of(&priced_with("EP", ("EGP", "EP"))),
+        m::CurrencyCode::parse("EGP")
+    );
+    assert_eq!(
+        currency_of(&priced_with("ep", ("egp", "EP"))),
+        m::CurrencyCode::parse("EGP")
+    );
+}
+
+/// TF-003, item 7 (c): with no code in the header or its row, the schedule
+/// has no currency: a currency's name isn't looked up, and no other row is
+/// used.
+#[test]
+fn with_no_code_in_the_header_or_its_row_there_is_no_currency() {
+    for (named, second) in [
+        // A name no row has, with no code's form.
+        ("EP", ("Euro", "eur")),
+        // A row whose type is a currency's name.
+        ("KD", ("Kuwaiti Dinar", "KD")),
+        // A header that names nothing.
+        ("", ("Euro", "eur")),
+    ] {
+        assert_eq!(currency_of(&priced_with(named, second)), None, "{named:?}");
+    }
+}
+
+/// TF-003, item 7: the header's currency is taken over the row with an
+/// exchange rate of 1, the base currency, here US dollars.
+#[test]
+fn the_header_s_currency_is_taken_over_the_base_currency() {
+    // The header's row, at 0.9, has a code for its short name.
+    assert_eq!(
+        currency_of(&priced_in("eur")),
+        m::CurrencyCode::parse("EUR")
+    );
+    // Its row has a code only for its type.
+    assert_eq!(
+        currency_of(&priced_with("EP", ("EGP", "EP"))),
+        m::CurrencyCode::parse("EGP")
+    );
 }

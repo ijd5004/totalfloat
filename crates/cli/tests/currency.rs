@@ -114,12 +114,22 @@ fn a_currency_code_survives_import_and_export() {
     assert_eq!(notes, 0);
 }
 
-/// TF-003, item 7: a header currency no `CURRTYPE` row has gives no
-/// currency, so costs go out as US dollars with a note.
+/// TF-003, item 7 (a): a header currency of three letters that no
+/// `CURRTYPE` row has is exported as it is, with no note.
+#[test]
+fn a_header_currency_no_row_has_is_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let (xml, notes) = exported(&usage_in(dir.path(), "GBP"), &dir.path().join("plan.xml"));
+    assert!(xml.contains("<CurrencyCode>GBP</CurrencyCode>"), "{xml}");
+    assert_eq!(notes, 0);
+}
+
+/// TF-003, item 7 (c): a header name that isn't a currency code, which no
+/// row has, gives no currency, so costs go out as US dollars with a note.
 #[test]
 fn with_no_currency_usd_is_written_with_a_note() {
     let dir = tempfile::tempdir().unwrap();
-    let (xml, notes) = exported(&usage_in(dir.path(), "GBP"), &dir.path().join("plan.xml"));
+    let (xml, notes) = exported(&usage_in(dir.path(), "KD"), &dir.path().join("plan.xml"));
     assert!(xml.contains("<CurrencyCode>USD</CurrencyCode>"), "{xml}");
     assert_eq!(notes, 1);
 }
