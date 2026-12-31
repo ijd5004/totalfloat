@@ -2,5 +2,5 @@
 source: crates/cli/tests/history.rs
 expression: "without_dir(&stdout, directory.path())"
 ---
-* main  483e773f24  2026-11-02T09:00:00Z  As submitted
-  what-if/steel-late  e669b96d3e  2026-11-02T09:00:00Z  Steel late
+* main  94c9fca9c3  2026-11-02T09:00:00Z  As submitted
+  what-if/steel-late  a4c50caca9  2026-11-02T09:00:00Z  Steel late

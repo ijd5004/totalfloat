@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 (YYYY-MM-DD)
+
+**Highlights**
+
+- **Your currency comes across to Microsoft Project.** Exporting to MS Project XML keeps the schedule's own currency, such as euros or pounds, read from the XER file. Before, every export said US dollars.
+- **Measure an update against its baseline.** `check --baseline` counts missed tasks and gives the baseline execution index, the current execution index and the total float consumption index, beside DCMA checks 11 and 14. The baseline can be an XER file, a history point or an MS Project XML file.
+- **See what each critical activity costs the finish.** Critical path drag gives, for each activity on the longest path, how many working hours its remaining work adds to the project's finish.
+- **Open the app without a file.** `totalfloat serve` starts on an empty app, and its Menu opens a schedule from your computer, a built-in sample, or one of the last 10 files you opened.
+- **Ask Claude to show your schedule.** With the Claude Desktop extension, Claude opens the schedule's table and Gantt chart in your browser. Codex and Antigravity get a plugin that runs your installed TotalFloat.
+- **A new look that doesn't rely on red alone.** The app has new colors in light and dark. Critical work is solid red with a dark edge, so it stands out in print and for color-blind readers too.
+
+Also: large schedules built from text are about ten times faster, an edit in the app shows in about 2 seconds, lags stored as a fraction of a minute no longer stop a project from calculating, and more than 30 fixes, listed below.
+
+**Changes to the JSON contracts**
+
+- `rows-1`, the app's `GET /api/1/rows`, now has `drives_finish`: whether each activity is on the driving path to its project's finish. The v0.5.1 schema allows no extra fields, so a client that validates the app's rows strictly against it will reject the new answers until it updates the schema or ignores unknown fields.
+- `fields-1`, the app's `GET /api/1/fields`, now has `notebook_topics`, the file's notebook topics. New answers pass the v0.5.1 schema; a v0.5.1 answer fails the new one, because the field is missing.
+- `trend-1` (`trend --json`, the MCP `trend` tool and `GET /api/1/trend`) now has `achieved` on each milestone reading. New output passes the v0.5.1 schema; v0.5.1 output fails the new one, because the field is missing.
+- `edit-request-1`, the body of `POST /api/1/edit`, now says `head` is required and a string. This is a correction: both v0.5.1 and v0.6.0 refuse an edit with no `head` or with `head` null, so no request that used to work is affected.
 
 ### Added
 
@@ -25,9 +43,6 @@
 - `import` of a text schedule, and `new` or `edit` with `--edits`, no longer search every activity by its code for each added activity's report line, or for each resource assigned after a run of added activities and links. A text schedule of 100,000 activities now builds in about 19 seconds, where it took about 3.5 minutes, and gives the same file. See [Building from text](docs/PERFORMANCE.md#building-from-text).
 - A recorded edit in the app shows sooner. On the 50,000-activity bench, an edit that moves every activity is recorded and shown in about 1.8 to 2.2 s, down from 2.7 to 3.0 s: the server writes the edit and its results into the file in one pass, reads the file back while it is stored, and the page loads the new view once.
 - A lag an XER file stores as a fraction of a minute, such as `2.64` hours, is read as the nearest whole minute, 158, and its project is calculated. Before, the relationship was left out and the project refused. `check`, `query` and `export` warn about each one on standard error, and `schedule` warns about each one, with its relationship, the value as written and the minutes used, in `rounded_lags` ([totalfloat.schedule/1](docs/schemas/schedule-1.schema.json)), and a written file keeps the value as it was ([TF-012](docs/rules/TF-012-xer-hours-and-whole-minutes.md)).
-
-### Changed
-
 - The app and the docs site have new colors, in light and dark. Green is the accent, for buttons, links and checkboxes. What drives a date is bright gold, and in the light theme its outlines and lines have a thin dark edge. Caution is plum. Selection and focus are neutral, in place of blue. The Gantt's data date is a dashed line in the text color.
 - Critical work no longer rests on red alone. Its bars and milestones are solid red with an ink edge, in the Gantt and in print, and a brighter red in the light theme than red text uses, and critical boxes in the network have a double outline. Errors start with the word "Error". Work done is a thinner bar than work left.
 - The critical path test, check 12, calculates the delayed schedule through the forward pass only, since the network finish it compares comes from that pass. An edit preview in the app shows in about 0.47 s on the 50,000-activity bench, down from about 0.65 s. Where a pass after the forward pass would fail, the check now gives a result where it said `n/a`; no corpus file has such a case.

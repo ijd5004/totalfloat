@@ -2,7 +2,7 @@
 source: crates/cli/tests/history.rs
 expression: clean(stdout)
 ---
-changeset 483e773f244f2139416526915ab0c36e04f87ddd4d56912e8bc437f5f0e3e852
+changeset 94c9fca9c31a681b846586194a3ba3b2e7e1e3b945c5072ea9462e0b50b5aeff
 import by Pat (human) at 2026-11-02T09:00:00Z
 named main
 
