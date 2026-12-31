@@ -569,9 +569,10 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
     // A milestone stays centred in its row, and a line meets its diamond at
     // the left or right tip, so none crosses the diamond (#324).
     const milestone = bar.kind === "milestone";
-    const y = line * h - top + (milestone ? h / 2 : middle);
+    const row = line * h - top;
+    const y = row + (milestone ? h / 2 : middle);
     const tip = milestone ? milestoneRadius(h) : 0;
-    return { left: ends.left - left - tip, right: ends.right - left + tip, y };
+    return { left: ends.left - left - tip, right: ends.right - left + tip, y, top: row };
   };
   for (const id of ids) {
     for (const k of index.get(id) ?? []) {

@@ -79,6 +79,13 @@ describe("logic lines", () => {
     expect(route("FS", { left: 100, right: 200, y: 55 }, above, ROW)[2]).toEqual([206, 44]);
   });
 
+  it("dogleg along the row boundary when the row's top is known, wherever the line meets the row", () => {
+    // A line 6.5 below its row's top, as while leveling is on: up to the top, 44, or down to the bottom, 66.
+    const from = { left: 100, right: 200, y: 50.5, top: 44 };
+    expect(route("FS", from, { left: 150, right: 180, y: 11 }, ROW)[2]).toEqual([206, 44]);
+    expect(route("FS", from, { left: 150, right: 180, y: 99 }, ROW)[2]).toEqual([206, 66]);
+  });
+
   it("put an arrow where a line leaves the screen", () => {
     // The successor is far below a 300-pixel-high chart.
     const points = route("FS", pred, { left: 260, right: 360, y: 1000 }, ROW);
