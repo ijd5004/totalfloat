@@ -321,6 +321,15 @@ describe("the history panel", () => {
     expect(asked.find((a) => a.body?.action === "delete")?.body).toEqual({ action: "delete", name: "submitted" });
   });
 
+  it("lists baselines on a read-only point in history, with nothing to change there", async () => {
+    await panel({ ...SUMMARY, location: "plant.tfdb@submitted", branch: null, writable: false });
+    const del = screen.getByRole("button", { name: "Delete baseline submitted" }) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    fireEvent.click(entry("Crane late"));
+    await settle();
+    expect((screen.getByRole("button", { name: "Baseline from here…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("exports a point as its XER", async () => {
     const { asked, said } = await panel();
     URL.createObjectURL = vi.fn(() => "blob:x");

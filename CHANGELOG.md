@@ -34,7 +34,7 @@
 
 ### Fixed
 
-- The app's **History** panel lists the store's branches and baselines when it shows a baseline or another fixed point in history. `POST /api/1/history/branch` and `POST /api/1/history/baseline` answer `"action": "list"` on any store view; making or removing one there is still refused with `read-only`.
+- The app's **History** panel lists the store's branches and baselines when it shows a baseline or another fixed point in history. `POST /api/1/history/branch` and `POST /api/1/history/baseline` answer `"action": "list"` on any store view. On a read-only view the app disables the buttons that make, delete or switch to a branch or baseline, and the server refuses those actions with `read-only`.
 - In the Gantt, a relationship line into or out of a milestone ends at the diamond's tip. Before, it ran to the diamond's centre, and a driving path's gold line covered part of the diamond.
 - The app's live feed announces only a view newer than the last one it announced. Before, if opening a schedule from the Menu was slow, it could announce the previous schedule again.
 - `query --columns drag_hours` works out drag only for the projects of the rows on the page that `--limit` and `--offset` give. Before, it worked out drag for every matching activity's project, so a project the engine refuses failed a page that held none of its rows.

@@ -29,6 +29,7 @@ async function settle() {
 async function picker(
   switching: (name: string) => Promise<void> = () => Promise.resolve(),
   listed: unknown = branchesAnswer,
+  summary: Summary = SUMMARY,
 ) {
   const asked: Record<string, unknown>[] = [];
   const fetcher: typeof fetch = (_input, init) => {
@@ -43,19 +44,31 @@ async function picker(
   render(
     <BranchPicker
       api={new Api(null, fetcher)}
-      summary={SUMMARY}
+      summary={summary}
       onSwitch={onSwitch}
       onChanged={onChanged}
       say={(t) => said.push(t)}
       onMerge={onMerge}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: /Branch/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Branch|Point in history/ }));
   await settle();
   return { asked, onSwitch, onChanged, said, onMerge };
 }
 
 describe("the branch picker", () => {
+  it("lists the branches on a read-only point in history, with nothing to change there", async () => {
+    const pinned = { ...SUMMARY, location: "plant.tfdb@contract", branch: null, writable: false };
+    const { asked } = await picker(undefined, branchesAnswer, pinned);
+    const list = screen.getByRole("list", { name: "Branches" });
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect((screen.getByPlaceholderText("what-if") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Create and switch" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(asked.map((a) => a.action)).toEqual(["list"]);
+  });
+
   it("lists the branches, marks the one shown, and switches to another", async () => {
     const { onSwitch } = await picker();
     const list = within(screen.getByRole("list", { name: "Branches" }));

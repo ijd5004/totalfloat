@@ -643,7 +643,7 @@ export function HistoryPanel({
                       <button type="button" disabled={!summary?.writable} onClick={() => setAsking({ kind: "branch", at: entry.id })}>
                         Branch from here…
                       </button>
-                      <button type="button" onClick={() => setAsking({ kind: "baseline", at: entry.id })}>
+                      <button type="button" disabled={!summary?.writable} onClick={() => setAsking({ kind: "baseline", at: entry.id })}>
                         Baseline from here…
                       </button>
                       <button type="button" onClick={() => void exportAt(entry.id)}>
@@ -725,7 +725,7 @@ export function HistoryPanel({
                   <button
                     type="button"
                     aria-label={`Delete baseline ${baseline.name}`}
-                    disabled={busy}
+                    disabled={busy || !summary?.writable}
                     onClick={() => setDeleting(baseline.name)}
                   >
                     Delete

@@ -152,7 +152,7 @@ export function BranchPicker({
                     type="button"
                     className="branch-switch"
                     aria-current={b.name === shown ? "true" : undefined}
-                    disabled={busy || (b.name === shown && b.name === checkedOut)}
+                    disabled={busy || !summary.writable || (b.name === shown && b.name === checkedOut)}
                     onClick={() =>
                       void act(async () => {
                         await onSwitch(b.name);
@@ -213,7 +213,7 @@ export function BranchPicker({
                         type="button"
                         className="branch-delete"
                         aria-label={`Delete branch ${b.name}`}
-                        disabled={busy}
+                        disabled={busy || !summary.writable}
                         onClick={() => setDeleting(b.name)}
                       >
                         Delete
@@ -248,9 +248,9 @@ export function BranchPicker({
           >
             <label>
               <span>New branch from what's shown</span>
-              <input value={name} placeholder="what-if" onChange={(event) => setName(event.target.value)} />
+              <input value={name} placeholder="what-if" disabled={!summary.writable} onChange={(event) => setName(event.target.value)} />
             </label>
-            <button type="submit" className="primary" disabled={busy || !name.trim()}>
+            <button type="submit" className="primary" disabled={busy || !summary.writable || !name.trim()}>
               Create and switch
             </button>
           </form>
