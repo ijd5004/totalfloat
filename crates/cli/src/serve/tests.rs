@@ -1058,6 +1058,60 @@ mod against_mcp {
         assert_eq!(refused["error"]["code"], "bad-limit");
     }
 
+    /// A store shown at a baseline lists its branches and baselines, since a
+    /// list changes nothing, and still refuses to make or remove one.
+    #[tokio::test]
+    async fn a_point_in_history_lists_branches_and_baselines() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = started(directory.path());
+        for (path, name) in [
+            ("/api/1/history/baseline", "contract"),
+            ("/api/1/history/branch", "what-if"),
+        ] {
+            let body = json!({"action": "create", "name": name});
+            let (status, made) = call(&store, "POST", path, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {made}");
+        }
+        let point = std::path::PathBuf::from(format!("{}@contract", store.display()));
+        let names = |answer: &Value, list: &str| -> Vec<String> {
+            answer[list]
+                .as_array()
+                .unwrap_or_else(|| panic!("no {list} in {answer}"))
+                .iter()
+                .map(|item| item["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let list = json!({"action": "list"});
+        let (status, baselines) = call(
+            &point,
+            "POST",
+            "/api/1/history/baseline",
+            Some(list.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{baselines}");
+        assert_eq!(names(&baselines, "baselines"), ["contract"]);
+        let (status, branches) = call(&point, "POST", "/api/1/history/branch", Some(list)).await;
+        assert_eq!(status, StatusCode::OK, "{branches}");
+        let mut listed = names(&branches, "branches");
+        listed.sort();
+        assert_eq!(listed, ["main", "what-if"]);
+        for (path, body) in [
+            (
+                "/api/1/history/baseline",
+                json!({"action": "create", "name": "later"}),
+            ),
+            (
+                "/api/1/history/branch",
+                json!({"action": "delete", "name": "what-if"}),
+            ),
+        ] {
+            let (status, refused) = call(&point, "POST", path, Some(body)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {refused}");
+            assert_eq!(refused["error"]["code"], "read-only", "{path}");
+        }
+    }
+
     /// `/api/1/history/attribute` answers as `totalfloat attribute` does for
     /// the same two points, with and without ranking.
     #[tokio::test]

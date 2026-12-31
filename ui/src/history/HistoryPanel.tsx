@@ -643,7 +643,7 @@ export function HistoryPanel({
                       <button type="button" disabled={!summary?.writable} onClick={() => setAsking({ kind: "branch", at: entry.id })}>
                         Branch from here…
                       </button>
-                      <button type="button" onClick={() => setAsking({ kind: "baseline", at: entry.id })}>
+                      <button type="button" disabled={!summary?.writable} onClick={() => setAsking({ kind: "baseline", at: entry.id })}>
                         Baseline from here…
                       </button>
                       <button type="button" onClick={() => void exportAt(entry.id)}>
@@ -679,7 +679,7 @@ export function HistoryPanel({
 
       <h3 className="history-heading">Baselines</h3>
       {baselines.length === 0 ? (
-        <p className="muted">None yet. Choose a change above, then Baseline from here.</p>
+        <p className="muted">{summary?.writable ? "None yet. Choose a change above, then Baseline from here." : "None yet."}</p>
       ) : (
         <ul className="history-baselines" aria-label="Baselines">
           {baselines.map((baseline) => (
@@ -725,7 +725,7 @@ export function HistoryPanel({
                   <button
                     type="button"
                     aria-label={`Delete baseline ${baseline.name}`}
-                    disabled={busy}
+                    disabled={busy || !summary?.writable}
                     onClick={() => setDeleting(baseline.name)}
                   >
                     Delete

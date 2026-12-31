@@ -734,6 +734,30 @@ pub async fn revert(State(app): State<Arc<App>>, body: Bytes) -> Response {
     .await
 }
 
+/// Whether a branch or baseline request only lists them. A list changes
+/// nothing, so it is answered on any store view, a read-only one included.
+fn lists(body: &[u8]) -> bool {
+    object_of(body)
+        .ok()
+        .and_then(|object| object.get("action").cloned())
+        .is_some_and(|action| action == "list")
+}
+
+/// Lists the branches or baselines of the store shown, as `history/log`
+/// reads it. A `head` the page sends with it is ignored.
+async fn list_refs(
+    app: Arc<App>,
+    body: Bytes,
+    action: fn(RefParams) -> Result<Action, CliError>,
+) -> Response {
+    read_history(app, move |shown| {
+        let mut object = object_of(&body)?;
+        object.remove("head");
+        action(with_store(object, &shown.store)?)
+    })
+    .await
+}
+
 /// A new branch or baseline starts at the head shown unless `at` says
 /// otherwise, not at the checked-out branch's.
 fn from_shown(mut params: RefParams, shown: &Shown) -> RefParams {
@@ -744,8 +768,11 @@ fn from_shown(mut params: RefParams, shown: &Shown) -> RefParams {
 }
 
 /// `POST /api/1/history/branch`: `history_branch`'s arguments. The branch
-/// shown can't be deleted.
+/// shown can't be deleted. A list is answered on any store view.
 pub async fn branch(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    if lists(&body) {
+        return list_refs(app, body, RefParams::branch_action).await;
+    }
     change_history(app, body, false, |object, shown| {
         let params = from_shown(with_store(object, &shown.store)?, shown);
         if matches!(params.action, RefAction::Delete) && params.name == shown.branch {
@@ -760,8 +787,12 @@ pub async fn branch(State(app): State<Arc<App>>, body: Bytes) -> Response {
     .await
 }
 
-/// `POST /api/1/history/baseline`: `history_baseline`'s arguments.
+/// `POST /api/1/history/baseline`: `history_baseline`'s arguments. A list is
+/// answered on any store view.
 pub async fn baseline(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    if lists(&body) {
+        return list_refs(app, body, RefParams::baseline_action).await;
+    }
     change_history(app, body, false, |object, shown| {
         from_shown(with_store(object, &shown.store)?, shown).baseline_action()
     })
