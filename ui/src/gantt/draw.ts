@@ -210,6 +210,12 @@ export interface Bar {
 
 const usable = (x: number) => Number.isFinite(x);
 
+/** Half the height of a milestone's diamond in a row of height `h`: its centre to a tip. */
+export function milestoneRadius(h: number): number {
+  const pad = Math.max(3, Math.round(h * 0.25));
+  return h / 2 - pad / 2;
+}
+
 /**
  * Where a task's plain bar sits in a row of height `h`: the row less its
  * padding, or while leveling is on (`split`), the top half, the leveled bar
@@ -372,7 +378,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, colours: Colours, p: Pic
     ctx.globalAlpha = path && !onPath ? DIMMED : 1;
     if (bar.kind === "milestone") {
       const mid = y + h / 2;
-      const r = h / 2 - pad / 2;
+      const r = milestoneRadius(h);
       const trace = (x: number, size: number) => {
         ctx.moveTo(x, mid - size);
         ctx.lineTo(x + size, mid);
@@ -559,9 +565,14 @@ function drawLines(ctx: CanvasRenderingContext2D, colours: Colours, p: Picture, 
     if (line === undefined || i === undefined || i < 0 || rows.id[i] !== id) return null;
     const bar = barOf(rows, times, i, scale, p.dataDates.get(rows.project[i] ?? -1));
     const ends = endsOf(bar);
-    // A milestone stays centred in its row.
-    const y = line * h - top + (bar.kind === "milestone" ? h / 2 : middle);
-    return ends ? { left: ends.left - left, right: ends.right - left, y } : null;
+    if (!ends) return null;
+    // A milestone stays centred in its row, and a line meets its diamond at
+    // the left or right tip, so none crosses the diamond (#324).
+    const milestone = bar.kind === "milestone";
+    const row = line * h - top;
+    const y = row + (milestone ? h / 2 : middle);
+    const tip = milestone ? milestoneRadius(h) : 0;
+    return { left: ends.left - left - tip, right: ends.right - left + tip, y, top: row };
   };
   for (const id of ids) {
     for (const k of index.get(id) ?? []) {

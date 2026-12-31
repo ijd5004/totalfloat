@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../edit/fixture";
-import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody } from "./draw";
+import { type LineMode, type Logic, type Picture, barOf, doneIn, drawBody, milestoneRadius } from "./draw";
 import { ZOOMS, minutesOf, scaleOf, timesOf, xOf } from "./time";
 
 const scale = scaleOf(minutesOf("2026-01-01 00:00"), ZOOMS[3] ?? { pxPerDay: 8, top: "month", bottom: "week" });
@@ -177,6 +177,57 @@ describe("logic lines on the chart", () => {
     expect(drawn.lines.map((l) => l.link)).toEqual([0, 1]);
     expect(dashes.slice(0, 4)).toEqual([[], [], [3, 3], []]);
     expect(drawn.arrows).toEqual([]);
+  });
+
+  it("meets a milestone's diamond at its tips, so no line crosses it (#324)", () => {
+    const { ctx } = recorder();
+    const shown = picture(400);
+    // A2 is a finish milestone: A1 finishes into it, and A3 starts after it finishes.
+    shown.rows = sample({ type: ["task", "finish-milestone", "task"] });
+    shown.times = timesOf(shown.rows);
+    const links = { count: 2, id: [1, 2], predecessor: [1, 2], successor: [2, 3], type: ["FS", "FS"], lag_hours: [0, 0], driving: [true, true] } as unknown as import("../api").Links;
+    shown.logic = { ...shown.logic, links, path: { ids: new Set([1, 2, 3]), relationships: new Set([1, 2]), edges: new Set() } };
+    const drawn = drawBody(ctx, { ...colours, drivingEdge: "edge" }, shown);
+    const at = barOf(shown.rows, shown.times, 1, scale, undefined).at ?? Number.NaN;
+    const r = milestoneRadius(shown.rowHeight);
+    const mid = 2 * shown.rowHeight + shown.rowHeight / 2;
+    const [into, out] = drawn.lines.map((l) => l.points);
+    expect(into?.at(-1)).toEqual([at - r, mid]);
+    expect(out?.[0]).toEqual([at + r, mid]);
+    // No corner of either line is inside the diamond.
+    for (const [px, py] of [...(into ?? []), ...(out ?? [])]) {
+      expect(Math.abs(px - at) / r + Math.abs(py - mid) / r).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("doglegs along the row boundary while leveling is on, clear of a milestone in the next row (#324)", () => {
+    const { ctx } = recorder();
+    const shown = picture(400);
+    // A3 finishes with milestone A2, in the row above it, and drives A1, which starts earlier: its line doglegs up past A2.
+    shown.rows = sample({
+      type: ["task", "finish-milestone", "task"],
+      early_start: ["2026-01-05 08:00", "2026-01-16 17:00", "2026-01-12 08:00"],
+      early_finish: ["2026-01-09 17:00", "2026-01-16 17:00", "2026-01-16 17:00"],
+    });
+    shown.times = timesOf(shown.rows);
+    shown.leveling = true;
+    const links = { count: 1, id: [1], predecessor: [3], successor: [1], type: ["FS"], lag_hours: [0], driving: [true] } as unknown as import("../api").Links;
+    shown.logic = { ...shown.logic, links, index: new Map([[1, [0]], [3, [0]]]) };
+    const drawn = drawBody(ctx, colours, shown);
+    const at = barOf(shown.rows, shown.times, 1, scale, undefined).at ?? Number.NaN;
+    const r = milestoneRadius(shown.rowHeight);
+    const mid = 2 * shown.rowHeight + shown.rowHeight / 2;
+    const points = drawn.lines[0]?.points ?? [];
+    expect(points.length).toBeGreaterThan(4);
+    // Every point along the line, a quarter pixel apart, is outside A2's diamond.
+    for (let n = 1; n < points.length; n++) {
+      const [[x0, y0], [x1, y1]] = [points[n - 1] ?? [0, 0], points[n] ?? [0, 0]];
+      const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 4);
+      for (let k = 0; k <= steps; k++) {
+        const [px, py] = [x0 + ((x1 - x0) * k) / steps, y0 + ((y1 - y0) * k) / steps];
+        expect(Math.abs(px - at) / r + Math.abs(py - mid) / r).toBeGreaterThanOrEqual(1);
+      }
+    }
   });
 
   it("ends a line whose other end is below the screen in an arrow leading to it", () => {

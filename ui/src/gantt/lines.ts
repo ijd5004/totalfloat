@@ -5,11 +5,16 @@ import type { Links } from "../api";
 
 export type LinkType = "FS" | "SS" | "FF" | "SF";
 
-/** A bar on screen: its left and right ends, and the middle of its row. */
+/**
+ * A bar on screen: its left and right ends, where its line meets it, and,
+ * where known, the top of its row, so a dogleg runs along a row boundary
+ * even when the line doesn't meet the row's middle, as while leveling is on.
+ */
 export interface Ends {
   left: number;
   right: number;
   y: number;
+  top?: number;
 }
 
 export type Point = readonly [number, number];
@@ -56,7 +61,8 @@ export function route(type: LinkType, from: Ends, to: Ends, rowHeight: number): 
       [b, to.y],
     ];
   }
-  const between = from.y + Math.sign(to.y - from.y || 1) * (rowHeight / 2);
+  const down = Math.sign(to.y - from.y || 1);
+  const between = from.top === undefined ? from.y + down * (rowHeight / 2) : from.top + (down > 0 ? rowHeight : 0);
   const approach = b - into * STUB;
   return [
     [a, from.y],
