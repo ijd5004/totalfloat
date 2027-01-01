@@ -11,7 +11,7 @@ expression: clean(stdout)
     }
   },
   "created": "2026-11-02T09:00:00Z",
-  "id": "483e773f244f2139416526915ab0c36e04f87ddd4d56912e8bc437f5f0e3e852",
+  "id": "94c9fca9c31a681b846586194a3ba3b2e7e1e3b945c5072ea9462e0b50b5aeff",
   "kind": "import",
   "message": "As submitted",
   "parent": null,
@@ -30,10 +30,10 @@ expression: clean(stdout)
   "reviews": [],
   "schema": "totalfloat.changeset/1",
   "second_parent": null,
-  "short_id": "483e773f24",
+  "short_id": "94c9fca9c3",
   "skipped": [],
   "snapshot": "d6bbd0f3d08461ec9f26878c876f779672d639a4dcd301e10b6d834cb845dd03",
   "state": "accepted",
   "summary": "import plant.xer",
-  "tool_version": "0.5.1"
+  "tool_version": "0.6.0"
 }
