@@ -15,4 +15,4 @@ Please report privately through GitHub's "Report a vulnerability" (Security → 
 ## Commitments
 
 - The core makes no network calls and collects no telemetry.
-- Releases will be signed and ship with an SBOM.
+- Releases ship with a list of their components (SBOM) and a build attestation you can verify. The Windows program is unsigned.
