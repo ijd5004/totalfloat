@@ -131,7 +131,7 @@ pub(crate) fn run(root: &Path, activities: u64) -> Result<(), Box<dyn Error>> {
             .current_dir(root),
         "the release build",
     )?;
-    let binary = root.join("target/release/totalfloat");
+    let binary = crate::release_build::binary(root)?;
     // Under target/, so it's never committed and is replaced each run.
     let place = root.join("target/ui-bench");
     if place.exists() {

@@ -16,6 +16,7 @@ mod generated;
 mod history_cost;
 #[cfg(test)]
 mod plugin;
+mod release_build;
 mod rules;
 mod site;
 #[cfg(test)]

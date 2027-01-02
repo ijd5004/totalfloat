@@ -169,7 +169,7 @@ pub(crate) fn run(root: &Path, activities: u64, edits: usize) -> Result<(), Box<
     if !built.success() {
         return Err("the release build failed".into());
     }
-    let binary = root.join("target/release/totalfloat");
+    let binary = crate::release_build::binary(root)?;
     // Under target/, so it's never committed and is replaced each run.
     let place = root.join("target/history-cost");
     if place.exists() {
