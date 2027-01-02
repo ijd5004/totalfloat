@@ -231,9 +231,12 @@ kbd {
   border-left: 1px solid var(--night-rule);
 }
 /* In a narrow window the project's name gives way first, down to what its
-   cell holds, then the facts, each with an ellipsis and its whole text
-   in a tooltip. The views, the search, Review, the live state and the Menu
-   keep their size, so none is cut off and nothing overlaps. */
+   cell holds. From 1,361 px, where the search shows its words, the search
+   gives way next, down to its least width, then the branch or point in
+   history cell (see the rules for min-width: 1361px). Then the facts give
+   way, each with an ellipsis and its whole text in a tooltip. The views,
+   Review, the live state and the Menu keep their size, so none is cut off
+   and nothing overlaps. */
 .tb-project {
   flex: 0 1000 auto;
   min-width: 140px;
@@ -526,6 +529,30 @@ kbd {
 .title-button .count.waiting {
   background: var(--night-proposal);
   color: var(--night-proposal-ink);
+}
+
+/* From 1,361 px the search and then the branch or point in history cell
+   give way before the facts, so at 1,440 px and wider the data date, finish
+   and float show whole in every date style, on a point in history too. The
+   search's words don't count toward its least width, so it can narrow to
+   140 px. */
+@media (min-width: 1361px) {
+  .tb-tools {
+    flex: 0 100 auto;
+  }
+  .tb-tools > .search {
+    flex: 0 100 256px;
+  }
+  .search span {
+    width: 0;
+  }
+  .title-block .branch-picker {
+    flex-shrink: 100;
+  }
+  /* The cell's button narrows with it; its tooltip has the head. */
+  .title-block .branch-button {
+    min-width: 0;
+  }
 }
 
 /* Narrower windows keep the search as its icon and keys, so the views fit. */
